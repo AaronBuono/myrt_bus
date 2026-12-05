@@ -17,6 +17,7 @@ import {
 } from "@/lib/validation/booking";
 import TimeSelect from "./TimeSelect";
 import { pickupWindow, hireWindowError, type HireWindows } from "@/lib/hours";
+import type { StaffSource } from "@/lib/validation/booking";
 
 function SectionHeader({ letter, title }: { letter: string; title: string }) {
   return (
@@ -52,7 +53,7 @@ interface Props {
   zones: PricingZone[];
   initialConditions: ConditionsInfo;
   windows: HireWindows;
-  staffMode: boolean;
+  staffSource?: StaffSource;
   onBack: () => void;
   onConfirmed: (result: BookingResult) => void;
 }
@@ -78,8 +79,9 @@ const FIELD_ORDER = [
 ];
 
 export default function Step2Details({
-  selectedDates, zoneId, zones, initialConditions, windows, staffMode, onBack, onConfirmed,
+  selectedDates, zoneId, zones, initialConditions, windows, staffSource, onBack, onConfirmed,
 }: Props) {
+  const staffMode = !!staffSource;
   const router = useRouter();
   const sortedDates = [...selectedDates].sort();
   const startDate = sortedDates[0];
@@ -194,7 +196,7 @@ export default function Step2Details({
       const res = await fetch(staffMode ? "/api/staff/bookings" : "/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
+        body: JSON.stringify(staffSource ? { ...payload, source: staffSource } : payload),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -253,7 +255,7 @@ export default function Step2Details({
               <input id="contactMobile" className="form-input form-input-lg" type="tel" inputMode="tel" value={contactMobile} onChange={(e) => setContactMobile(e.target.value)} autoComplete="tel" placeholder="04XX XXX XXX" aria-invalid={!!errors.contactMobile || undefined} />
             </Field>
             <Field id="contactEmail" label="Email" required={!staffMode} error={errors.contactEmail}
-              hint={staffMode ? "If the hirer has no email, leave this blank and the confirmation comes to your WAW login email." : undefined}>
+              hint={staffMode ? `If the hirer has no email, leave this blank and the confirmation comes to your ${staffSource === "waw" ? "WAW " : ""}login email.` : undefined}>
               <input id="contactEmail" className="form-input form-input-lg" type="email" inputMode="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} autoComplete={staffMode ? "off" : "email"} placeholder="name@example.com" aria-invalid={!!errors.contactEmail || undefined} />
             </Field>
           </div>
@@ -431,7 +433,7 @@ export default function Step2Details({
         <div id="field-conditionsAccepted">
           <label className="checkbox-label" style={{ fontSize: 16 }}>
             <input type="checkbox" checked={conditionsAccepted} onChange={(e) => setConditionsAccepted(e.target.checked)} className="form-checkbox" />
-            <span style={{ fontWeight: 700 }}>{staffMode ? "The hirer has read and agrees to the conditions of use" : "I agree to the conditions of use"}<span style={{ color: "var(--gold)", marginLeft: 3 }} aria-hidden>*</span></span>
+            <span style={{ fontWeight: 700 }}>{staffSource === "paper" ? "The hirer signed the paper booking form" : staffMode ? "The hirer has read and agrees to the conditions of use" : "I agree to the conditions of use"}<span style={{ color: "var(--gold)", marginLeft: 3 }} aria-hidden>*</span></span>
           </label>
           {errors.conditionsAccepted && <p className="field-error" role="alert">{errors.conditionsAccepted}</p>}
         </div>
