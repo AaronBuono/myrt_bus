@@ -254,7 +254,7 @@ test("confirmation email shows every booking detail, escaped, without full licen
 test("confirmation email: one driver, no charge, booked by staff", async () => {
   const { renderBookingConfirmation } = await import("@/lib/email");
   const { sampleBooking } = await import("./email-fixture.ts");
-  const d = { ...sampleBooking, drivers: sampleBooking.drivers.slice(0, 1), category: "c" as const, amountDue: 0, bookedByStaff: true, contactAddress: null };
+  const d = { ...sampleBooking, drivers: sampleBooking.drivers.slice(0, 1), category: "c" as const, amountDue: 0, source: "waw" as const, contactAddress: null };
   const { text } = renderBookingConfirmation(d, "https://example.com/manage/t", { isChange: true });
   assert.match(text, /^YOUR BOOKING HAS BEEN CHANGED/);
   assert.match(text, /\nDRIVER\n/);
@@ -262,5 +262,8 @@ test("confirmation email: one driver, no charge, booked by staff", async () => {
   assert.match(text, /Cost: No charge/);
   assert.match(text, /No payment required/);
   assert.match(text, /Booked by: Alpine Community Bus staff/);
+  const paper = renderBookingConfirmation({ ...sampleBooking, source: "paper" }, "https://example.com/manage/t").text;
+  assert.match(paper, /moved your paper booking/);
+  assert.match(paper, /Booked by: Your paper booking, entered by our staff/);
   assert.ok(!/HIRER\n[^]*Address:[^]*\n\nDRIVER/.test(text), "hidden contact address left out");
 });

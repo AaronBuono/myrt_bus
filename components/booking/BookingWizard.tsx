@@ -6,6 +6,7 @@ import Step2Details from "./Step2Details";
 import Step3Confirmed from "./Step3Confirmed";
 import type { PricingZone } from "@/lib/queries/home";
 import { closedWeekdays, type HireWindows } from "@/lib/hours";
+import type { StaffSource } from "@/lib/validation/booking";
 
 export interface BookingResult {
   reference: string;
@@ -33,13 +34,14 @@ interface Props {
   conditions: ConditionsInfo;
   /** Opening hours (pick-up) and the return window. */
   windows: HireWindows;
-  /** WAW staff booking on a hirer's behalf (from /coordinator). */
-  staffMode?: boolean;
+  /** Staff booking on a hirer's behalf: WAW counter (/coordinator), or an admin entering a paper booking or taking one (/admin). */
+  staffSource?: StaffSource;
 }
 
 const STEPS = ["Dates & Destination", "Your Details", "Confirmed"];
 
-export default function BookingWizard({ zones, unavailableDates, conditions, windows, staffMode = false }: Props) {
+export default function BookingWizard({ zones, unavailableDates, conditions, windows, staffSource }: Props) {
+  const staffMode = !!staffSource;
   const [step, setStep] = useState(1);
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const [zoneId, setZoneId] = useState<string>("");
@@ -64,8 +66,12 @@ export default function BookingWizard({ zones, unavailableDates, conditions, win
       {/* Hidden on the confirmation step, which has its own h1 */}
       {step < 3 && (staffMode ? (
         <div className="bg-brand-blue px-6 py-6 text-center rounded-xl">
-          <h1 className="text-2xl font-bold text-white mb-1">New booking for a hirer</h1>
-          <p className="text-white/80 text-base">Book the bus on someone else&apos;s behalf. Enter the hirer&apos;s details, not your own.</p>
+          <h1 className="text-2xl font-bold text-white mb-1">{staffSource === "paper" ? "Copy a paper booking" : "New booking for a hirer"}</h1>
+          <p className="text-white/80 text-base">
+            {staffSource === "paper"
+              ? "Enter the booking exactly as it is on the paper form. Opening-hours limits don't apply."
+              : <>Book the bus on someone else&apos;s behalf. Enter the hirer&apos;s details, not your own.</>}
+          </p>
         </div>
       ) : (
         <div className="bg-brand-blue px-6 py-8 text-center">
@@ -127,12 +133,12 @@ export default function BookingWizard({ zones, unavailableDates, conditions, win
             selectedDates={selectedDates} zoneId={zoneId} zones={zones}
             initialConditions={conditions}
             windows={windows}
-            staffMode={staffMode}
+            staffSource={staffSource}
             onBack={() => history.back()}
             onConfirmed={(r) => { history.pushState({ step: 3 }, ""); setResult(r); setStep(3); }}
           />
         )}
-        {step === 3 && result && <Step3Confirmed result={result} staffMode={staffMode} />}
+        {step === 3 && result && <Step3Confirmed result={result} staffSource={staffSource} />}
       </div>
     </div>
   );

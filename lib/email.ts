@@ -2,6 +2,7 @@ import "server-only";
 import { Resend } from "resend";
 import { sql } from "@/lib/db";
 import { SITE_NAME, SITE_URL, OPERATOR_NAME } from "@/lib/site";
+import type { StaffSource } from "@/lib/validation/booking";
 
 // Lazily initialised so build-time static analysis doesn't fail without env vars.
 let _resend: Resend | null = null;
@@ -186,7 +187,7 @@ export interface BookingEmailData {
   amountDue: number;
   category: "a" | "c";
   isInvoicedOrg: boolean;
-  bookedByStaff: boolean;
+  source: "online" | StaffSource;
   pickupLocation: { name: string; address: string; phone: string; hoursText: string } | null;
   conditions: { version: number; content: string; acceptedText: string } | null;
   replyTo: string | null;
@@ -228,7 +229,8 @@ function hirerRows(d: BookingEmailData): Rows {
   if (d.organisation) rows.push(["Organisation", d.organisation]);
   rows.push(["Contact", d.contactName], ["Mobile", d.contactMobile], ["Email", d.contactEmail]);
   if (d.contactAddress) rows.push(["Address", d.contactAddress]);
-  if (d.bookedByStaff) rows.push(["Booked by", "Alpine Community Bus staff, on your behalf"]);
+  if (d.source === "paper") rows.push(["Booked by", "Your paper booking, entered by our staff"]);
+  else if (d.source !== "online") rows.push(["Booked by", "Alpine Community Bus staff, on your behalf"]);
   return rows;
 }
 
@@ -266,7 +268,9 @@ export function renderBookingConfirmation(
   const heading = opts.isChange ? "Your booking has been changed" : "Your booking is confirmed";
   const intro = opts.isChange
     ? "Your new dates are confirmed. This email replaces your previous confirmation: the old reference and link no longer work."
-    : "Thanks for booking the Alpine Community Bus. Keep this email; you'll need the reference when you pick up the key.";
+    : d.source === "paper"
+      ? "We've moved your paper booking into our new online booking system. Keep this email; you'll need the reference when you pick up the key."
+      : "Thanks for booking the Alpine Community Bus. Keep this email; you'll need the reference when you pick up the key.";
   const check = "Please check the details below. If anything is wrong, reply to this email and we'll fix it.";
   const driverNote = "Each driver must be 21 or older and show their licence at pickup.";
   const loc = locationBlock(d);

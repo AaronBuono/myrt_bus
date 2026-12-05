@@ -66,6 +66,7 @@ export async function getBookingsList(filters: {
       b.category, b.is_invoiced_org, b.status, b.zone_name,
       b.start_date, b.end_date, b.pickup_time, b.dropoff_time,
       b.destination, b.amount_due, b.created_at, b.source,
+      cb.display_name AS created_by,
       d.full_name  AS driver_name,
       d.mobile     AS driver_mobile,
       d.licence_number,
@@ -73,6 +74,7 @@ export async function getBookingsList(filters: {
       d.home_address
     FROM bookings b
     LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
+    LEFT JOIN users cb ON cb.id = b.created_by_user_id
     WHERE TRUE
       AND (${status}::text IS NULL OR b.status::text = ${status}::text)
       AND (${category}::text IS NULL OR b.category::text = ${category}::text)

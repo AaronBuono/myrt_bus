@@ -2,8 +2,12 @@
 
 import type { BookingResult } from "./BookingWizard";
 import { fmtIsoDateLong, fmtWallTime } from "@/lib/time";
+import type { StaffSource } from "@/lib/validation/booking";
 
-export default function Step3Confirmed({ result, staffMode = false }: { result: BookingResult; staffMode?: boolean }) {
+export default function Step3Confirmed({ result, staffSource }: { result: BookingResult; staffSource?: StaffSource }) {
+  const staffMode = !!staffSource;
+  const backHref = staffSource === "waw" ? "/coordinator?section=bookings&source=waw"
+    : staffSource ? `/admin?section=bookings&source=${staffSource}` : "/";
   const { reference, amountDue, category, isInvoicedOrg, startDate, endDate, pickupTime, returnTime, destination, zoneName, contactEmail } = result;
 
   const paymentMessage = (() => {
@@ -70,7 +74,7 @@ export default function Step3Confirmed({ result, staffMode = false }: { result: 
         </ol>
       </div>
 
-      <a href={staffMode ? "/coordinator?section=bookings&source=waw" : "/"} className="btn-secondary" style={{ textAlign: "center", display: "block", minHeight: 52, lineHeight: "52px", padding: "0 24px" }}>
+      <a href={backHref} className="btn-secondary" style={{ textAlign: "center", display: "block", minHeight: 52, lineHeight: "52px", padding: "0 24px" }}>
         {staffMode ? "← Back to bookings" : "← Back to home"}
       </a>
     </div>

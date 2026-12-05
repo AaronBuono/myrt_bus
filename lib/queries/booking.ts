@@ -3,7 +3,7 @@ import { generateReference, isReferenceCollision } from "@/lib/reference";
 import { createManageToken } from "@/lib/tokens";
 import { melbourneToUtc, daysInclusive, fmtDateTime, fmtIsoDateShort, isoDate } from "@/lib/time";
 import { formatAuMobile, maskLicence } from "@/lib/validation/booking";
-import type { BookingData } from "@/lib/validation/booking";
+import type { BookingData, StaffSource } from "@/lib/validation/booking";
 import { summariseHours, type HireWindows } from "@/lib/hours";
 import { actorId, actorLabel, type AuditActor } from "@/lib/audit";
 import type { BookingEmailData } from "@/lib/email";
@@ -93,7 +93,7 @@ export interface CreatedBooking {
 
 /**
  * Inserts the booking, its drivers and an audit entry in one statement (atomic over Neon's HTTP driver).
- * `staff` marks a booking made by WAW staff on a hirer's behalf.
+ * `staff` marks a booking entered by staff on a hirer's behalf; `staff.source` says how (WAW counter, paper, admin).
  * Throws a Postgres exclusion_violation (23P01) if the period overlaps an active booking.
  */
 export async function createBooking(
@@ -103,7 +103,7 @@ export async function createBooking(
     additionalDayRate: number;
     org: { id: string; category: "a" | "c"; isInvoicedOrg: boolean } | null;
     conditionsId: string;
-    staff?: { userId: string; label: string };
+    staff?: { userId: string; label: string; source: StaffSource };
   },
 ): Promise<CreatedBooking> {
   const category = ctx.org?.category ?? "a";
@@ -114,7 +114,7 @@ export async function createBooking(
   const returnAt = melbourneToUtc(d.endDate, d.returnTime).toISOString();
   const bookerName = d.organisation ?? d.contactName;
   const additionalDrivers = JSON.stringify(d.additionalDrivers.map((a, i) => ({ ...a, position: i + 1 })));
-  const source = ctx.staff ? "waw" : "online";
+  const source = ctx.staff?.source ?? "online";
   const actorLabel = ctx.staff?.label ?? "Customer";
 
   for (let attempt = 1; ; attempt++) {
@@ -388,10 +388,11 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
     sql`
       SELECT b.id, b.reference, b.contact_person, b.contact_phone, b.booker_email, b.contact_address, b.organisation_name,
              b.pickup_at, b.return_at, b.start_date, b.end_date, b.destination, b.zone_name, b.rate_per_day, b.amount_due,
-             b.category, b.is_invoiced_org, b.on_behalf, b.conditions_accepted_at,
-             -- WAW staff booking for a hirer with no email: the confirmation goes to the staff member,
-             -- who mustn't see home addresses (canSeePii).
-             (b.on_behalf AND LOWER(b.booker_email) = LOWER(u.email)) AS sent_to_staff,
+             b.category, b.is_invoiced_org, b.source, b.conditions_accepted_at,
+             -- Staff booking for a hirer with no email: the confirmation goes to the staff member.
+             -- Only PII roles (admin, lions_staff) may see home addresses, as in canSeePii().
+             (b.on_behalf AND LOWER(b.booker_email) = LOWER(u.email)
+               AND u.role NOT IN ('admin', 'lions_staff')) AS hide_addresses,
              c.version AS conditions_version, c.content AS conditions_content, s.email_reply_to,
              COALESCE((
                SELECT json_agg(json_build_object(
@@ -415,7 +416,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
   ]);
   const r = rows[0];
   if (!r) return null;
-  const showAddresses = !r.sent_to_staff;
+  const showAddresses = !r.hide_addresses;
   const drivers = (typeof r.drivers === "string" ? JSON.parse(r.drivers) : r.drivers) as Array<Record<string, string | null>>;
 
   return {
@@ -442,7 +443,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
     amountDue: Number(r.amount_due),
     category: r.category as "a" | "c",
     isInvoicedOrg: r.is_invoiced_org as boolean,
-    bookedByStaff: r.on_behalf as boolean,
+    source: r.source as BookingEmailData["source"],
     pickupLocation: loc[0]
       ? {
           name: loc[0].bank_name as string,

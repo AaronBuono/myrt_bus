@@ -1,11 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
-import { staffBookingSchema, fieldErrors } from "@/lib/validation/booking";
+import { staffBookingSchema, fieldErrors, type StaffSource } from "@/lib/validation/booking";
 import { getUser, canUseCounter } from "@/lib/auth";
 import { submitBooking } from "@/lib/booking-submit";
 
 /**
- * WAW staff booking on a hirer's behalf. No BOOKINGS_OPEN gate and no per-IP rate limit
+ * Staff booking on a hirer's behalf. No BOOKINGS_OPEN gate and no per-IP rate limit
  * (one counter makes many bookings); the staff login is the gate instead.
+ *
+ * The source comes from the role, not the browser: WAW staff always book as "waw";
+ * an admin books as "paper" (copied from the paper book) or "admin" (taken directly).
  */
 export async function POST(req: NextRequest) {
   const user = await getUser();
@@ -27,7 +30,18 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const requested = (body as { source?: unknown }).source;
+  let source: StaffSource;
+  if (user.role === "admin") {
+    if (requested !== "paper" && requested !== "admin") {
+      return NextResponse.json({ error: "Choose whether this is a paper booking or one you're taking now." }, { status: 400 });
+    }
+    source = requested;
+  } else {
+    source = "waw";
+  }
+
   // No hirer email: the confirmation (with the manage link) goes to the staff member instead.
   const d = { ...parsed.data, contactEmail: parsed.data.contactEmail || user.email.toLowerCase() };
-  return submitBooking(d, { userId: user.id, label: user.displayName });
+  return submitBooking(d, { userId: user.id, label: user.displayName, source });
 }

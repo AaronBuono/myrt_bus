@@ -8,6 +8,7 @@ import ConditionsSection from "./sections/ConditionsSection";
 import OrgsSection from "./sections/OrgsSection";
 import StaffSection from "./sections/StaffSection";
 import SettingsSection from "./sections/SettingsSection";
+import NewBookingSection from "./sections/NewBookingSection";
 
 type SearchParams = Promise<{
   section?: string;
@@ -23,6 +24,7 @@ type SearchParams = Promise<{
   bookingId?: string;
   date?: string;
   modify?: string;
+  kind?: string;
 }>;
 
 export default async function AdminPage({ searchParams }: { searchParams: SearchParams }) {
@@ -48,6 +50,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
             modify={params.modify === "1"}
             viewer={{ canManage: true, showPii: true, basePath: "/admin" }}
           />
+        )}
+        {section === "book" && (
+          <NewBookingSection source={params.kind === "admin" ? "admin" : "paper"} basePath="/admin" />
         )}
         {section === "pricing" && <PricingSection />}
         {section === "conditions" && <ConditionsSection />}

@@ -83,7 +83,7 @@ The full schema is in [db/schema.sql](db/schema.sql) (fresh installs); existing 
 - **Hire windows** ([lib/hours.ts](lib/hours.ts) `hireWindowError`): pick-up must be on an open day within that day's `opening_hours`; return within `system_settings.return_earliest`–`return_latest` (lockbox). Checked in the wizard, `submitBooking` and the manage route; admin date changes may override. No opening-hours rows at all = pick-up unrestricted.
 - `purpose` and `passenger_count` are no longer collected; the columns stay for historic rows.
 - `booking_drivers.position`: 0 = main driver, 1–3 additional drivers. Join with `d.position = 0` when you want one row per booking.
-- `bookings.source` is `online` or `waw` (WAW staff booking on a hirer's behalf, `on_behalf = TRUE`, `created_by_user_id` = staff). Booking requires a current conditions version; with none, `/book` and the API refuse.
+- `bookings.source` is `online`, `waw` (WAW staff on a hirer's behalf), `paper` (an admin copying an old paper booking in) or `admin` (an admin taking a booking directly). For every non-online source `on_behalf = TRUE` and `created_by_user_id` = the staff member (migration 004 added `paper`/`admin`). Booking requires a current conditions version; with none, `/book` and the API refuse.
 
 **Transactions:** Neon's HTTP driver runs every query in its own transaction, so `sql\`BEGIN\`` / `sql\`COMMIT\`` across separate calls is **not** atomic. Put related writes in one statement with data-modifying CTEs (see `createBooking`, `modifyBookingDates`, `updateZoneRate`), or use `getDb().transaction([...])`.
 
@@ -91,7 +91,7 @@ The full schema is in [db/schema.sql](db/schema.sql) (fresh installs); existing 
 
 `POST /api/bookings` — rate-limited, validates with the shared zod schema ([lib/validation/booking.ts](lib/validation/booking.ts), also used by the wizard), rejects a stale conditions version (409 `conditions_changed`), looks up the org, snapshots pricing, and inserts `bookings` + `booking_drivers` + `audit_log` in one statement (retrying on reference collision). An overlap returns 409 `unavailable`. The confirmation email is sent in `after()`.
 
-`POST /api/staff/bookings` — WAW staff (`COUNTER_ROLES`) booking on a hirer's behalf from `/coordinator?section=book` (same wizard with `staffMode`). No `BOOKINGS_OPEN` gate or IP rate limit; a blank hirer email falls back to the staff member's email. Both booking routes share `submitBooking()` in [lib/booking-submit.ts](lib/booking-submit.ts).
+`POST /api/staff/bookings` — staff (`COUNTER_ROLES`) booking on a hirer's behalf (same wizard with `staffSource`): WAW staff from `/coordinator?section=book` (source always `waw`), admins from `/admin?section=book&kind=paper|admin` (the body's `source` must be `paper` or `admin`). Paper bookings skip the opening-hours check (server and wizard); the overlap constraint still applies. No `BOOKINGS_OPEN` gate or IP rate limit; a blank hirer email falls back to the staff member's email. Both booking routes share `submitBooking()` in [lib/booking-submit.ts](lib/booking-submit.ts).
 
 `POST /api/manage/[token]` — `{action: "cancel"}` or `{action: "modify", startDate, endDate, pickupTime, returnTime}`. Blocked after pickup time and within `system_settings.self_cancel_cutoff_hours` (0 = no cutoff). Customer cancellations email the customer and `admin_notify_email` (or every active admin).
 
@@ -103,9 +103,10 @@ Rate limiting ([lib/rate-limit.ts](lib/rate-limit.ts)) is a fixed-window counter
 
 Admin mutations live in [app/actions/admin.ts](app/actions/admin.ts) and counter (pickup/return) mutations in [app/actions/counter.ts](app/actions/counter.ts), as Next.js Server Actions — they call `requireRole()` internally, then the relevant query, then `logAudit()` and `revalidatePath`.
 
-**`/admin`** (`admin`) — 8-tab portal. Each tab is a server component under [app/(protected)/admin/sections/](app/(protected)/admin/sections/):
+**`/admin`** (`admin`) — 9-tab portal. Each tab is a server component under [app/(protected)/admin/sections/](app/(protected)/admin/sections/):
 - `DaySection` (`section=day`, "Today") — mobile-first counter view for a Melbourne date (`&date=`): pickups, returns, overdue, and cancelled bookings greyed out. Pickup/return forms are client components (`PickupForm`, `ReturnForm`; the return form shrinks damage photos in the browser before uploading to Vercel Blob)
 - `DashboardSection` — stat cards, emails that bounced/failed, recent bookings
+- `NewBookingSection` (`section=book`) — the booking wizard for staff; admins choose "Paper booking" or "Taking a booking now" (`&kind=`)
 - `BookingsSection` — filterable table with cancel; rows are clickable; filter state lives in URL params so the filter form uses `method="GET"` with a hidden `name="section"` input to preserve the tab
 - `PricingSection` — per-zone rate, one form per zone
 - `ConditionsSection` — publish new version (textarea → server action), collapsible version history via `<details>`

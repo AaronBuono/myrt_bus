@@ -23,7 +23,7 @@ export const sampleBooking: BookingEmailData = {
   amountDue: 176,
   category: "a",
   isInvoicedOrg: false,
-  bookedByStaff: false,
+  source: "online",
   pickupLocation: {
     name: "WAW Credit Union",
     address: "27 Clyde St, Myrtleford VIC 3737",
