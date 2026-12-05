@@ -153,7 +153,11 @@ test("additional drivers are stored in order, copied on a date change, and named
   assert.equal(rows[1].mobile, "+61412111222");
 
   const email = await getBookingEmailData(b.id);
-  assert.deepEqual(email?.driverNames, ["Test Driver", "Second Driver", "Third Driver"]);
+  assert.deepEqual(email?.drivers.map((d) => d.name), ["Test Driver", "Second Driver", "Third Driver"]);
+  assert.deepEqual(email?.drivers[1], {
+    name: "Second Driver", mobile: "0412 111 222", address: "2 Other St, Bright",
+    licence: "NSW licence ending 234", licenceExpiry: "Sat 1 Jan 2033",
+  });
 
   const detail = await getBookingDetail(b.id);
   assert.equal(detail?.driver_name, "Test Driver", "main driver only, no duplicate rows");
@@ -285,6 +289,26 @@ test("email data has Melbourne times, pickup hours and the accepted conditions",
   assert.equal(d.contactMobile, "0412 345 678");
   assert.match(d.pickupLocation?.hoursText ?? "", /^Mon–Fri 9:00 am – 5:00 pm/);
   assert.equal(d.conditions?.version, 1);
+  assert.match(d.conditions?.acceptedText ?? "", /\d{4}/);
+  assert.equal(d.contactAddress, "1 Test St, Myrtleford");
+  assert.equal(d.hireDays, 1);
+  assert.equal(d.amountDue, d.ratePerDay, "one day at the zone rate");
+  assert.equal(d.bookedByStaff, false);
+  assert.equal(d.drivers[0].licence, "VIC licence ending 789", "licence number masked");
+});
+
+test("a staff booking emailed to the staff member leaves out home addresses", async () => {
+  const b = await makeBooking({ startDate: "2031-12-08", endDate: "2031-12-09", contactEmail: "wendy@example.com" }, { userId: staff.id, label: "Wendy (WAW)" });
+  const d = await getBookingEmailData(b.id);
+  assert.ok(d);
+  assert.equal(d.bookedByStaff, true);
+  assert.equal(d.hireDays, 2);
+  assert.equal(d.contactAddress, null);
+  assert.equal(d.drivers[0].address, null);
+
+  const c = await makeBooking({ startDate: "2031-12-15", endDate: "2031-12-15", contactEmail: "hirer@example.com" }, { userId: staff.id, label: "Wendy (WAW)" });
+  const e = await getBookingEmailData(c.id);
+  assert.equal(e?.contactAddress, "1 Test St, Myrtleford", "hirer's own email: addresses shown");
 });
 
 test("rate limiter counts within a window", async () => {

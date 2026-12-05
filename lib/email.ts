@@ -67,7 +67,7 @@ function detailRows(rows: Array<[string, string]>): string {
     ${rows
       .map(
         ([k, v]) => `<tr>
-          <td style="padding:8px 12px 8px 0;border-bottom:1px solid #F0F1F4;font-size:14px;color:#5E6470;vertical-align:top;white-space:nowrap;">${esc(k)}</td>
+          <td width="140" style="width:140px;padding:8px 12px 8px 0;border-bottom:1px solid #F0F1F4;font-size:14px;color:#5E6470;vertical-align:top;">${esc(k)}</td>
           <td style="padding:8px 0;border-bottom:1px solid #F0F1F4;font-size:15px;font-weight:bold;vertical-align:top;">${esc(v).replace(/\n/g, "<br>")}</td>
         </tr>`,
       )
@@ -76,7 +76,7 @@ function detailRows(rows: Array<[string, string]>): string {
 }
 
 function textRows(rows: Array<[string, string]>): string {
-  return rows.map(([k, v]) => `${k}: ${v}`).join("\n");
+  return rows.map(([k, v]) => `${k}: ${v.replace(/\n/g, "\n  ")}`).join("\n");
 }
 
 // ── Sending ─────────────────────────────────────────────────
@@ -160,66 +160,121 @@ export async function sendEmail(opts: {
 
 // ── Booking emails ──────────────────────────────────────────
 
+export interface BookingEmailDriver {
+  name: string;
+  mobile: string;          // display format, e.g. "0412 345 678"
+  address: string | null;  // null when the email may reach someone who shouldn't see it
+  licence: string;         // masked, e.g. "VIC licence ending 789"
+  licenceExpiry: string;   // "Mon 3 Mar 2033"
+}
+
 export interface BookingEmailData {
   bookingId: string;
   reference: string;
   contactName: string;
   contactMobile: string;
   contactEmail: string;
+  contactAddress: string | null;  // null for legacy rows, or when hidden (as for driver addresses)
   organisation: string | null;
-  driverNames: string[];  // main driver first
+  drivers: BookingEmailDriver[];  // main driver first
   pickupText: string;   // "Sat 3 Oct 2026, 10:00 am"
   returnText: string;
+  hireDays: number;
   destination: string;
   zoneName: string;
+  ratePerDay: number;
   amountDue: number;
   category: "a" | "c";
   isInvoicedOrg: boolean;
+  bookedByStaff: boolean;
   pickupLocation: { name: string; address: string; phone: string; hoursText: string } | null;
-  conditions: { version: number; content: string } | null;
+  conditions: { version: number; content: string; acceptedText: string } | null;
   replyTo: string | null;
 }
+
+const money = (n: number) => `$${n.toFixed(2)}`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function paymentLine(d: BookingEmailData): string {
   if (d.category === "c") return "No payment required.";
   if (d.isInvoicedOrg) return "Your organisation will be invoiced. No payment is needed at pickup.";
-  return `Amount due at pickup: $${d.amountDue.toFixed(2)}. Please bring this email and the driver's licence.`;
+  return `Amount due at pickup: ${money(d.amountDue)}. Please bring this email and the driver's licence.`;
 }
 
-function bookingRows(d: BookingEmailData): Array<[string, string]> {
+function costText(d: BookingEmailData): string {
+  if (d.category === "c") return "No charge";
+  // Legacy rows may not follow rate x days: then show the total only.
+  const breakdown =
+    Math.abs(d.ratePerDay * d.hireDays - d.amountDue) < 0.005 ? `\n${money(d.ratePerDay)} a day x ${plural(d.hireDays, "day")}` : "";
+  return `${money(d.amountDue)}${breakdown}`;
+}
+
+type Rows = Array<[string, string]>;
+
+function tripRows(d: BookingEmailData): Rows {
   return [
     ["Reference", d.reference],
     ["Pick up", d.pickupText],
     ["Return", d.returnText],
-    ["Destination", `${d.destination} (${d.zoneName})`],
-    ...(d.organisation ? [["Organisation", d.organisation] as [string, string]] : []),
-    ["Contact", d.contactName],
-    ["Mobile", d.contactMobile],
-    ["Email", d.contactEmail],
-    [d.driverNames.length > 1 ? "Drivers" : "Driver", d.driverNames.join("\n")],
+    ["Hire length", plural(d.hireDays, "day")],
+    ["Destination", d.destination],
+    ["Area", d.zoneName],
+    ["Cost", costText(d)],
   ];
 }
+
+function hirerRows(d: BookingEmailData): Rows {
+  const rows: Rows = [];
+  if (d.organisation) rows.push(["Organisation", d.organisation]);
+  rows.push(["Contact", d.contactName], ["Mobile", d.contactMobile], ["Email", d.contactEmail]);
+  if (d.contactAddress) rows.push(["Address", d.contactAddress]);
+  if (d.bookedByStaff) rows.push(["Booked by", "Alpine Community Bus staff, on your behalf"]);
+  return rows;
+}
+
+function driverTitle(i: number, count: number): string {
+  if (i === 0) return count > 1 ? "Main driver" : "Driver";
+  return count > 2 ? `Additional driver ${i}` : "Additional driver";
+}
+
+function driverRows(dr: BookingEmailDriver): Rows {
+  const rows: Rows = [["Name", dr.name], ["Mobile", dr.mobile]];
+  if (dr.address) rows.push(["Address", dr.address]);
+  rows.push(["Licence", dr.licence], ["Licence expires", dr.licenceExpiry]);
+  return rows;
+}
+
+const h2 = (t: string) => `<h2 style="font-size:17px;margin:24px 0 0;color:${NAVY};">${esc(t)}</h2>`;
 
 function locationBlock(d: BookingEmailData): { html: string; text: string } {
   const loc = d.pickupLocation;
   if (!loc) return { html: "", text: "" };
   const lines = [loc.name, loc.address, loc.phone ? `Phone ${loc.phone}` : "", `Hours: ${loc.hoursText}`].filter(Boolean);
   return {
-    html: `<h2 style="font-size:17px;margin:24px 0 8px;color:${NAVY};">Key pickup and return</h2>
-      <p style="margin:0;">${lines.map(esc).join("<br>")}</p>`,
+    html: `${h2("Key pickup and return")}
+      <p style="margin:8px 0 0;">${lines.map(esc).join("<br>")}</p>`,
     text: `KEY PICKUP AND RETURN\n${lines.join("\n")}`,
   };
 }
 
-export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: string, opts: { isChange?: boolean } = {}) {
+/** Builds the confirmation email without sending it (used by the sender, the tests and scripts/email-preview.ts). */
+export function renderBookingConfirmation(
+  d: BookingEmailData,
+  manageUrl: string,
+  opts: { isChange?: boolean } = {},
+): { subject: string; html: string; text: string } {
   const heading = opts.isChange ? "Your booking has been changed" : "Your booking is confirmed";
   const intro = opts.isChange
     ? "Your new dates are confirmed. This email replaces your previous confirmation: the old reference and link no longer work."
     : "Thanks for booking the Alpine Community Bus. Keep this email; you'll need the reference when you pick up the key.";
+  const check = "Please check the details below. If anything is wrong, reply to this email and we'll fix it.";
+  const driverNote = "Each driver must be 21 or older and show their licence at pickup.";
   const loc = locationBlock(d);
+  const drivers = d.drivers.map((dr, i) => ({ title: driverTitle(i, d.drivers.length), rows: driverRows(dr) }));
+  const conditionsNote = d.conditions ? `You agreed to version ${d.conditions.version} of these conditions on ${d.conditions.acceptedText}.` : "";
   const conditionsHtml = d.conditions
-    ? `<h2 style="font-size:17px;margin:24px 0 8px;color:${NAVY};">Conditions of use</h2>
-       <p style="margin:0 0 8px;font-size:14px;color:#5E6470;">You agreed to these conditions when you booked.</p>
+    ? `${h2("Conditions of use")}
+       <p style="margin:8px 0;font-size:14px;color:#5E6470;">${esc(conditionsNote)}</p>
        <div style="font-size:14px;line-height:1.6;background:#F5F6F8;border-radius:8px;padding:12px 16px;">${esc(d.conditions.content).replace(/\n/g, "<br>")}</div>`
     : "";
 
@@ -227,12 +282,18 @@ export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: st
     `${heading}: ${d.reference}`,
     `<h1 style="font-size:22px;margin:0 0 8px;color:${NAVY};">${esc(heading)}</h1>
      <p style="margin:0 0 8px;">Hi ${esc(d.contactName)},</p>
-     <p style="margin:0;">${esc(intro)}</p>
-     ${detailRows(bookingRows(d))}
+     <p style="margin:0 0 8px;">${esc(intro)}</p>
+     <p style="margin:0;">${esc(check)}</p>
+     ${h2("Your trip")}
+     ${detailRows(tripRows(d))}
      <p style="margin:0;padding:12px 16px;background:#FEF7E6;border-radius:8px;font-weight:bold;">${esc(paymentLine(d))}</p>
+     ${h2("Hirer")}
+     ${detailRows(hirerRows(d))}
+     ${drivers.map((g) => `${h2(g.title)}${detailRows(g.rows)}`).join("\n     ")}
+     <p style="margin:0;font-size:14px;color:#5E6470;">${esc(driverNote)}</p>
      ${loc.html}
-     <h2 style="font-size:17px;margin:24px 0 8px;color:${NAVY};">Need to change or cancel?</h2>
-     <p style="margin:0;">Use your private link below. Don't share it; anyone with it can change this booking.</p>
+     ${h2("Need to change or cancel?")}
+     <p style="margin:8px 0 0;">Use your private link below. Don't share it; anyone with it can change this booking.</p>
      ${button(manageUrl, "Manage my booking", AMBER)}
      ${conditionsHtml}`,
   );
@@ -242,23 +303,36 @@ export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: st
     "",
     `Hi ${d.contactName},`,
     intro,
+    check,
     "",
-    textRows(bookingRows(d)),
+    "YOUR TRIP",
+    textRows(tripRows(d)),
     "",
     paymentLine(d),
+    "",
+    "HIRER",
+    textRows(hirerRows(d)),
+    ...drivers.flatMap((g) => ["", g.title.toUpperCase(), textRows(g.rows)]),
+    "",
+    driverNote,
     "",
     loc.text,
     "",
     "NEED TO CHANGE OR CANCEL?",
     `Use your private link (don't share it): ${manageUrl}`,
     "",
-    d.conditions ? `CONDITIONS OF USE\n${d.conditions.content}` : "",
+    d.conditions ? `CONDITIONS OF USE\n${conditionsNote}\n\n${d.conditions.content}` : "",
   ].join("\n");
 
+  return { subject: `${opts.isChange ? "Booking changed" : "Booking confirmed"}: ${d.reference}`, html, text };
+}
+
+export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: string, opts: { isChange?: boolean } = {}) {
+  const { subject, html, text } = renderBookingConfirmation(d, manageUrl, opts);
   await sendEmail({
     kind: "booking_confirmation",
     to: d.contactEmail,
-    subject: `${opts.isChange ? "Booking changed" : "Booking confirmed"}: ${d.reference}`,
+    subject,
     html,
     text,
     bookingId: d.bookingId,
@@ -298,7 +372,7 @@ export async function sendBookingCancelled(d: BookingEmailData, by: "customer" |
 }
 
 export async function sendAdminCancellationNotice(to: string, d: BookingEmailData, adminUrl: string) {
-  const rows = bookingRows(d);
+  const rows: Rows = [...tripRows(d), ...hirerRows(d), [d.drivers.length > 1 ? "Drivers" : "Driver", d.drivers.map((dr) => dr.name).join("\n")]];
   const html = layout(
     `Customer cancelled ${d.reference}`,
     `<h1 style="font-size:20px;margin:0 0 8px;color:${NAVY};">A customer cancelled their booking</h1>

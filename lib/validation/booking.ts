@@ -25,6 +25,13 @@ export const LICENCE_STATE_LABELS: Record<LicenceState, string> = {
 export function normaliseLicenceNumber(input: string): string {
   return input.replace(/[\s-]/g, "").toUpperCase();
 }
+
+/** "AB1234" → "ending 234". A full licence number doesn't belong in an email that can be forwarded. */
+export function maskLicence(licenceNumber: string): string {
+  const s = licenceNumber.trim();
+  return s.length > 3 ? `ending ${s.slice(-3)}` : "on file";
+}
+
 const LICENCE_NUMBER = /^[A-Z0-9]{4,15}$/;
 
 // ── Phone ───────────────────────────────────────────────────

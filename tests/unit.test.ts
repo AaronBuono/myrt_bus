@@ -228,3 +228,39 @@ test("hire windows: pick-up in opening hours on open days, return in the return 
   assert.equal(hireWindowError({ ...ok, returnTime: "23:15" }, w)?.field, "returnTime");
   assert.equal(hireWindowError({ ...ok, pickupTime: "03:00" }, { ...w, hours: [] }), null, "no key holder set up: pick-up unrestricted");
 });
+
+// ── Confirmation email ──────────────────────────────────────
+
+test("confirmation email shows every booking detail, escaped, without full licence numbers", async () => {
+  const { renderBookingConfirmation } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const d = { ...sampleBooking, destination: "Bright <b>& back</b>" };
+  const { subject, html, text } = renderBookingConfirmation(d, "https://example.com/manage/t");
+  assert.equal(subject, "Booking confirmed: ACB-7KQ3MX");
+  for (const s of [
+    "ACB-7KQ3MX", "Fri 18 Dec 2026, 9:30 am", "Sat 19 Dec 2026, 4:00 pm", "2 days", "Shepparton / Mansfield",
+    "$176.00", "$88.00 a day x 2 days", "Myrtleford Probus Club", "margaret@example.com", "12 Standish St",
+    "Main driver", "Additional driver 1", "Additional driver 2", "John Rossi", "0438 555 010", "27 Delany Ave",
+    "VIC licence ending 512", "Fri 9 Aug 2030", "version 3", "Sat 5 Dec 2026, 2:15 pm",
+  ]) {
+    assert.ok(text.toLowerCase().includes(s.toLowerCase()), `text has ${s}`);
+    assert.ok(html.includes(s.replace(/&/g, "&amp;")), `html has ${s}`);
+  }
+  assert.ok(html.includes("Bright &lt;b&gt;&amp; back&lt;/b&gt;"), "user input escaped");
+  assert.ok(!/—/.test(html + text), "no em dashes");
+  assert.ok(!text.includes("Booked by"), "online booking");
+});
+
+test("confirmation email: one driver, no charge, booked by staff", async () => {
+  const { renderBookingConfirmation } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const d = { ...sampleBooking, drivers: sampleBooking.drivers.slice(0, 1), category: "c" as const, amountDue: 0, bookedByStaff: true, contactAddress: null };
+  const { text } = renderBookingConfirmation(d, "https://example.com/manage/t", { isChange: true });
+  assert.match(text, /^YOUR BOOKING HAS BEEN CHANGED/);
+  assert.match(text, /\nDRIVER\n/);
+  assert.ok(!text.includes("Additional driver"));
+  assert.match(text, /Cost: No charge/);
+  assert.match(text, /No payment required/);
+  assert.match(text, /Booked by: Alpine Community Bus staff/);
+  assert.ok(!/HIRER\n[^]*Address:[^]*\n\nDRIVER/.test(text), "hidden contact address left out");
+});
