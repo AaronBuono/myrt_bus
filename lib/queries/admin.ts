@@ -383,7 +383,7 @@ export async function getOrganisations() {
   return (await sql`
     SELECT id, name, category, authorised_contact, contact_phone, contact_email,
            invoicing_frequency, has_public_liability, insurer_name, policy_number,
-           policy_expiry_date, notes, created_at
+           policy_expiry_date::text AS policy_expiry_date, notes, created_at
     FROM organisations
     ORDER BY name
   `) as Row[];
