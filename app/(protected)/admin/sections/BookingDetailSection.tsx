@@ -139,7 +139,11 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
         <Row label="Booked" value={
           b.source === "waw"
             ? `By ${(b.created_by as string | null) ?? "WAW staff"} (WAW) on the hirer's behalf`
-            : "Online by the hirer"
+            : b.source === "paper"
+              ? `Paper booking, copied in by ${(b.created_by as string | null) ?? "an admin"}`
+              : b.source === "admin"
+                ? `Taken by ${(b.created_by as string | null) ?? "an admin"} (admin) on the hirer's behalf`
+                : "Online by the hirer"
         } />
         {!!b.purpose && <Row label="Purpose (legacy)" value={b.purpose as string} />}
         {!!b.passenger_count && <Row label="Passengers (legacy)" value={String(b.passenger_count)} />}
