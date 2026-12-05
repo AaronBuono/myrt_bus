@@ -123,6 +123,12 @@
   .badge-blue {
     @apply inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-blue-100 text-blue-800;
   }
+  .badge-slate {
+    @apply inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-slate-200 text-slate-800;
+  }
+  .badge-purple {
+    @apply inline-block px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-purple-100 text-purple-800;
+  }
 }
 
 /* Calendar day hover — needs :hover on nested span, can't use @apply */

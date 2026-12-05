@@ -5,9 +5,20 @@ const STATUS_MAP: Record<string, { cls: string; label: string }> = {
   cancelled: { cls: "badge-red",   label: "Cancelled" },
 };
 
-/** Who made the booking: the hirer online, or WAW staff on their behalf. */
-export function SourceBadge({ source }: { source: string }) {
-  return source === "waw" ? <span className="badge-amber">WAW</span> : <span className="badge-blue">Online</span>;
+const SOURCE_MAP: Record<string, { cls: string; label: string }> = {
+  online: { cls: "badge-blue",  label: "Online" },
+  waw:    { cls: "badge-amber", label: "WAW" },
+  paper:  { cls: "badge-slate", label: "Paper" },
+  admin:  { cls: "badge-purple", label: "Admin" },
+};
+
+/**
+ * Who made the booking: the hirer online, WAW staff on their behalf, or an admin
+ * (copied from paper, or taken directly). `by` adds the staff member's name, e.g. "Admin · AJ".
+ */
+export function SourceBadge({ source, by }: { source: string; by?: string | null }) {
+  const { cls, label } = SOURCE_MAP[source] ?? { cls: "badge-blue", label: source };
+  return <span className={cls}>{by && source !== "online" ? `${label} · ${by}` : label}</span>;
 }
 
 export default function StatusBadge({ status }: { status: string }) {
