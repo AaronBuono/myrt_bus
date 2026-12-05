@@ -13,7 +13,7 @@ export interface HoursRow {
   closingTime: string | null;
 }
 
-/** "Mon–Fri 9:00 AM – 5:00 PM · Sat 9:00 AM – 12:00 PM · Sun closed" */
+/** "Mon–Fri 9:00 am – 5:00 pm · Sat 9:00 am – 12:00 pm · Sun closed" */
 export function summariseHours(hours: HoursRow[]): string {
   const sorted = [...hours].sort((a, b) => a.dayOfWeek - b.dayOfWeek);
   const label = (h: HoursRow) =>
@@ -32,4 +32,48 @@ export function summariseHours(hours: HoursRow[]): string {
       return `${days} ${g.text}`;
     })
     .join(" · ");
+}
+
+// ── Hire time windows ───────────────────────────────────────
+// Pick-up happens when the key holder is open (opening hours for the pick-up day).
+// Return can be any time in the return window (the key goes in the lockbox).
+
+export interface HireWindows {
+  hours: HoursRow[];   // empty = no key holder set up: pick-up isn't restricted
+  returnFrom: string;  // "HH:MM"
+  returnTo: string;
+}
+
+/** 0 = Monday … 6 = Sunday for a plain "YYYY-MM-DD" date. */
+export function weekdayOf(iso: string): number {
+  return (new Date(`${iso.slice(0, 10)}T00:00:00Z`).getUTCDay() + 6) % 7;
+}
+
+/** Weekdays the key holder is closed, so nobody can pick up then. */
+export function closedWeekdays(w: HireWindows): number[] {
+  return w.hours.filter((h) => !h.isOpen || !h.openingTime || !h.closingTime).map((h) => h.dayOfWeek);
+}
+
+/** Pick-up times allowed on a date, or null when closed that day. */
+export function pickupWindow(w: HireWindows, iso: string): { from: string; to: string } | null {
+  if (!w.hours.length) return { from: "00:00", to: "23:45" };
+  const h = w.hours.find((x) => x.dayOfWeek === weekdayOf(iso));
+  if (!h || !h.isOpen || !h.openingTime || !h.closingTime) return null;
+  return { from: h.openingTime.slice(0, 5), to: h.closingTime.slice(0, 5) };
+}
+
+/** The first rule a hire period breaks, as a field error, or null when it fits. */
+export function hireWindowError(
+  p: { startDate: string; pickupTime: string; returnTime: string },
+  w: HireWindows,
+): { field: "startDate" | "pickupTime" | "returnTime"; message: string } | null {
+  const pick = pickupWindow(w, p.startDate);
+  if (!pick) return { field: "startDate", message: `Pick-up isn't available on ${DAY_NAMES[weekdayOf(p.startDate)]}s. Please choose another pick-up day.` };
+  if (p.pickupTime < pick.from || p.pickupTime > pick.to) {
+    return { field: "pickupTime", message: `Pick-up must be between ${fmtWallTime(pick.from)} and ${fmtWallTime(pick.to)} on that day` };
+  }
+  if (p.returnTime < w.returnFrom || p.returnTime > w.returnTo) {
+    return { field: "returnTime", message: `Return must be between ${fmtWallTime(w.returnFrom)} and ${fmtWallTime(w.returnTo)}` };
+  }
+  return null;
 }

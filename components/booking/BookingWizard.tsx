@@ -5,6 +5,7 @@ import Step1Dates from "./Step1Dates";
 import Step2Details from "./Step2Details";
 import Step3Confirmed from "./Step3Confirmed";
 import type { PricingZone } from "@/lib/queries/home";
+import { closedWeekdays, type HireWindows } from "@/lib/hours";
 
 export interface BookingResult {
   reference: string;
@@ -30,13 +31,15 @@ interface Props {
   zones: PricingZone[];
   unavailableDates: string[];
   conditions: ConditionsInfo;
+  /** Opening hours (pick-up) and the return window. */
+  windows: HireWindows;
   /** WAW staff booking on a hirer's behalf (from /coordinator). */
   staffMode?: boolean;
 }
 
 const STEPS = ["Dates & Destination", "Your Details", "Confirmed"];
 
-export default function BookingWizard({ zones, unavailableDates, conditions, staffMode = false }: Props) {
+export default function BookingWizard({ zones, unavailableDates, conditions, windows, staffMode = false }: Props) {
   const [step, setStep] = useState(1);
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const [zoneId, setZoneId] = useState<string>("");
@@ -113,7 +116,7 @@ export default function BookingWizard({ zones, unavailableDates, conditions, sta
       <div style={{ maxWidth: step === 1 ? 900 : 680, margin: "0 auto", padding: "32px 20px 64px" }}>
         {step === 1 && (
           <Step1Dates
-            zones={zones} unavailableDates={unavailableDates}
+            zones={zones} unavailableDates={unavailableDates} closedWeekdays={closedWeekdays(windows)}
             selectedDates={selectedDates} setSelectedDates={setSelectedDates}
             zoneId={zoneId} setZoneId={setZoneId}
             onNext={() => { history.pushState({ step: 2 }, ""); setStep(2); }}
@@ -123,6 +126,7 @@ export default function BookingWizard({ zones, unavailableDates, conditions, sta
           <Step2Details
             selectedDates={selectedDates} zoneId={zoneId} zones={zones}
             initialConditions={conditions}
+            windows={windows}
             staffMode={staffMode}
             onBack={() => history.back()}
             onConfirmed={(r) => { history.pushState({ step: 3 }, ""); setResult(r); setStep(3); }}

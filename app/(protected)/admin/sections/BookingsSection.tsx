@@ -74,7 +74,7 @@ export default async function BookingsSection({
     return <BookingDetailSection bookingId={bookingId} viewer={viewer} modify={modify} />;
   }
 
-  const bookings = await getBookingsList({ status, category, search, dateFrom, dateTo, source: source || undefined });
+  const bookings = await getBookingsList({ status, category, search, dateFrom, dateTo, source });
 
   return (
     <div className="space-y-4">

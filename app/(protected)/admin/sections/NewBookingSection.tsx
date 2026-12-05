@@ -1,12 +1,13 @@
-import { getPricingSnapshot, getUnavailableDates, getCurrentConditions } from "@/lib/queries/booking";
+import { getPricingSnapshot, getUnavailableDates, getCurrentConditions, getHireWindows } from "@/lib/queries/booking";
 import BookingWizard from "@/components/booking/BookingWizard";
 
 /** WAW staff: the public booking form, booking on a hirer's behalf. */
 export default async function NewBookingSection() {
-  const [{ zones }, unavailableDates, conditions] = await Promise.all([
+  const [{ zones }, unavailableDates, conditions, windows] = await Promise.all([
     getPricingSnapshot(),
     getUnavailableDates(),
     getCurrentConditions(),
+    getHireWindows(),
   ]);
 
   if (!conditions) {
@@ -23,6 +24,7 @@ export default async function NewBookingSection() {
       staffMode
       zones={zones}
       unavailableDates={unavailableDates}
+      windows={windows}
       conditions={{ id: conditions.id, version: conditions.version, content: conditions.content }}
     />
   );

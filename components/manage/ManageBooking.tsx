@@ -6,6 +6,7 @@ import type { ManageableBooking } from "@/lib/queries/booking";
 import DateRangePicker from "@/components/booking/DateRangePicker";
 import TimeSelect from "@/components/booking/TimeSelect";
 import { periodSchema, fieldErrors } from "@/lib/validation/booking";
+import { closedWeekdays, pickupWindow, hireWindowError, type HireWindows } from "@/lib/hours";
 import { fmtDateTime, fmtIsoDateLong, fmtWallTime, daysInclusive } from "@/lib/time";
 
 type View = "overview" | "change" | "confirm-cancel" | "cancelled" | "changed";
@@ -14,6 +15,7 @@ interface Props {
   token: string;
   booking: ManageableBooking;
   unavailableDates: string[];
+  windows: HireWindows;
   lockedReason: string | null;
   contactEmail: string | null;
 }
@@ -27,7 +29,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   );
 }
 
-export default function ManageBooking({ token, booking, unavailableDates, lockedReason, contactEmail }: Props) {
+export default function ManageBooking({ token, booking, unavailableDates, windows, lockedReason, contactEmail }: Props) {
   const [view, setView] = useState<View>("overview");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +53,7 @@ export default function ManageBooking({ token, booking, unavailableDates, locked
   const startDate = sorted[0];
   const endDate = sorted[sorted.length - 1];
   const days = selectedDates.length;
+  const pick = startDate ? pickupWindow(windows, startDate) : null;
   const newAmount = booking.category === "c" ? 0 : booking.ratePerDay * days;
 
   const contactLine = contactEmail ? (
@@ -87,6 +90,11 @@ export default function ManageBooking({ token, booking, unavailableDates, locked
     const parsed = periodSchema.safeParse(payload);
     if (!parsed.success) {
       setError(Object.values(fieldErrors(parsed.error))[0] ?? "Please check the new dates and times.");
+      return;
+    }
+    const outside = hireWindowError(payload, windows);
+    if (outside) {
+      setError(outside.message);
       return;
     }
     const data = await post({ action: "modify", ...payload });
@@ -190,16 +198,16 @@ export default function ManageBooking({ token, booking, unavailableDates, locked
               Your current reference and this link will stop working.
             </p>
           </div>
-          <DateRangePicker unavailableDates={unavailableDates} selectedDates={selectedDates} setSelectedDates={setSelectedDates} />
+          <DateRangePicker unavailableDates={unavailableDates} selectedDates={selectedDates} setSelectedDates={setSelectedDates} closedWeekdays={closedWeekdays(windows)} />
           <div className="card">
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16 }}>
               <div>
                 <label htmlFor="pickupTime" className="field-label">Pick-up time{startDate ? `, ${fmtIsoDateLong(startDate)}` : ""}</label>
-                <TimeSelect id="pickupTime" value={pickupTime} onChange={setPickupTime} />
+                <TimeSelect id="pickupTime" value={pickupTime} onChange={setPickupTime} from={pick?.from} to={pick?.to} />
               </div>
               <div>
                 <label htmlFor="returnTime" className="field-label">Return time{endDate ? `, ${fmtIsoDateLong(endDate)}` : ""}</label>
-                <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} />
+                <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} from={windows.returnFrom} to={windows.returnTo} />
               </div>
             </div>
             {days > 0 && (

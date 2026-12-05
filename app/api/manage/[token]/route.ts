@@ -4,7 +4,9 @@ import {
   getBookingSettings,
   cancelBooking,
   modifyBookingDates,
+  getHireWindows,
 } from "@/lib/queries/booking";
+import { hireWindowError } from "@/lib/hours";
 import { periodSchema, fieldErrors, startsTooFarAhead } from "@/lib/validation/booking";
 import { hashToken, looksLikeToken } from "@/lib/tokens";
 import { isOverlapViolation } from "@/lib/reference";
@@ -69,6 +71,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
       }
       if (startsTooFarAhead(p.startDate)) {
         return NextResponse.json({ error: "Bookings can be made up to 12 months ahead." }, { status: 400 });
+      }
+      const outside = hireWindowError(p, await getHireWindows());
+      if (outside) {
+        return NextResponse.json({ error: outside.message, fieldErrors: { [outside.field]: outside.message } }, { status: 400 });
       }
 
       const result = await modifyBookingDates(booking.id, p, "customer");

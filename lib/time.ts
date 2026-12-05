@@ -79,7 +79,7 @@ export function fmtInstantTime(v: unknown): string {
 export function fmtWallTime(t: unknown): string {
   if (!t) return "—";
   const [h, m] = String(t).slice(0, 5).split(":").map(Number);
-  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+  return `${h % 12 || 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "pm" : "am"}`;
 }
 
 /** "Saturday 3 October 2026" for a plain "YYYY-MM-DD" date (no time-zone shift). */

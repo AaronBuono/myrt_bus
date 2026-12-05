@@ -16,7 +16,7 @@ function getResend(): Resend {
 function fromAddress(): string {
   // The Vercel dashboard keeps quotes and whitespace pasted from .env files; Resend rejects them.
   const from = process.env.EMAIL_FROM?.trim().replace(/^(["'])(.*)\1$/, "$2").trim();
-  return from || `${SITE_NAME} <noreply@alpinecommunitybus.com.au>`;
+  return from || `${SITE_NAME} <bookings@alpinecommunitybus.com.au>`;
 }
 
 export type EmailKind = "booking_confirmation" | "booking_cancelled" | "admin_cancel_notice" | "staff_invite";
@@ -82,6 +82,30 @@ function textRows(rows: Array<[string, string]>): string {
 // ── Sending ─────────────────────────────────────────────────
 
 /**
+ * Only production emails real people. Anywhere else (laptop, Vercel previews) mail goes
+ * to EMAIL_TEST_TO with the real recipient in the subject, or isn't sent at all (null).
+ */
+export function routeEmail(
+  to: string,
+  subject: string,
+  env: Record<string, string | undefined> = process.env,
+): { to: string; subject: string } | null {
+  if (env.VERCEL_ENV === "production") return { to, subject };
+  const testTo = env.EMAIL_TEST_TO?.trim();
+  return testTo ? { to: testTo, subject: `[TEST for ${to}] ${subject}` } : null;
+}
+
+/** Settings → "Hirer contact & reply email": where a hirer's Reply goes (bookings@ has no inbox). */
+async function settingsReplyTo(): Promise<string | null> {
+  try {
+    const rows = (await sql`SELECT email_reply_to FROM system_settings LIMIT 1`) as Record<string, unknown>[];
+    return (rows[0]?.email_reply_to as string | null)?.trim() || null;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Sends one email and records it in email_log. The Resend webhook later updates the
  * row's status (delivered / bounced / complained / failed) by resend_email_id.
  * Throws if Resend rejects the send, after logging the failure.
@@ -97,19 +121,27 @@ export async function sendEmail(opts: {
 }): Promise<void> {
   let resendId: string | null = null;
   let error: string | null = null;
-  try {
-    const res = await getResend().emails.send({
-      from: fromAddress(),
-      to: opts.to,
-      subject: opts.subject,
-      html: opts.html,
-      text: opts.text,
-      ...(opts.replyTo ? { replyTo: opts.replyTo } : {}),
-    });
-    if (res.error) error = `${res.error.name}: ${res.error.message}`;
-    resendId = res.data?.id ?? null;
-  } catch (err) {
-    error = err instanceof Error ? err.message : String(err);
+  const route = routeEmail(opts.to, opts.subject);
+  if (!route) {
+    console.log(`[email not sent: test environment, set EMAIL_TEST_TO] ${opts.kind} to ${opts.to}: ${opts.subject}`);
+    error = "Not sent: test environment (set EMAIL_TEST_TO to receive it)";
+  } else {
+    if (route.to !== opts.to) console.log(`[email redirected to EMAIL_TEST_TO] ${opts.kind} for ${opts.to}: ${opts.subject}`);
+    const replyTo = opts.replyTo ?? (await settingsReplyTo());
+    try {
+      const res = await getResend().emails.send({
+        from: fromAddress(),
+        to: route.to,
+        subject: route.subject,
+        html: opts.html,
+        text: opts.text,
+        ...(replyTo ? { replyTo } : {}),
+      });
+      if (res.error) error = `${res.error.name}: ${res.error.message}`;
+      resendId = res.data?.id ?? null;
+    } catch (err) {
+      error = err instanceof Error ? err.message : String(err);
+    }
   }
 
   try {
@@ -122,7 +154,8 @@ export async function sendEmail(opts: {
     console.error("email_log insert failed:", logErr);
   }
 
-  if (error) throw new Error(`Email "${opts.subject}" to ${opts.to} failed: ${error}`);
+  // A deliberately skipped test-environment send isn't an error for the caller.
+  if (error && route) throw new Error(`Email "${opts.subject}" to ${opts.to} failed: ${error}`);
 }
 
 // ── Booking emails ──────────────────────────────────────────
@@ -185,7 +218,7 @@ export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: st
     : "Thanks for booking the Alpine Community Bus. Keep this email; you'll need the reference when you pick up the key.";
   const loc = locationBlock(d);
   const conditionsHtml = d.conditions
-    ? `<h2 style="font-size:17px;margin:24px 0 8px;color:${NAVY};">Conditions of use (version ${d.conditions.version})</h2>
+    ? `<h2 style="font-size:17px;margin:24px 0 8px;color:${NAVY};">Conditions of use</h2>
        <p style="margin:0 0 8px;font-size:14px;color:#5E6470;">You agreed to these conditions when you booked.</p>
        <div style="font-size:14px;line-height:1.6;background:#F5F6F8;border-radius:8px;padding:12px 16px;">${esc(d.conditions.content).replace(/\n/g, "<br>")}</div>`
     : "";
@@ -219,7 +252,7 @@ export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: st
     "NEED TO CHANGE OR CANCEL?",
     `Use your private link (don't share it): ${manageUrl}`,
     "",
-    d.conditions ? `CONDITIONS OF USE (version ${d.conditions.version})\n${d.conditions.content}` : "",
+    d.conditions ? `CONDITIONS OF USE\n${d.conditions.content}` : "",
   ].join("\n");
 
   await sendEmail({

@@ -429,6 +429,8 @@ CREATE TABLE system_settings (
   additional_day_rate   NUMERIC(10,2)  NOT NULL DEFAULT 68.00,
   self_cancel_cutoff_hours INT         NOT NULL DEFAULT 0 CHECK (self_cancel_cutoff_hours >= 0),
   admin_notify_email    TEXT,
+  return_earliest       TIME           NOT NULL DEFAULT '06:00',  -- return window (lockbox); pick-up follows opening_hours
+  return_latest         TIME           NOT NULL DEFAULT '23:00',
   updated_at            TIMESTAMPTZ    NOT NULL DEFAULT NOW()
 );
 

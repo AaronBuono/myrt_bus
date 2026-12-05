@@ -6,6 +6,7 @@ import DateRangePicker from "./DateRangePicker";
 interface Props {
   zones: PricingZone[];
   unavailableDates: string[];
+  closedWeekdays: number[];
   selectedDates: string[];
   setSelectedDates: (d: string[]) => void;
   zoneId: string;
@@ -14,7 +15,7 @@ interface Props {
 }
 
 export default function Step1Dates({
-  zones, unavailableDates,
+  zones, unavailableDates, closedWeekdays,
   selectedDates, setSelectedDates, zoneId, setZoneId, onNext,
 }: Props) {
   const days = selectedDates.length;
@@ -29,6 +30,7 @@ export default function Step1Dates({
 
       <DateRangePicker
         unavailableDates={unavailableDates}
+        closedWeekdays={closedWeekdays}
         selectedDates={selectedDates}
         setSelectedDates={setSelectedDates}
       />
