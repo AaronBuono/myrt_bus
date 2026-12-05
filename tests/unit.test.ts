@@ -111,6 +111,22 @@ test("licence must be valid until the return date", () => {
   assert.ok(fieldErrors(r.error).licenceExpiry);
 });
 
+test("a booking needs a conditions version and a destination", () => {
+  for (const conditionsVersionId of [null, undefined, ""]) {
+    const r = bookingSchema.safeParse({ ...valid, conditionsVersionId });
+    assert.ok(!r.success && fieldErrors(r.error).conditionsVersionId, `conditionsVersionId=${conditionsVersionId}`);
+  }
+  const r = bookingSchema.safeParse({ ...valid, destination: "   " });
+  assert.ok(!r.success && fieldErrors(r.error).destination);
+});
+
+test("blank dates are reported as errors, not thrown", () => {
+  const r = bookingSchema.safeParse({ ...valid, licenceExpiry: "", startDate: "" });
+  assert.ok(!r.success);
+  const errs = fieldErrors(r.error);
+  assert.ok(errs.licenceExpiry && errs.startDate);
+});
+
 test("removed fields are ignored, not required", () => {
   const r = bookingSchema.safeParse({ ...valid, purpose: "x", passengerCount: 99 });
   assert.ok(r.success);

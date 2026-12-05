@@ -23,6 +23,8 @@ npm run db:seed    # Load test data (refuses to run on a database with real book
 
 There is no linter; `npm run build` type-checks.
 
+**Local work uses the Neon `dev` branch, never `production`.** `.env.local` must point `DATABASE_URL` and `NEON_AUTH_BASE_URL` at `dev` (each Neon branch has its own auth endpoint). Apply migrations to `dev` first.
+
 Tests import app code through [tests/loader.mjs](tests/loader.mjs), which maps `@/…`, stubs `server-only`, and swaps `@/lib/db` for [tests/pglite-db.ts](tests/pglite-db.ts). `tests/` is excluded from `tsconfig.json`.
 
 ---
@@ -33,7 +35,7 @@ Tests import app code through [tests/loader.mjs](tests/loader.mjs), which maps `
 
 - `app/(public)/` — No login required: home (`/`), booking wizard (`/book`), self-service manage page (`/manage/[token]`), full conditions (`/conditions`), QR placeholder (`/qr`)
 - `app/(protected)/` — Login required, gated by [middleware.ts](middleware.ts) and [app/(protected)/layout.tsx](app/(protected)/layout.tsx): `/waw`, `/coordinator`, `/admin`, `/dashboard`
-- `app/api/` — API routes: `POST /api/bookings`, `GET /api/bookings/lookup`, `POST /api/manage/[token]` (cancel / change dates), `POST /api/webhooks/resend` (delivery status), Neon Auth proxy at `/api/auth/[...path]`
+- `app/api/` — API routes: `POST /api/bookings`, `POST /api/staff/bookings`, `GET /api/bookings/lookup`, `POST /api/manage/[token]` (cancel / change dates), `POST /api/webhooks/resend` (delivery status), Neon Auth proxy at `/api/auth/[...path]`
 - Auth-related pages (no group): `/login`, `/reset-password`, `/unauthorized`
 
 `/dashboard` is not a real page — it redirects to the role-appropriate destination (`/admin` for `admin`, `/coordinator?section=day` for `waw_staff`, `/coordinator` for the rest).
@@ -44,7 +46,9 @@ The protected role pages are fully built. Each has tab-based navigation driven b
 
 ### Auth Flow
 
-[middleware.ts](middleware.ts) uses `neonAuthMiddleware` to redirect unauthenticated requests on protected routes to `/login`. Inside protected pages, [lib/auth.ts](lib/auth.ts) exposes `getUser()`, `requireRole(...roles)`, `canSeePii(user)` (`PII_ROLES`: admin, lions_staff — licence numbers and addresses) and `canUseCounter(user)` (`COUNTER_ROLES`: admin, waw_staff — record pickup/return). The Neon Auth proxy forwards the browser's `Origin`, so every production domain must be in Neon Auth's trusted domains. Roles are stored in the `users` table with a `neon_auth_user_id` foreign key linking to Neon Auth's managed `neon_auth.users_sync` table.
+[middleware.ts](middleware.ts) uses `neonAuthMiddleware` to redirect unauthenticated requests on protected routes to `/login`. Inside protected pages, [lib/auth.ts](lib/auth.ts) exposes `getUser()`, `requireRole(...roles)`, `canSeePii(user)` (`PII_ROLES`: admin, lions_staff — licence numbers and addresses) and `canUseCounter(user)` (`COUNTER_ROLES`: admin, waw_staff — record pickup/return). The Neon Auth proxy forwards the browser's `Origin`, so every production domain must be in Neon Auth's trusted domains. Roles are stored in the `users` table; `neon_auth_user_id` holds the Neon Auth user id (`neon_auth.users_sync` isn't read). `getAuthState()` / `requireUser()` send a signed-in account with no staff record to `/unauthorized`, not `/login`.
+
+**Staff invites:** an admin invites name + email + role (StaffSection → `inviteStaffAction`), which creates a `staff_invites` row (token SHA-256, 48h expiry) and emails `/login?mode=signup&invite=<token>`. The token only pre-fills the form; access is granted in `getUserByAuthId` when a **verified** email matches an open invite: one statement creates the `users` row with the invited role and marks the invite used. No invite → no access. Neon Auth verifies email with a one-time code (`emailOtp`), which `NeonAuthLogin` asks for after sign-up, or after sign-in with an unverified email.
 
 Role → page access:
 - `admin` → `/admin` — full access: bookings (with cancel), pricing, conditions, orgs, staff management, settings, bank details
@@ -77,12 +81,16 @@ The full schema is in [db/schema.sql](db/schema.sql) (fresh installs); existing 
 - **Date changes** cancel the old row (reason "Dates changed; replaced by …") and insert a replacement with `replaces_booking_id`, a new reference and a new token, so staff can recognise an old confirmation.
 - `audit_log` records every booking status change and admin edit (`logAudit()` in [lib/audit.ts](lib/audit.ts), or an audit CTE inside the booking statement). `email_log` records every send; the Resend webhook updates its status.
 - `purpose` and `passenger_count` are no longer collected; the columns stay for historic rows.
+- `booking_drivers.position`: 0 = main driver, 1–3 additional drivers. Join with `d.position = 0` when you want one row per booking.
+- `bookings.source` is `online` or `waw` (WAW staff booking on a hirer's behalf, `on_behalf = TRUE`, `created_by_user_id` = staff). Booking requires a current conditions version; with none, `/book` and the API refuse.
 
 **Transactions:** Neon's HTTP driver runs every query in its own transaction, so `sql\`BEGIN\`` / `sql\`COMMIT\`` across separate calls is **not** atomic. Put related writes in one statement with data-modifying CTEs (see `createBooking`, `modifyBookingDates`, `updateZoneRate`), or use `getDb().transaction([...])`.
 
 ### Booking API
 
 `POST /api/bookings` — rate-limited, validates with the shared zod schema ([lib/validation/booking.ts](lib/validation/booking.ts), also used by the wizard), rejects a stale conditions version (409 `conditions_changed`), looks up the org, snapshots pricing, and inserts `bookings` + `booking_drivers` + `audit_log` in one statement (retrying on reference collision). An overlap returns 409 `unavailable`. The confirmation email is sent in `after()`.
+
+`POST /api/staff/bookings` — WAW staff (`COUNTER_ROLES`) booking on a hirer's behalf from `/coordinator?section=book` (same wizard with `staffMode`). No `BOOKINGS_OPEN` gate or IP rate limit; a blank hirer email falls back to the staff member's email. Both booking routes share `submitBooking()` in [lib/booking-submit.ts](lib/booking-submit.ts).
 
 `POST /api/manage/[token]` — `{action: "cancel"}` or `{action: "modify", startDate, endDate, pickupTime, returnTime}`. Blocked after pickup time and within `system_settings.self_cancel_cutoff_hours` (0 = no cutoff). Customer cancellations email the customer and `admin_notify_email` (or every active admin).
 

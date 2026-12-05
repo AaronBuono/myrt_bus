@@ -1,5 +1,5 @@
 import { getBookingsList } from "@/lib/queries/admin";
-import StatusBadge from "@/components/admin/StatusBadge";
+import StatusBadge, { SourceBadge } from "@/components/admin/StatusBadge";
 import CancelBookingBtn from "@/components/admin/CancelBookingBtn";
 import BookingDetailSection from "./BookingDetailSection";
 import ClickableRow from "@/components/admin/ClickableRow";
@@ -40,7 +40,14 @@ const CAT_OPTIONS = [
   { value: "c", label: "Cat C — No Charge" },
 ];
 
+const SOURCE_OPTIONS = [
+  { value: "", label: "Online and WAW" },
+  { value: "online", label: "Online" },
+  { value: "waw", label: "WAW (on behalf)" },
+];
+
 type Props = {
+  source?: string;
   status?: string;
   category?: string;
   search?: string;
@@ -52,6 +59,7 @@ type Props = {
 };
 
 export default async function BookingsSection({
+  source,
   status,
   category,
   search,
@@ -66,14 +74,14 @@ export default async function BookingsSection({
     return <BookingDetailSection bookingId={bookingId} viewer={viewer} modify={modify} />;
   }
 
-  const bookings = await getBookingsList({ status, category, search, dateFrom, dateTo });
+  const bookings = await getBookingsList({ status, category, search, dateFrom, dateTo, source: source || undefined });
 
   return (
     <div className="space-y-4">
       {/* Filters */}
       <form method="GET" className="card p-4">
         <input type="hidden" name="section" value="bookings" />
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
           <div>
             <label className="form-label">Search</label>
             <input
@@ -95,6 +103,14 @@ export default async function BookingsSection({
             <label className="form-label">Category</label>
             <select name="category" defaultValue={category} className="form-input">
               {CAT_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>{o.label}</option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label className="form-label">Source</label>
+            <select name="source" defaultValue={source} className="form-input">
+              {SOURCE_OPTIONS.map((o) => (
                 <option key={o.value} value={o.value}>{o.label}</option>
               ))}
             </select>
@@ -192,7 +208,10 @@ export default async function BookingsSection({
                     {fmtAUD(Number(b.amount_due))}
                   </td>
                   <td className="px-4 py-3">
-                    <StatusBadge status={b.status as string} />
+                    <div className="flex flex-wrap gap-1">
+                      <StatusBadge status={b.status as string} />
+                      <SourceBadge source={b.source as string} />
+                    </div>
                   </td>
                   {canCancel && (
                     <td className="px-4 py-3">

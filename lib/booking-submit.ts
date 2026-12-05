@@ -1,0 +1,85 @@
+import "server-only";
+import { NextResponse, after } from "next/server";
+import { lookupOrganisation, getPricingSnapshot, getCurrentConditions, createBooking } from "@/lib/queries/booking";
+import { startsTooFarAhead, type BookingData } from "@/lib/validation/booking";
+import { isOverlapViolation } from "@/lib/reference";
+import { melbourneToUtc } from "@/lib/time";
+import { sendConfirmationFor } from "@/lib/notifications";
+
+/**
+ * Everything after validation, shared by the public booking route and the WAW staff route:
+ * time checks, zone, conditions version, insert, overlap, and the confirmation email.
+ */
+export async function submitBooking(d: BookingData, staff?: { userId: string; label: string }) {
+  if (melbourneToUtc(d.startDate, d.pickupTime).getTime() <= Date.now()) {
+    return NextResponse.json(
+      { error: "The pick-up time has already passed.", fieldErrors: { pickupTime: "Choose a pick-up time in the future" } },
+      { status: 400 },
+    );
+  }
+
+  if (startsTooFarAhead(d.startDate)) {
+    return NextResponse.json({ error: "Bookings can be made up to 12 months ahead." }, { status: 400 });
+  }
+
+  try {
+    const [{ zones, additionalDayRate }, conditions, org] = await Promise.all([
+      getPricingSnapshot(),
+      getCurrentConditions(),
+      d.organisation ? lookupOrganisation(d.organisation) : Promise.resolve(null),
+    ]);
+
+    const zone = zones.find((z) => z.id === d.zoneId);
+    if (!zone) return NextResponse.json({ error: "Please choose a destination zone." }, { status: 400 });
+
+    // No published conditions means nobody can agree to them, so nobody can book.
+    if (!conditions) {
+      return NextResponse.json(
+        { error: "The conditions of use couldn't be loaded. Please contact us before booking.", code: "no_conditions" },
+        { status: 503 },
+      );
+    }
+
+    // The booker must have agreed to the version that is current now.
+    if (d.conditionsVersionId !== conditions.id) {
+      return NextResponse.json(
+        {
+          error: "The conditions of use were updated while you were booking. Please read them again and tick the box to agree.",
+          code: "conditions_changed",
+          conditions: { id: conditions.id, version: conditions.version, content: conditions.content },
+        },
+        { status: 409 },
+      );
+    }
+
+    const created = await createBooking(d, { zone, additionalDayRate, org, conditionsId: conditions.id, staff });
+
+    after(() => sendConfirmationFor(created.id, created.token));
+
+    return NextResponse.json({
+      reference: created.reference,
+      amountDue: created.amountDue,
+      category: created.category,
+      isInvoicedOrg: created.isInvoicedOrg,
+      startDate: d.startDate,
+      endDate: d.endDate,
+      pickupTime: d.pickupTime,
+      returnTime: d.returnTime,
+      destination: d.destination,
+      zoneName: created.zoneName,
+      contactEmail: d.contactEmail,
+    });
+  } catch (err) {
+    if (isOverlapViolation(err)) {
+      return NextResponse.json(
+        {
+          error: "Sorry, the bus was just booked by someone else for some of that time. Please go back and choose different dates.",
+          code: "unavailable",
+        },
+        { status: 409 },
+      );
+    }
+    console.error("Booking error:", err);
+    return NextResponse.json({ error: "Something went wrong creating your booking. Please try again." }, { status: 500 });
+  }
+}

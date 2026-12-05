@@ -3,7 +3,7 @@
 import type { BookingResult } from "./BookingWizard";
 import { fmtIsoDateLong, fmtWallTime } from "@/lib/time";
 
-export default function Step3Confirmed({ result }: { result: BookingResult }) {
+export default function Step3Confirmed({ result, staffMode = false }: { result: BookingResult; staffMode?: boolean }) {
   const { reference, amountDue, category, isInvoicedOrg, startDate, endDate, pickupTime, returnTime, destination, zoneName, contactEmail } = result;
 
   const paymentMessage = (() => {
@@ -13,7 +13,9 @@ export default function Step3Confirmed({ result }: { result: BookingResult }) {
   })();
 
   const nextSteps = [
-    `Check your email. We've sent your confirmation to ${contactEmail}. It has a private link to change or cancel.`,
+    staffMode
+      ? `The confirmation went to ${contactEmail}, with a private link to change or cancel. Give the hirer the reference above.`
+      : `Check your email. We've sent your confirmation to ${contactEmail}. It has a private link to change or cancel.`,
     "Pick up the key at WAW Credit Union, Myrtleford. Bring the driver's licence.",
     "Return the bus and key to WAW with a full tank and a clean bus.",
   ];
@@ -68,8 +70,8 @@ export default function Step3Confirmed({ result }: { result: BookingResult }) {
         </ol>
       </div>
 
-      <a href="/" className="btn-secondary" style={{ textAlign: "center", display: "block", minHeight: 52, lineHeight: "52px", padding: "0 24px" }}>
-        ← Back to home
+      <a href={staffMode ? "/coordinator?section=bookings&source=waw" : "/"} className="btn-secondary" style={{ textAlign: "center", display: "block", minHeight: 52, lineHeight: "52px", padding: "0 24px" }}>
+        {staffMode ? "← Back to bookings" : "← Back to home"}
       </a>
     </div>
   );

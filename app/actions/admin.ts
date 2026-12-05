@@ -3,7 +3,9 @@
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { after } from "next/server";
-import { requireRole, createNeonAuthUser } from "@/lib/auth";
+import { requireRole, ROLE_LABELS, type UserRole } from "@/lib/auth";
+import { z } from "zod";
+import { createManageToken } from "@/lib/tokens";
 import {
   updateZoneRate,
   publishNewConditions,
@@ -14,8 +16,11 @@ import {
   deleteOrganisation,
   setUserActive,
   updateStaffUser,
-  createStaffUser,
-  getStaffUserById,
+  staffEmailExists,
+  createStaffInvite,
+  renewStaffInvite,
+  revokeStaffInvite,
+  deleteStaffUser,
 } from "@/lib/queries/admin";
 import { cancelBooking, modifyBookingDates, rotateManageToken } from "@/lib/queries/booking";
 import { periodSchema, fieldErrors } from "@/lib/validation/booking";
@@ -24,6 +29,8 @@ import { logAudit } from "@/lib/audit";
 import { sendStaffInvite } from "@/lib/email";
 import { sendConfirmationFor, notifyCancelled } from "@/lib/notifications";
 import { SITE_URL } from "@/lib/site";
+
+const inviteUrl = (token: string) => `${SITE_URL}/login?mode=signup&invite=${token}`;
 
 function revalidateBookings() {
   revalidatePath("/admin");
@@ -233,44 +240,59 @@ export async function updateStaffUserAction(formData: FormData) {
   redirect("/admin?section=staff");
 }
 
-export async function createStaffUserAction(formData: FormData) {
+export async function deleteStaffUserAction(formData: FormData) {
   const user = await requireRole("admin");
-  const email = formData.get("email") as string;
-  const displayName = formData.get("display_name") as string;
-  const role = formData.get("role") as string;
-  const sendInvite = formData.get("send_invite") === "true";
-
-  // Create the Neon Auth user immediately so staff don't need to self-register.
-  // Falls back to null if the logged-in admin doesn't have Neon Auth admin role yet
-  // (fix: Neon Console → Auth → Users → your account → ⋯ → "Make admin").
-  const neonAuthUserId = await createNeonAuthUser(email, displayName);
-  await createStaffUser({ neonAuthUserId, displayName, email, role });
-  await logAudit({ actor: user, entityType: "user", entityId: email, action: "created", details: { email, displayName, role } });
-
-  if (sendInvite) {
-    await sendStaffInvite({
-      to: email,
-      name: displayName,
-      loginUrl: `${SITE_URL}/login`,
-      authAccountExists: !!neonAuthUserId,
-    }).catch(console.error);
+  const userId = String(formData.get("userId") ?? "");
+  if (!userId) return;
+  if (userId === user.id) redirect("/admin?section=staff&invite=self");
+  let email: string | null;
+  try {
+    email = await deleteStaffUser(userId);
+  } catch (err) {
+    if ((err as { code?: string }).code === "23503") redirect("/admin?section=staff&invite=in_use");
+    throw err;
   }
-
-  redirect("/admin?section=staff");
+  if (email) await logAudit({ actor: user, entityType: "user", entityId: userId, action: "deleted", details: { email } });
+  redirect("/admin?section=staff&invite=deleted");
 }
 
-export async function sendStaffInviteAction(formData: FormData) {
-  await requireRole("admin");
-  const userId = formData.get("userId") as string;
-  if (!userId) return;
-  const staff = await getStaffUserById(userId);
-  if (!staff) return;
+export async function inviteStaffAction(formData: FormData) {
+  const user = await requireRole("admin");
+  const email = String(formData.get("email") ?? "").trim().toLowerCase();
+  const displayName = String(formData.get("display_name") ?? "").trim();
+  const role = String(formData.get("role") ?? "") as UserRole;
+  if (!displayName || !z.email().safeParse(email).success || !(role in ROLE_LABELS)) {
+    redirect("/admin?section=staff&create=1&invite=invalid");
+  }
+  if (await staffEmailExists(email)) redirect("/admin?section=staff&create=1&invite=exists");
 
-  await sendStaffInvite({
-    to: staff.email as string,
-    name: staff.display_name as string,
-    loginUrl: `${SITE_URL}/login`,
-    authAccountExists: !!staff.neon_auth_user_id,
-  });
+  const { token, hash } = createManageToken();
+  const inviteId = await createStaffInvite({ email, displayName, role, tokenHash: hash, invitedByUserId: user.id });
+  await logAudit({ actor: user, entityType: "staff_invite", entityId: inviteId, action: "created", details: { email, displayName, role } });
+  const sent = await sendStaffInvite({ to: email, name: displayName, roleLabel: ROLE_LABELS[role], inviteUrl: inviteUrl(token) })
+    .then(() => true, (e) => { console.error(e); return false; });
+  redirect(`/admin?section=staff&invite=${sent ? "sent" : "email_failed"}`);
+}
+
+export async function resendStaffInviteAction(formData: FormData) {
+  const user = await requireRole("admin");
+  const id = String(formData.get("inviteId") ?? "");
+  const { token, hash } = createManageToken();
+  const invite = id ? await renewStaffInvite(id, hash) : null;
+  if (!invite) redirect("/admin?section=staff");
+  await logAudit({ actor: user, entityType: "staff_invite", entityId: id, action: "resent" });
+  const sent = await sendStaffInvite({
+    to: invite.email as string, name: invite.display_name as string,
+    roleLabel: ROLE_LABELS[invite.role as UserRole], inviteUrl: inviteUrl(token),
+  }).then(() => true, (e) => { console.error(e); return false; });
+  redirect(`/admin?section=staff&invite=${sent ? "sent" : "email_failed"}`);
+}
+
+export async function revokeStaffInviteAction(formData: FormData) {
+  const user = await requireRole("admin");
+  const id = String(formData.get("inviteId") ?? "");
+  if (!id) return;
+  await revokeStaffInvite(id);
+  await logAudit({ actor: user, entityType: "staff_invite", entityId: id, action: "revoked" });
   revalidatePath("/admin");
 }

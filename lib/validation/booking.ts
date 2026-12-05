@@ -55,7 +55,11 @@ const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
 const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 // The regex alone lets "2028-06-31" through, which Postgres then rejects.
-const isRealDate = (v: string) => new Date(`${v}T00:00:00Z`).toISOString().startsWith(v);
+// zod v4 still runs this after the regex fails, so it must not throw on "" or junk.
+const isRealDate = (v: string) => {
+  const t = new Date(`${v}T00:00:00Z`);
+  return !isNaN(t.getTime()) && t.toISOString().startsWith(v);
+};
 
 const isoDate = (label: string) =>
   z
@@ -127,7 +131,44 @@ const organisation = z
   .optional()
   .transform((v) => (v ? v : null));
 
-export const bookingSchema = z
+const licenceNumber = z
+  .string({ message: "Licence number is required" })
+  .transform(normaliseLicenceNumber)
+  .refine((v) => v.length > 0, "Licence number is required")
+  .refine((v) => v.length === 0 || LICENCE_NUMBER.test(v), "Licence number should be 4–15 letters or numbers");
+const licenceState = z.enum(LICENCE_STATES, { message: "Select where the licence was issued" });
+const ageConfirmed = z.literal(true, { message: "Confirm the driver is 21 or older" });
+
+export const MAX_ADDITIONAL_DRIVERS = 3;
+
+/** An additional driver: the same details as the main driver. */
+export const additionalDriverSchema = z.object({
+  name: requiredText("Driver's full name", 120),
+  mobile: auMobile("Driver's mobile"),
+  address: requiredText("Driver's home address", 300),
+  licenceNumber,
+  licenceState,
+  licenceExpiry: isoDate("Licence expiry date"),
+  ageConfirmed,
+});
+export type AdditionalDriverInput = z.input<typeof additionalDriverSchema>;
+export type AdditionalDriver = z.output<typeof additionalDriverSchema>;
+
+const contactEmail = z
+  .string({ message: "Email address is required" })
+  .trim()
+  .toLowerCase()
+  .min(1, "Email address is required")
+  .pipe(z.email("Enter a valid email address"));
+
+/** WAW staff booking on a hirer's behalf: the hirer may have no email (the confirmation then goes to staff). */
+const optionalEmail = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .refine((v) => v === "" || z.email().safeParse(v).success, "Enter a valid email address, or leave it blank");
+
+const makeBookingSchema = (email: typeof contactEmail | typeof optionalEmail) => z
   .object({
     ...periodFields,
     zoneId: requiredText("Destination zone", 64),
@@ -136,44 +177,50 @@ export const bookingSchema = z
     organisation,
     contactName: requiredText("Contact name", 120),
     contactMobile: auMobile("Contact mobile"),
-    contactEmail: z
-      .string({ message: "Email address is required" })
-      .trim()
-      .toLowerCase()
-      .min(1, "Email address is required")
-      .pipe(z.email("Enter a valid email address")),
+    contactEmail: email,
     contactAddress: requiredText("Contact address", 300),
 
     driverName: requiredText("Driver's full name", 120),
     driverMobile: auMobile("Driver's mobile"),
     driverAddress: requiredText("Driver's home address", 300),
-    licenceNumber: z
-      .string({ message: "Licence number is required" })
-      .transform(normaliseLicenceNumber)
-      .refine((v) => v.length > 0, "Licence number is required")
-      .refine((v) => v.length === 0 || LICENCE_NUMBER.test(v), "Licence number should be 4–15 letters or numbers"),
-    licenceState: z.enum(LICENCE_STATES, { message: "Select where the licence was issued" }),
+    licenceNumber,
+    licenceState,
     licenceExpiry: isoDate("Licence expiry date"),
-    ageConfirmed: z.literal(true, { message: "Confirm the driver is 21 or older" }),
+    ageConfirmed,
+    additionalDrivers: z
+      .array(additionalDriverSchema)
+      .max(MAX_ADDITIONAL_DRIVERS, `Up to ${MAX_ADDITIONAL_DRIVERS} additional drivers`)
+      .default([]),
 
     conditionsAccepted: z.literal(true, { message: "You must agree to the conditions of use" }),
-    conditionsVersionId: z.string().nullable(),
+    conditionsVersionId: z
+      .string({ message: "The conditions of use couldn't be loaded. Please contact us before booking." })
+      .min(1, "The conditions of use couldn't be loaded. Please contact us before booking."),
   })
   .superRefine((d, ctx) => {
     checkPeriod(d, ctx);
     if (ISO_DATE.test(d.licenceExpiry) && ISO_DATE.test(d.endDate) && d.licenceExpiry < d.endDate) {
       ctx.addIssue({ code: "custom", path: ["licenceExpiry"], message: "The driver's licence expires before the return date" });
     }
+    d.additionalDrivers.forEach((a, i) => {
+      if (ISO_DATE.test(a.licenceExpiry) && ISO_DATE.test(d.endDate) && a.licenceExpiry < d.endDate) {
+        ctx.addIssue({ code: "custom", path: ["additionalDrivers", i, "licenceExpiry"], message: "This driver's licence expires before the return date" });
+      }
+    });
   });
+
+export const bookingSchema = makeBookingSchema(contactEmail);
+/** Same as bookingSchema, but contactEmail may be "" (the server fills in the staff member's email). */
+export const staffBookingSchema = makeBookingSchema(optionalEmail);
 
 export type BookingInput = z.input<typeof bookingSchema>;
 export type BookingData = z.output<typeof bookingSchema>;
 
-/** Flattens zod issues to { fieldName: firstMessage }. */
+/** Flattens zod issues to { fieldName: firstMessage }; nested paths join with dots, e.g. "additionalDrivers.0.name". */
 export function fieldErrors(error: z.ZodError): Record<string, string> {
   const out: Record<string, string> = {};
   for (const issue of error.issues) {
-    const key = String(issue.path[0] ?? "_form");
+    const key = issue.path.length ? issue.path.join(".") : "_form";
     if (!out[key]) out[key] = issue.message;
   }
   return out;

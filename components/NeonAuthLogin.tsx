@@ -8,18 +8,61 @@ const authClient = createAuthClient();
 
 type View = "signin" | "signup" | "verify-sent" | "forgot" | "forgot-sent";
 
-export function NeonAuthLogin({ initialMode }: { initialMode?: "signin" | "signup" }) {
+/** A valid staff invite the login link pointed at. */
+export type Invite = { email: string; name: string; roleLabel: string };
+
+export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" | "signup"; invite?: Invite }) {
   const router = useRouter();
   const [view, setView] = useState<View>(initialMode ?? "signin");
 
-  const [email, setEmail] = useState("");
+  const [email, setEmail] = useState(invite?.email ?? "");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [displayName, setDisplayName] = useState("");
+  const [displayName, setDisplayName] = useState(invite?.name ?? "");
+
+  const inviteBanner = invite && (
+    <div className="rounded-lg bg-[#EEF2FF] border border-brand-blue/20 px-3 py-2.5 text-sm text-brand-blue">
+      You&apos;ve been invited as <strong>{invite.roleLabel}</strong>. Use <strong>{invite.email}</strong>; your access is
+      set up once that email is verified. Already have an account? Sign in instead.
+    </div>
+  );
   const [resetEmail, setResetEmail] = useState("");
 
+  const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
+
+  // Neon Auth verifies email with a one-time code. Send one, then ask for it.
+  async function startVerification() {
+    const res = await authClient.emailOtp.sendVerificationOtp({ email, type: "email-verification" });
+    if (res.error) throw new Error(res.error.message);
+    setCode("");
+    setView("verify-sent");
+  }
+
+  async function handleVerify(e: React.FormEvent) {
+    e.preventDefault();
+    setError("");
+    setLoading(true);
+    try {
+      const res = await authClient.emailOtp.verifyEmail({ email, otp: code.trim() });
+      if (res.error) {
+        setError("That code didn't work. Check it, or send a new one.");
+        return;
+      }
+      // Auto sign-in after verification is on; if it isn't, signing in with the password now works.
+      const session = await authClient.getSession();
+      if (!session.data?.session) {
+        const signIn = await authClient.signIn.email({ email, password });
+        if (signIn.error) { setView("signin"); setError("Email verified. Please sign in."); return; }
+      }
+      router.push("/dashboard");
+    } catch {
+      setError("Something went wrong. Please try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
 
   async function handleSignIn(e: React.FormEvent) {
     e.preventDefault();
@@ -27,7 +70,10 @@ export function NeonAuthLogin({ initialMode }: { initialMode?: "signin" | "signu
     setLoading(true);
     try {
       const res = await authClient.signIn.email({ email, password });
-      if (res.error) {
+      if (res.error?.status === 403) {
+        // Right password, email not verified yet.
+        await startVerification();
+      } else if (res.error) {
         setError("Incorrect email or password.");
       } else {
         router.push("/dashboard");
@@ -56,8 +102,9 @@ export function NeonAuthLogin({ initialMode }: { initialMode?: "signin" | "signu
       if (res.error) {
         setError(res.error.message ?? "Sign up failed. This email may already have an account — try signing in.");
       } else if (res.data?.token === null) {
-        // Email verification required — Neon Auth will send a verification email
-        setView("verify-sent" as View);
+        // Neon Auth has already emailed a code; sending another here would cancel that one.
+        setCode("");
+        setView("verify-sent");
       } else {
         router.push("/dashboard");
       }
@@ -106,19 +153,41 @@ export function NeonAuthLogin({ initialMode }: { initialMode?: "signin" | "signu
 
   if (view === "verify-sent") {
     return (
-      <div className="card space-y-4 text-center">
-        <div className="w-12 h-12 rounded-full bg-blue-100 flex items-center justify-center mx-auto">
-          <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#002868" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 7L2 7"/>
-          </svg>
+      <div className="card space-y-4">
+        <div>
+          <p className="text-base font-bold text-[#1A1A1A]">Check your email</p>
+          <p className="text-sm text-[#5E6470] mt-0.5">
+            We&apos;ve sent a code to <span className="font-semibold text-[#1A1A1A]">{email}</span>. Enter it here to verify your email.
+          </p>
         </div>
-        <p className="text-sm font-bold text-[#1A1A1A]">Verify your email</p>
-        <p className="text-sm text-[#5E6470]">
-          We&apos;ve sent a verification link to <span className="font-semibold text-[#1A1A1A]">{email}</span>. Click it to activate your account.
+        <form onSubmit={handleVerify} className="space-y-4">
+          <div>
+            <label htmlFor="otp" className="form-label">Code</label>
+            <input
+              id="otp"
+              required
+              autoFocus
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={code}
+              onChange={(e) => setCode(e.target.value)}
+              className="form-input text-lg tracking-widest"
+            />
+          </div>
+          {error && <p className="text-sm text-red-600">{error}</p>}
+          <button type="submit" disabled={loading} className="btn-primary w-full py-2.5">
+            {loading ? "Checking…" : "Verify email"}
+          </button>
+        </form>
+        <p className="text-xs text-center text-[#5E6470]">
+          No email?{" "}
+          <button
+            onClick={() => { setError(""); startVerification().catch(() => setError("Couldn't send a new code. Please try again.")); }}
+            className="text-brand-blue hover:underline font-semibold"
+          >
+            Send a new code
+          </button>
         </p>
-        <button onClick={() => setView("signin")} className="text-xs text-brand-blue hover:underline">
-          Back to sign in
-        </button>
       </div>
     );
   }
@@ -162,6 +231,7 @@ export function NeonAuthLogin({ initialMode }: { initialMode?: "signin" | "signu
           <p className="text-base font-bold text-[#1A1A1A]">Create your account</p>
           <p className="text-sm text-[#5E6470] mt-0.5">Use the email address from your invite.</p>
         </div>
+        {inviteBanner}
         <form onSubmit={handleSignUp} className="space-y-4">
           <div>
             <label className="form-label">Your name</label>
@@ -226,6 +296,7 @@ export function NeonAuthLogin({ initialMode }: { initialMode?: "signin" | "signu
   return (
     <div className="card space-y-4">
       <p className="text-base font-bold text-[#1A1A1A]">Staff sign in</p>
+      {inviteBanner}
       <form onSubmit={handleSignIn} className="space-y-4">
         <div>
           <label className="form-label">Email</label>

@@ -11,6 +11,7 @@ import SettingsSection from "./sections/SettingsSection";
 
 type SearchParams = Promise<{
   section?: string;
+  source?: string;
   status?: string;
   category?: string;
   search?: string;
@@ -18,6 +19,7 @@ type SearchParams = Promise<{
   dateTo?: string;
   editId?: string;
   create?: string;
+  invite?: string;
   bookingId?: string;
   date?: string;
   modify?: string;
@@ -36,6 +38,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
         {section === "day" && <DaySection date={params.date} showPii canAct basePath="/admin" />}
         {section === "bookings" && (
           <BookingsSection
+            source={params.source}
             status={params.status}
             category={params.category}
             search={params.search}
@@ -58,6 +61,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
           <StaffSection
             editId={params.editId}
             create={params.create === "1"}
+            invite={params.invite}
           />
         )}
         {section === "settings" && <SettingsSection />}

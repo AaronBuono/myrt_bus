@@ -21,8 +21,8 @@ export interface BookingResult {
 }
 
 export interface ConditionsInfo {
-  id: string | null;
-  version: number | null;
+  id: string;
+  version: number;
   content: string;
 }
 
@@ -30,11 +30,13 @@ interface Props {
   zones: PricingZone[];
   unavailableDates: string[];
   conditions: ConditionsInfo;
+  /** WAW staff booking on a hirer's behalf (from /coordinator). */
+  staffMode?: boolean;
 }
 
 const STEPS = ["Dates & Destination", "Your Details", "Confirmed"];
 
-export default function BookingWizard({ zones, unavailableDates, conditions }: Props) {
+export default function BookingWizard({ zones, unavailableDates, conditions, staffMode = false }: Props) {
   const [step, setStep] = useState(1);
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
   const [zoneId, setZoneId] = useState<string>("");
@@ -57,12 +59,17 @@ export default function BookingWizard({ zones, unavailableDates, conditions }: P
   return (
     <div>
       {/* Hidden on the confirmation step, which has its own h1 */}
-      {step < 3 && (
+      {step < 3 && (staffMode ? (
+        <div className="bg-brand-blue px-6 py-6 text-center rounded-xl">
+          <h1 className="text-2xl font-bold text-white mb-1">New booking for a hirer</h1>
+          <p className="text-white/80 text-base">Book the bus on someone else&apos;s behalf. Enter the hirer&apos;s details, not your own.</p>
+        </div>
+      ) : (
         <div className="bg-brand-blue px-6 py-8 text-center">
           <h1 className="text-3xl font-bold text-white mb-1">Book the bus</h1>
           <p className="text-white/80 text-base">Choose your dates, fill in your details, and get a booking reference straight away.</p>
         </div>
-      )}
+      ))}
 
       {/* Step progress */}
       <div style={{ background: "#fff", borderBottom: "1px solid var(--border)", padding: "20px 24px" }}>
@@ -116,11 +123,12 @@ export default function BookingWizard({ zones, unavailableDates, conditions }: P
           <Step2Details
             selectedDates={selectedDates} zoneId={zoneId} zones={zones}
             initialConditions={conditions}
+            staffMode={staffMode}
             onBack={() => history.back()}
             onConfirmed={(r) => { history.pushState({ step: 3 }, ""); setResult(r); setStep(3); }}
           />
         )}
-        {step === 3 && result && <Step3Confirmed result={result} />}
+        {step === 3 && result && <Step3Confirmed result={result} staffMode={staffMode} />}
       </div>
     </div>
   );

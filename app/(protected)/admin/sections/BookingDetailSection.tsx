@@ -8,6 +8,11 @@ import { fmtDateTime, fmtIsoDateLong, daysInclusive, isoDate } from "@/lib/time"
 import { formatAuMobile } from "@/lib/validation/booking";
 import type { BookingViewer } from "./BookingsSection";
 
+type AdditionalDriverRow = {
+  name: string; mobile: string; licence_number: string; licence_state: string | null;
+  licence_expiry: string; home_address: string; age_confirmed: boolean;
+};
+
 function fmtAUD(n: number) {
   return new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(n);
 }
@@ -131,6 +136,11 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
         <Row label="Return" value={<>{fmtDateTime(b.return_at)} <span className="text-[#5E6470]">({days} day{days !== 1 ? "s" : ""})</span></>} />
         <Row label="Zone" value={b.zone_name as string} />
         <Row label="Destination" value={b.destination as string} />
+        <Row label="Booked" value={
+          b.source === "waw"
+            ? `By ${(b.created_by as string | null) ?? "WAW staff"} (WAW) on the hirer's behalf`
+            : "Online by the hirer"
+        } />
         {!!b.purpose && <Row label="Purpose (legacy)" value={b.purpose as string} />}
         {!!b.passenger_count && <Row label="Passengers (legacy)" value={String(b.passenger_count)} />}
       </SectionCard>
@@ -173,6 +183,22 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
         )}
         <Row label="Age confirmed" value={(b.age_confirmed as boolean) ? "Yes — 21 or older" : "Not confirmed"} />
       </SectionCard>
+
+      {/* Additional drivers */}
+      {((b.additional_drivers as AdditionalDriverRow[] | null) ?? []).map((a, i) => (
+        <SectionCard key={i} title={`Additional driver ${i + 1}`}>
+          <Row label="Full name" value={a.name} />
+          <Row label="Mobile" value={formatAuMobile(a.mobile)} />
+          {viewer.showPii && (
+            <>
+              <Row label="Licence" value={`${a.licence_state ?? ""} ${a.licence_number}`.trim()} />
+              <Row label="Licence expiry" value={fmtIsoDateLong(a.licence_expiry)} />
+              <Row label="Home address" value={a.home_address} />
+            </>
+          )}
+          <Row label="Age confirmed" value={a.age_confirmed ? "Yes — 21 or older" : "Not confirmed"} />
+        </SectionCard>
+      ))}
 
       {/* Handover */}
       {(status === "picked_up" || status === "returned" || !!b.keys_collected_at) && (
