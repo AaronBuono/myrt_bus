@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import React from "react";
 import { useRouter } from "next/navigation";
 import type { PricingZone } from "@/lib/queries/home";
@@ -16,6 +16,7 @@ import {
   type BookingInput,
 } from "@/lib/validation/booking";
 import TimeSelect from "./TimeSelect";
+import { pickupWindow, hireWindowError, type HireWindows } from "@/lib/hours";
 
 function SectionHeader({ letter, title }: { letter: string; title: string }) {
   return (
@@ -50,6 +51,7 @@ interface Props {
   zoneId: string;
   zones: PricingZone[];
   initialConditions: ConditionsInfo;
+  windows: HireWindows;
   staffMode: boolean;
   onBack: () => void;
   onConfirmed: (result: BookingResult) => void;
@@ -76,7 +78,7 @@ const FIELD_ORDER = [
 ];
 
 export default function Step2Details({
-  selectedDates, zoneId, zones, initialConditions, staffMode, onBack, onConfirmed,
+  selectedDates, zoneId, zones, initialConditions, windows, staffMode, onBack, onConfirmed,
 }: Props) {
   const router = useRouter();
   const sortedDates = [...selectedDates].sort();
@@ -103,15 +105,17 @@ export default function Step2Details({
   const [licenceMonth, setLicenceMonth] = useState("");
   const [licenceYear, setLicenceYear] = useState("");
   const [driverAddress, setDriverAddress] = useState("");
-  const [sameAddress, setSameAddress] = useState(false);
+  const [isDriver, setIsDriver] = useState(false);
   const [ageConfirmed, setAgeConfirmed] = useState(false);
   const [extraDrivers, setExtraDrivers] = useState<ExtraDriver[]>([]);
   const updateExtra = (i: number, patch: Partial<ExtraDriver>) =>
     setExtraDrivers((ds) => ds.map((d, j) => (j === i ? { ...d, ...patch } : d)));
 
   // Section C — trip
-  const [pickupTime, setPickupTime] = useState("");
-  const [returnTime, setReturnTime] = useState("");
+  const pick = pickupWindow(windows, startDate);
+  const within = (t: string, from: string, to: string) => (t < from ? from : t > to ? to : t);
+  const [pickupTime, setPickupTime] = useState(pick ? within("09:00", pick.from, pick.to) : "");
+  const [returnTime, setReturnTime] = useState(within("17:00", windows.returnFrom, windows.returnTo));
   const [destination, setDestination] = useState("");
 
   const [conditionsAccepted, setConditionsAccepted] = useState(false);
@@ -120,7 +124,14 @@ export default function Step2Details({
   const [formError, setFormError] = useState<string | null>(null);
   const [datesTaken, setDatesTaken] = useState(false);
 
-  const effectiveDriverAddress = sameAddress ? contactAddress : driverAddress;
+  // "I am the driver": copy the booker's details and keep them in step while ticked.
+  // Unticking leaves the copied values in place to edit.
+  useEffect(() => {
+    if (!isDriver) return;
+    setDriverName(contactName);
+    setDriverMobile(contactMobile);
+    setDriverAddress(contactAddress);
+  }, [isDriver, contactName, contactMobile, contactAddress]);
 
   async function handleOrganisationBlur() {
     if (!organisation.trim()) { setCategoryHint(null); return; }
@@ -135,18 +146,12 @@ export default function Step2Details({
     }
   }
 
-  function toggleSameAddress(checked: boolean) {
-    setSameAddress(checked);
-    // Copy rather than link: both addresses are stored, and unticking leaves an editable copy.
-    if (checked) setDriverAddress(contactAddress);
-  }
-
   function buildPayload(): BookingInput {
     const licenceExpiry = expiryOf(licenceDay, licenceMonth, licenceYear);
     return {
       startDate, endDate, pickupTime, returnTime, zoneId, destination,
       organisation, contactName, contactMobile, contactEmail, contactAddress,
-      driverName, driverMobile, driverAddress: effectiveDriverAddress,
+      driverName, driverMobile, driverAddress,
       licenceNumber, licenceState: licenceState as BookingInput["licenceState"], licenceExpiry,
       ageConfirmed: ageConfirmed as true,
       additionalDrivers: extraDrivers.map((x) => ({
@@ -174,6 +179,12 @@ export default function Step2Details({
     const parsed = (staffMode ? staffBookingSchema : bookingSchema).safeParse(payload);
     if (!parsed.success) {
       showErrors(fieldErrors(parsed.error));
+      setFormError("Please check the highlighted fields.");
+      return;
+    }
+    const outside = hireWindowError(payload, windows);
+    if (outside) {
+      showErrors({ [outside.field === "startDate" ? "pickupTime" : outside.field]: outside.message });
       setFormError("Please check the highlighted fields.");
       return;
     }
@@ -243,12 +254,12 @@ export default function Step2Details({
             </Field>
             <Field id="contactEmail" label="Email" required={!staffMode} error={errors.contactEmail}
               hint={staffMode ? "If the hirer has no email, leave this blank and the confirmation comes to your WAW login email." : undefined}>
-              <input id="contactEmail" className="form-input form-input-lg" type="email" inputMode="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} autoComplete={staffMode ? "off" : "email"} placeholder={staffMode ? "Hirer's email" : "Your confirmation goes here"} aria-invalid={!!errors.contactEmail || undefined} />
+              <input id="contactEmail" className="form-input form-input-lg" type="email" inputMode="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} autoComplete={staffMode ? "off" : "email"} placeholder="name@example.com" aria-invalid={!!errors.contactEmail || undefined} />
             </Field>
           </div>
           <Field id="contactAddress" label="Address" required error={errors.contactAddress}>
             <input id="contactAddress" className="form-input form-input-lg" value={contactAddress}
-              onChange={(e) => { setContactAddress(e.target.value); if (sameAddress) setDriverAddress(e.target.value); }}
+              onChange={(e) => setContactAddress(e.target.value)}
               autoComplete="street-address" placeholder="Street, town, postcode" aria-invalid={!!errors.contactAddress || undefined} />
           </Field>
         </div>
@@ -261,6 +272,10 @@ export default function Step2Details({
           A standard car licence is enough for this bus. <strong style={{ color: "var(--text)" }}>Australian or New Zealand licences only.</strong>
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <label className="checkbox-label" style={{ fontSize: 17 }}>
+            <input type="checkbox" checked={isDriver} onChange={(e) => setIsDriver(e.target.checked)} className="form-checkbox" />
+            <span style={{ fontWeight: 600 }}>{staffMode ? "The hirer is the driver" : "I am the driver"}</span>
+          </label>
           <div style={grid2}>
             <Field id="driverName" label="Driver's full name" required error={errors.driverName}>
               <input id="driverName" className="form-input form-input-lg" value={driverName} onChange={(e) => setDriverName(e.target.value)} aria-invalid={!!errors.driverName || undefined} />
@@ -298,12 +313,8 @@ export default function Step2Details({
             </div>
           </Field>
           <Field id="driverAddress" label="Driver's home address" required error={errors.driverAddress}>
-            <label className="checkbox-label" style={{ marginBottom: 10 }}>
-              <input type="checkbox" checked={sameAddress} onChange={(e) => toggleSameAddress(e.target.checked)} className="form-checkbox" />
-              <span>Same as contact address</span>
-            </label>
-            <input id="driverAddress" className="form-input form-input-lg" value={effectiveDriverAddress}
-              onChange={(e) => setDriverAddress(e.target.value)} disabled={sameAddress}
+            <input id="driverAddress" className="form-input form-input-lg" value={driverAddress}
+              onChange={(e) => setDriverAddress(e.target.value)}
               placeholder="Street, town, postcode" aria-invalid={!!errors.driverAddress || undefined} />
           </Field>
           <div id="field-ageConfirmed">
@@ -397,10 +408,12 @@ export default function Step2Details({
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <div style={grid2}>
             <Field id="pickupTime" label={`Pick-up time, ${fmtDateLong(startDate)}`} required error={errors.pickupTime}>
-              <TimeSelect id="pickupTime" value={pickupTime} onChange={setPickupTime} invalid={!!errors.pickupTime} />
+              <TimeSelect id="pickupTime" value={pickupTime} onChange={setPickupTime} invalid={!!errors.pickupTime}
+                from={pick?.from} to={pick?.to} placeholder={pick ? "Select time" : "No pick-up this day"} />
             </Field>
             <Field id="returnTime" label={`Return time, ${fmtDateLong(endDate)}`} required error={errors.returnTime}>
-              <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} invalid={!!errors.returnTime} />
+              <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} invalid={!!errors.returnTime}
+                from={windows.returnFrom} to={windows.returnTo} />
             </Field>
           </div>
           <Field id="destination" label="Destination" required error={errors.destination}>

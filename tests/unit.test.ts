@@ -176,7 +176,7 @@ test("opening hours collapse into ranges", () => {
   const hours = [0, 1, 2, 3, 4].map((d) => ({ dayOfWeek: d, isOpen: true, openingTime: "09:00", closingTime: "17:00" }));
   hours.push({ dayOfWeek: 5, isOpen: true, openingTime: "09:00", closingTime: "12:00" });
   hours.push({ dayOfWeek: 6, isOpen: false, openingTime: null as unknown as string, closingTime: null as unknown as string });
-  assert.equal(summariseHours(hours), "Mon–Fri 9:00 AM – 5:00 PM · Sat 9:00 AM – 12:00 PM · Sun closed");
+  assert.equal(summariseHours(hours), "Mon–Fri 9:00 am – 5:00 pm · Sat 9:00 am – 12:00 pm · Sun closed");
 });
 
 // ── Resend (Svix) webhook signatures ────────────────────────
@@ -195,4 +195,36 @@ test("Svix signature verification matches the published test vector", async () =
   assert.equal(verifySvixSignature({ ...base, signatureHeader: `v1,bm90IHRoZSBzaWc= ${good}` }), true, "any matching signature in the list");
   assert.equal(verifySvixSignature({ ...base, signatureHeader: good, body: '{"test": 1}' }), false, "tampered body");
   assert.equal(verifySvixSignature({ ...base, signatureHeader: good, now: (1614265330 + 3600) * 1000 }), false, "replayed an hour later");
+});
+
+test("emails reach real people only in production", async () => {
+  const { routeEmail } = await import("@/lib/email");
+  assert.deepEqual(routeEmail("hirer@x.com", "Hi", { VERCEL_ENV: "production", EMAIL_TEST_TO: "me@x.com" }), { to: "hirer@x.com", subject: "Hi" });
+  assert.deepEqual(routeEmail("hirer@x.com", "Hi", { VERCEL_ENV: "preview", EMAIL_TEST_TO: " me@x.com " }), { to: "me@x.com", subject: "[TEST for hirer@x.com] Hi" });
+  assert.deepEqual(routeEmail("hirer@x.com", "Hi", { EMAIL_TEST_TO: "me@x.com" }), { to: "me@x.com", subject: "[TEST for hirer@x.com] Hi" }, "local dev");
+  assert.equal(routeEmail("hirer@x.com", "Hi", {}), null, "no test inbox → not sent");
+  assert.equal(routeEmail("hirer@x.com", "Hi", { VERCEL_ENV: "development", EMAIL_TEST_TO: "" }), null);
+});
+
+test("hire windows: pick-up in opening hours on open days, return in the return window", async () => {
+  const { hireWindowError, pickupWindow, closedWeekdays, weekdayOf } = await import("@/lib/hours");
+  const open = (d: number) => ({ dayOfWeek: d, isOpen: true, openingTime: "09:00", closingTime: "17:00" });
+  const shut = (d: number) => ({ dayOfWeek: d, isOpen: false, openingTime: null, closingTime: null });
+  const w = { hours: [0, 1, 2, 3, 4].map(open).concat([shut(5), shut(6)]), returnFrom: "06:00", returnTo: "23:00" };
+  // 2031-05-12 is a Monday, 2031-05-17 a Saturday.
+  assert.equal(weekdayOf("2031-05-12"), 0);
+  assert.equal(weekdayOf("2031-05-17"), 5);
+  assert.deepEqual(closedWeekdays(w), [5, 6]);
+  assert.deepEqual(pickupWindow(w, "2031-05-12"), { from: "09:00", to: "17:00" });
+  assert.equal(pickupWindow(w, "2031-05-17"), null);
+
+  const ok = { startDate: "2031-05-12", pickupTime: "09:00", returnTime: "23:00" };
+  assert.equal(hireWindowError(ok, w), null);
+  assert.equal(hireWindowError({ ...ok, pickupTime: "17:00", returnTime: "06:00" }, w), null, "edges are allowed");
+  assert.equal(hireWindowError({ ...ok, startDate: "2031-05-17" }, w)?.field, "startDate");
+  assert.equal(hireWindowError({ ...ok, pickupTime: "08:45" }, w)?.field, "pickupTime");
+  assert.equal(hireWindowError({ ...ok, pickupTime: "17:15" }, w)?.field, "pickupTime");
+  assert.equal(hireWindowError({ ...ok, returnTime: "05:45" }, w)?.field, "returnTime");
+  assert.equal(hireWindowError({ ...ok, returnTime: "23:15" }, w)?.field, "returnTime");
+  assert.equal(hireWindowError({ ...ok, pickupTime: "03:00" }, { ...w, hours: [] }), null, "no key holder set up: pick-up unrestricted");
 });

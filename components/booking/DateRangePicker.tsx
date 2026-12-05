@@ -3,15 +3,18 @@
 import { useState } from "react";
 import React from "react";
 import { MonthGrid, MONTH_NAMES, shiftMonth, getDateRange, fmtDateShort, toISO } from "./Calendar";
+import { weekdayOf, DAY_NAMES } from "@/lib/hours";
 
 interface Props {
   unavailableDates: string[];
   selectedDates: string[];
   setSelectedDates: (d: string[]) => void;
+  /** 0 = Monday … 6 = Sunday: days nobody can pick up (key holder closed). Returns are allowed. */
+  closedWeekdays?: number[];
 }
 
 /** Two-month calendar for choosing a pick-up and return date. Used by the booking wizard and the manage page. */
-export default function DateRangePicker({ unavailableDates, selectedDates, setSelectedDates }: Props) {
+export default function DateRangePicker({ unavailableDates, selectedDates, setSelectedDates, closedWeekdays = [] }: Props) {
   const today = new Date();
   const todayISO = toISO(today);
   const unavailableSet = new Set(unavailableDates);
@@ -22,6 +25,8 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
   const [selStart, setSelStart] = useState<string | null>(initial[0] ?? null);
   const [selEnd, setSelEnd] = useState<string | null>(initial[initial.length - 1] ?? null);
   const [hoverDate, setHoverDate] = useState<string | null>(null);
+  const [closedNotice, setClosedNotice] = useState<string | null>(null);
+  const closedFor = (iso: string) => (closedWeekdays.includes(weekdayOf(iso)) ? DAY_NAMES[weekdayOf(iso)] : null);
 
   const right = shiftMonth(viewYear, viewMonth, 1);
   const atEarliestMonth = viewYear === today.getFullYear() && viewMonth === today.getMonth();
@@ -45,12 +50,27 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
 
   function handleDateClick(iso: string) {
     if (iso < todayISO || unavailableSet.has(iso)) return;
+    setClosedNotice(null);
+    // The earlier date of a range is the pick-up day, which must be a day the key holder is open.
+    const startingHere = !selStart || !!selEnd || iso < selStart;
+    const closed = startingHere ? closedFor(iso) : null;
+    if (closed) {
+      setClosedNotice(`Pick-up isn't available on ${closed}s. Choose another day to pick up; you can return on any day.`);
+      return;
+    }
     if (!selStart || (selStart && selEnd)) {
       setSelStart(iso); setSelEnd(null); setHoverDate(null); setSelectedDates([iso]); return;
     }
     if (iso === selStart) { setSelEnd(iso); setHoverDate(null); setSelectedDates([iso]); return; }
     const [a, b] = iso < selStart ? [iso, selStart] : [selStart, iso];
     if (rangeHasUnavailable(a, b)) {
+      // Starts again from this day, so it becomes the pick-up day.
+      const closedHere = closedFor(iso);
+      if (closedHere) {
+        setClosedNotice(`That range crosses booked days, and pick-up isn't available on ${closedHere}s. Choose another pick-up day.`);
+        clearRange();
+        return;
+      }
       setSelStart(iso); setSelEnd(null); setHoverDate(null); setSelectedDates([iso]); return;
     }
     setSelEnd(iso);
@@ -159,9 +179,16 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
 
       {/* Hint text */}
       <div style={{ textAlign: "center", marginTop: 12, minHeight: 20 }}>
-        {!selStart && <p style={{ fontSize: 14, color: "var(--muted)" }}>Tap a date to set your pick-up day, then tap again for your return</p>}
-        {selStart && !selEnd && <p style={{ fontSize: 14, fontWeight: 600, color: "var(--amber-text)" }}>Now select your return date (tap the same day again for a one-day hire)</p>}
+        {closedNotice && <p role="alert" style={{ fontSize: 15, fontWeight: 600, color: "#B91C1C" }}>{closedNotice}</p>}
+        {!closedNotice && !selStart && <p style={{ fontSize: 14, color: "var(--muted)" }}>Tap a date to set your pick-up day, then tap again for your return</p>}
+        {!closedNotice && selStart && !selEnd && <p style={{ fontSize: 14, fontWeight: 600, color: "var(--amber-text)" }}>Now select your return date (tap the same day again for a one-day hire)</p>}
       </div>
+
+      {closedWeekdays.length > 0 && (
+        <p style={{ textAlign: "center", fontSize: 14, color: "var(--muted)", marginTop: 8 }}>
+          No pick-ups on {closedWeekdays.map((d) => DAY_NAMES[d]).join(" or ")}. Returns any day.
+        </p>
+      )}
 
       {/* Legend */}
       <div style={{ display: "flex", justifyContent: "center", gap: 20, marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border-light)", flexWrap: "wrap" }}>

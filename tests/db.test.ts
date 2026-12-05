@@ -14,8 +14,9 @@ import {
   getBookingEmailData,
   getPricingSnapshot,
   getCurrentConditions,
+  getHireWindows,
 } from "@/lib/queries/booking";
-import { recordPickup, recordReturn, getDayView, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
+import { updateOpeningHour, recordPickup, recordReturn, getDayView, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
   createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
 import { rateLimit } from "@/lib/rate-limit";
 import { getUserByAuthId } from "@/lib/auth";
@@ -190,6 +191,41 @@ test("a WAW staff booking records who made it, and the list filters by source", 
   assert.ok((await getBookingsList({ source: "online" })).every((x) => x.source === "online"));
 });
 
+test("booking list filters: what the GET form submits never crashes", async () => {
+  // The filter form sends every field, blanks as "".
+  const blank = { search: "", status: "", category: "", source: "", dateFrom: "", dateTo: "" };
+  const all = await getBookingsList();
+  assert.ok(all.length > 0);
+  assert.equal((await getBookingsList(blank)).length, all.length, "all-blank form = unfiltered");
+
+  const status = await getBookingsList({ ...blank, status: "confirmed" });
+  assert.ok(status.length > 0 && status.every((b) => b.status === "confirmed"));
+  const cat = await getBookingsList({ ...blank, category: "c" });
+  assert.ok(cat.length > 0 && cat.every((b) => b.category === "c"));
+  const online = await getBookingsList({ ...blank, source: "online" });
+  assert.ok(online.length > 0 && online.every((b) => b.source === "online"));
+  const waw = await getBookingsList({ ...blank, source: "waw" });
+  assert.ok(waw.length > 0 && waw.every((b) => b.source === "waw"));
+  const search = await getBookingsList({ ...blank, search: " TST " });
+  assert.ok(search.length > 0 && search.every((b) => String(b.reference).includes("TST") || /tst/i.test(String(b.booker_name)) || /tst/i.test(String(b.booker_email))));
+
+  const iso = (d: unknown) => new Date(d as string).toISOString().slice(0, 10);
+  const starts = all.map((b) => iso(b.start_date)).sort();
+  const mid = starts[Math.floor(starts.length / 2)];
+  const from = await getBookingsList({ ...blank, dateFrom: mid });
+  assert.ok(from.length > 0 && from.every((b) => iso(b.start_date) >= mid));
+  const to = await getBookingsList({ ...blank, dateTo: mid });
+  assert.ok(to.length > 0 && to.every((b) => iso(b.start_date) <= mid));
+
+  const combo = await getBookingsList({ search: "", status: "confirmed", category: "a", source: "online", dateFrom: starts[0], dateTo: starts.at(-1)! });
+  assert.ok(combo.every((b) => b.status === "confirmed" && b.category === "a" && b.source === "online"));
+
+  assert.deepEqual(await getBookingsList({ ...blank, search: "no-such-booking-zzz" }), [], "no match → empty, not an error");
+  assert.deepEqual(await getBookingsList({ ...blank, status: "cancelled", source: "waw", dateFrom: "1999-01-01", dateTo: "1999-12-31" }), []);
+  // Hand-edited URLs: malformed or impossible dates are ignored rather than crashing the page.
+  assert.equal((await getBookingsList({ ...blank, dateFrom: "abc", dateTo: "2026-02-31" })).length, all.length);
+});
+
 test("only the staff schema accepts a blank hirer email", async () => {
   const conditions = await getCurrentConditions();
   const { zones } = await getPricingSnapshot();
@@ -247,7 +283,7 @@ test("email data has Melbourne times, pickup hours and the accepted conditions",
   assert.ok(d);
   assert.match(d.pickupText, /1 Dec 2031,? 9:30\s?am/i);
   assert.equal(d.contactMobile, "0412 345 678");
-  assert.match(d.pickupLocation?.hoursText ?? "", /^Mon–Fri 9:00 AM – 5:00 PM/);
+  assert.match(d.pickupLocation?.hoursText ?? "", /^Mon–Fri 9:00 am – 5:00 pm/);
   assert.equal(d.conditions?.version, 1);
 });
 
@@ -352,4 +388,21 @@ test("a staff record with no history can be deleted; one with history can't", as
   // Wendy made a WAW booking earlier, so bookings and the audit log refer to her.
   await assert.rejects(deleteStaffUser(staff.id), (err: { code?: string }) => err.code === "23503");
   assert.equal((await sql`SELECT count(*)::int AS n FROM users WHERE id = ${staff.id}`)[0].n, 1);
+});
+
+test("hire windows come from the opening hours and the return window setting", async () => {
+  const w = await getHireWindows();
+  assert.equal(w.returnFrom, "06:00");
+  assert.equal(w.returnTo, "23:00");
+  assert.deepEqual(w.hours.find((h) => h.dayOfWeek === 0), { dayOfWeek: 0, isOpen: true, openingTime: "09:00", closingTime: "17:00" });
+  assert.equal(w.hours.find((h) => h.dayOfWeek === 6)?.isOpen, false);
+
+  // Saving a day creates its row if missing (a key holder with no hours yet) or updates it.
+  const [bank] = await sql`SELECT id FROM bank_records WHERE is_active`;
+  await sql`DELETE FROM opening_hours WHERE bank_record_id = ${bank.id} AND day_of_week = 6`;
+  await updateOpeningHour(bank.id as string, 6, true, "10:00", "14:00");
+  await updateOpeningHour(bank.id as string, 6, false, null, null);
+  await updateOpeningHour(bank.id as string, 6, true, "10:00", "14:00");
+  const sun = (await getHireWindows()).hours.filter((h) => h.dayOfWeek === 6);
+  assert.deepEqual(sun, [{ dayOfWeek: 6, isOpen: true, openingTime: "10:00", closingTime: "14:00" }]);
 });

@@ -4,7 +4,7 @@ import { createManageToken } from "@/lib/tokens";
 import { melbourneToUtc, daysInclusive, fmtDateTime } from "@/lib/time";
 import { formatAuMobile } from "@/lib/validation/booking";
 import type { BookingData } from "@/lib/validation/booking";
-import { summariseHours } from "@/lib/hours";
+import { summariseHours, type HireWindows } from "@/lib/hours";
 import { actorId, actorLabel, type AuditActor } from "@/lib/audit";
 import type { BookingEmailData } from "@/lib/email";
 
@@ -439,5 +439,25 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
       ? { version: Number(r.conditions_version), content: r.conditions_content as string }
       : null,
     replyTo: (r.email_reply_to as string | null) ?? null,
+  };
+}
+
+/** Opening hours of the active key holder + the return window, for the time pickers and checks. */
+export async function getHireWindows(): Promise<HireWindows> {
+  const [hours, settings] = await Promise.all([
+    sql`SELECT oh.day_of_week, oh.is_open, to_char(oh.opening_time, 'HH24:MI') AS opening_time, to_char(oh.closing_time, 'HH24:MI') AS closing_time
+        FROM opening_hours oh JOIN bank_records br ON br.id = oh.bank_record_id
+        WHERE br.is_active = TRUE ORDER BY oh.day_of_week` as Promise<Row[]>,
+    sql`SELECT to_char(return_earliest, 'HH24:MI') AS return_from, to_char(return_latest, 'HH24:MI') AS return_to FROM system_settings LIMIT 1` as Promise<Row[]>,
+  ]);
+  return {
+    hours: hours.map((r) => ({
+      dayOfWeek: Number(r.day_of_week),
+      isOpen: r.is_open as boolean,
+      openingTime: r.opening_time as string | null,
+      closingTime: r.closing_time as string | null,
+    })),
+    returnFrom: (settings[0]?.return_from as string) ?? "06:00",
+    returnTo: (settings[0]?.return_to as string) ?? "23:00",
   };
 }

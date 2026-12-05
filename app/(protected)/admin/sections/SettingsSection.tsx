@@ -11,7 +11,12 @@ export default async function SettingsSection() {
   ]);
 
   const bank = bankData?.bank;
-  const hours = bankData?.hours ?? [];
+  // Always show all 7 days; a day with no saved row is created on first save.
+  const saved = bankData?.hours ?? [];
+  const hours = DAYS.map((_, d) =>
+    saved.find((h) => Number(h.day_of_week) === d) ??
+      { day_of_week: d, is_open: false, opening_time: "09:00", closing_time: "17:00", not_set: true },
+  );
 
   return (
     <div className="space-y-6 max-w-2xl">
@@ -69,13 +74,26 @@ export default async function SettingsSection() {
             />
           </div>
           <div>
-            <label className="form-label">Email Reply-To</label>
+            <label className="form-label">Hirer contact &amp; reply email</label>
             <input
               type="email"
               name="email_reply_to"
               defaultValue={settings?.email_reply_to as string}
+              placeholder="name@example.com"
               className="form-input"
             />
+            <p className="text-xs text-[#5E6470] mt-1">Emails are sent from bookings@, which has no inbox. When someone presses Reply, it goes here. Also shown on the website as the contact email.</p>
+          </div>
+          <div>
+            <label className="form-label">Bus can be returned between</label>
+            <div className="flex items-center gap-2">
+              <input type="time" step={900} name="return_earliest" aria-label="Earliest return time"
+                defaultValue={String(settings?.return_earliest ?? "06:00").slice(0, 5)} className="form-input" />
+              <span>and</span>
+              <input type="time" step={900} name="return_latest" aria-label="Latest return time"
+                defaultValue={String(settings?.return_latest ?? "23:00").slice(0, 5)} className="form-input" />
+            </div>
+            <p className="text-xs text-[#5E6470] mt-1">Return times hirers can choose (key goes in the lockbox). Pick-up times follow the opening hours below.</p>
           </div>
           <div>
             <label className="form-label">Online cancel cutoff (hours before pickup)</label>
@@ -165,7 +183,8 @@ export default async function SettingsSection() {
       {/* Opening Hours */}
       {bank && (
         <div className="card">
-          <h2 className="text-base font-bold text-brand-blue mb-4">Bank Opening Hours</h2>
+          <h2 className="text-base font-bold text-brand-blue mb-1">Opening hours (pick-up times)</h2>
+          <p className="text-xs text-[#5E6470] mb-3">Hirers can only pick up on open days, between these times. Save each day you change.</p>
           <div className="divide-y divide-[#F0F1F4]">
             {hours.map((h) => (
               <form
@@ -182,11 +201,6 @@ export default async function SettingsSection() {
                     name="is_open"
                     value="true"
                     defaultChecked={h.is_open as boolean}
-                    onChange={(e) => {
-                      const row = e.currentTarget.closest("form");
-                      const timeInputs = row?.querySelectorAll<HTMLInputElement>("input[type=time]");
-                      timeInputs?.forEach((i) => (i.disabled = !e.currentTarget.checked));
-                    }}
                     className="form-checkbox"
                   />
                   Open
@@ -194,21 +208,20 @@ export default async function SettingsSection() {
                 <input
                   type="time"
                   name="opening_time"
-                  defaultValue={h.opening_time as string}
-                  disabled={!h.is_open}
+                  defaultValue={String(h.opening_time ?? "09:00").slice(0, 5)}
                   className="form-input w-32 text-sm"
                 />
                 <span className="text-[#5E6470] text-sm">to</span>
                 <input
                   type="time"
                   name="closing_time"
-                  defaultValue={h.closing_time as string}
-                  disabled={!h.is_open}
+                  defaultValue={String(h.closing_time ?? "17:00").slice(0, 5)}
                   className="form-input w-32 text-sm"
                 />
                 <button type="submit" className="btn-secondary text-xs px-2.5 py-1.5">
                   Save
                 </button>
+                {"not_set" in h && <span className="text-xs text-[#B45309]">Not saved yet</span>}
               </form>
             ))}
           </div>

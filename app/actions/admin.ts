@@ -127,6 +127,10 @@ export async function publishConditionsAction(formData: FormData) {
 export async function updateSystemSettingsAction(formData: FormData) {
   const user = await requireRole("admin");
   const cutoff = parseInt(formData.get("self_cancel_cutoff_hours") as string);
+  // Return window: both valid "HH:MM" and earliest before latest, otherwise left unchanged.
+  const hhmm = (k: string) => ((formData.get(k) as string) ?? "").slice(0, 5);
+  const [retFrom, retTo] = [hhmm("return_earliest"), hhmm("return_latest")];
+  const returnOk = /^\d{2}:\d{2}$/.test(retFrom) && /^\d{2}:\d{2}$/.test(retTo) && retFrom < retTo;
   const data = {
     registeredName: (formData.get("registered_name") as string) || undefined,
     registrationNumber: (formData.get("registration_number") as string) || undefined,
@@ -137,6 +141,8 @@ export async function updateSystemSettingsAction(formData: FormData) {
     emailReplyTo: (formData.get("email_reply_to") as string) || undefined,
     selfCancelCutoffHours: isNaN(cutoff) || cutoff < 0 ? undefined : cutoff,
     adminNotifyEmail: ((formData.get("admin_notify_email") as string) || "").trim() || undefined,
+    returnEarliest: returnOk ? retFrom : undefined,
+    returnLatest: returnOk ? retTo : undefined,
   };
   await updateSystemSettings(data);
   await logAudit({ actor: user, entityType: "settings", action: "updated", details: data });

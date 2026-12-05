@@ -2,7 +2,7 @@ export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
 
-import { getPricingSnapshot, getUnavailableDates, getCurrentConditions } from "@/lib/queries/booking";
+import { getPricingSnapshot, getUnavailableDates, getCurrentConditions, getHireWindows } from "@/lib/queries/booking";
 import BookingWizard from "@/components/booking/BookingWizard";
 import { OPERATOR_NAME } from "@/lib/site";
 import { canBook } from "@/lib/auth";
@@ -22,10 +22,11 @@ export default async function BookPage() {
     );
   }
 
-  const [{ zones }, unavailableDates, conditions] = await Promise.all([
+  const [{ zones }, unavailableDates, conditions, windows] = await Promise.all([
     getPricingSnapshot(),
     getUnavailableDates(),
     getCurrentConditions(),
+    getHireWindows(),
   ]);
 
   // Booking needs a published version to agree to (the API refuses too).
@@ -45,7 +46,8 @@ export default async function BookPage() {
       <BookingWizard
         zones={zones}
         unavailableDates={unavailableDates}
-        conditions={{ id: conditions.id, version: conditions.version, content: conditions.content }}
+        windows={windows}
+      conditions={{ id: conditions.id, version: conditions.version, content: conditions.content }}
       />
     </div>
   );

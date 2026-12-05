@@ -51,7 +51,15 @@ export async function getBookingsList(filters: {
   dateTo?: string;
   source?: string;
 } = {}) {
-  const { status, category, search, dateFrom, dateTo, source } = filters;
+  // A GET filter form submits blank fields as "": treat them (and malformed dates) as "no filter".
+  const text = (v?: string) => v?.trim() || null;
+  const date = (v?: string) => {
+    const d = v?.trim() ?? "";
+    const t = new Date(`${d}T00:00:00Z`);
+    return /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(t.getTime()) && t.toISOString().startsWith(d) ? d : null;
+  };
+  const status = text(filters.status), category = text(filters.category), search = text(filters.search);
+  const source = text(filters.source), dateFrom = date(filters.dateFrom), dateTo = date(filters.dateTo);
   return (await sql`
     SELECT
       b.id, b.reference, b.booker_name, b.contact_phone, b.booker_email,
@@ -66,16 +74,16 @@ export async function getBookingsList(filters: {
     FROM bookings b
     LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     WHERE TRUE
-      AND (${status ?? null}::text IS NULL OR b.status::text = ${status ?? null}::text)
-      AND (${category ?? null}::text IS NULL OR b.category::text = ${category ?? null}::text)
-      AND (${source ?? null}::text IS NULL OR b.source = ${source ?? null}::text)
-      AND (${search ?? null}::text IS NULL OR (
-            b.booker_name ILIKE ${'%' + (search ?? '') + '%'}
-         OR b.reference   ILIKE ${'%' + (search ?? '') + '%'}
-         OR b.booker_email ILIKE ${'%' + (search ?? '') + '%'}
+      AND (${status}::text IS NULL OR b.status::text = ${status}::text)
+      AND (${category}::text IS NULL OR b.category::text = ${category}::text)
+      AND (${source}::text IS NULL OR b.source = ${source}::text)
+      AND (${search}::text IS NULL OR (
+            b.booker_name ILIKE ${`%${search}%`}
+         OR b.reference   ILIKE ${`%${search}%`}
+         OR b.booker_email ILIKE ${`%${search}%`}
       ))
-      AND (${dateFrom ?? null}::date IS NULL OR b.start_date >= ${dateFrom ?? null}::date)
-      AND (${dateTo ?? null}::date IS NULL OR b.start_date <= ${dateTo ?? null}::date)
+      AND (${dateFrom}::date IS NULL OR b.start_date >= ${dateFrom}::date)
+      AND (${dateTo}::date IS NULL OR b.start_date <= ${dateTo}::date)
     ORDER BY b.created_at DESC
     LIMIT 200
   `) as Row[];
@@ -311,9 +319,13 @@ export async function updateSystemSettings(data: {
   emailReplyTo?: string;
   selfCancelCutoffHours?: number;
   adminNotifyEmail?: string;
+  returnEarliest?: string;
+  returnLatest?: string;
 }) {
   await sql`
     UPDATE system_settings SET
+      return_earliest = COALESCE(${data.returnEarliest ?? null}::time, return_earliest),
+      return_latest   = COALESCE(${data.returnLatest ?? null}::time, return_latest),
       self_cancel_cutoff_hours = COALESCE(${data.selfCancelCutoffHours ?? null}::int, self_cancel_cutoff_hours),
       admin_notify_email  = ${data.adminNotifyEmail ?? null}::text,
       registered_name     = COALESCE(${data.registeredName ?? null}, registered_name),
@@ -358,9 +370,10 @@ export async function updateBankRecord(bankId: string, data: {
 
 export async function updateOpeningHour(bankId: string, dayOfWeek: number, isOpen: boolean, openTime: string | null, closeTime: string | null) {
   await sql`
-    UPDATE opening_hours
-    SET is_open = ${isOpen}, opening_time = ${openTime}, closing_time = ${closeTime}
-    WHERE bank_record_id = ${bankId} AND day_of_week = ${dayOfWeek}
+    INSERT INTO opening_hours (bank_record_id, day_of_week, is_open, opening_time, closing_time)
+    VALUES (${bankId}, ${dayOfWeek}, ${isOpen}, ${openTime}::time, ${closeTime}::time)
+    ON CONFLICT (bank_record_id, day_of_week)
+    DO UPDATE SET is_open = EXCLUDED.is_open, opening_time = EXCLUDED.opening_time, closing_time = EXCLUDED.closing_time
   `;
 }
 

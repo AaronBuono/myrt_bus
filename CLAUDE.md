@@ -80,6 +80,7 @@ The full schema is in [db/schema.sql](db/schema.sql) (fresh installs); existing 
 - **Double-booking prevention** is in the database: the `bookings_no_overlap` exclusion constraint (btree_gist, `tstzrange(pickup_at, return_at, '[)')`, active statuses only). It's `DEFERRABLE` so a date change can cancel + re-insert in one statement. Catch it with `isOverlapViolation()` (SQLSTATE 23P01).
 - **Date changes** cancel the old row (reason "Dates changed; replaced by …") and insert a replacement with `replaces_booking_id`, a new reference and a new token, so staff can recognise an old confirmation.
 - `audit_log` records every booking status change and admin edit (`logAudit()` in [lib/audit.ts](lib/audit.ts), or an audit CTE inside the booking statement). `email_log` records every send; the Resend webhook updates its status.
+- **Hire windows** ([lib/hours.ts](lib/hours.ts) `hireWindowError`): pick-up must be on an open day within that day's `opening_hours`; return within `system_settings.return_earliest`–`return_latest` (lockbox). Checked in the wizard, `submitBooking` and the manage route; admin date changes may override. No opening-hours rows at all = pick-up unrestricted.
 - `purpose` and `passenger_count` are no longer collected; the columns stay for historic rows.
 - `booking_drivers.position`: 0 = main driver, 1–3 additional drivers. Join with `d.position = 0` when you want one row per booking.
 - `bookings.source` is `online` or `waw` (WAW staff booking on a hirer's behalf, `on_behalf = TRUE`, `created_by_user_id` = staff). Booking requires a current conditions version; with none, `/book` and the API refuse.
@@ -146,7 +147,7 @@ Name matching in `lookupOrganisation()` is a case-insensitive exact match (`LOWE
 
 ### Email
 
-[lib/email.ts](lib/email.ts) wraps Resend with a branded layout, HTML escaping (`esc()` — always escape user input) and a plain-text part. `sendEmail()` records every send in `email_log`; [lib/notifications.ts](lib/notifications.ts) loads booking data and sends confirmations/cancellations. Send them inside `after()` from `next/server` — an unawaited promise can be frozen when a Vercel function returns. `EMAIL_FROM` controls the from address.
+[lib/email.ts](lib/email.ts) wraps Resend with a branded layout, HTML escaping (`esc()` — always escape user input) and a plain-text part. `sendEmail()` records every send in `email_log`; [lib/notifications.ts](lib/notifications.ts) loads booking data and sends confirmations/cancellations. Send them inside `after()` from `next/server` — an unawaited promise can be frozen when a Vercel function returns. `EMAIL_FROM` controls the from address. Only production (`VERCEL_ENV=production`) emails real recipients: elsewhere `routeEmail()` sends to `EMAIL_TEST_TO` (or nothing). Reply-to defaults to Settings → "Hirer contact & reply email" (`system_settings.email_reply_to`), since bookings@ has no inbox.
 
 ### Environment Variables
 
@@ -160,7 +161,7 @@ Copy [`.env.local.example`](.env.local.example) to `.env.local`:
 
 ### Branding
 
-Site name "Alpine Community Bus" and URLs live in [lib/site.ts](lib/site.ts). Primary: `#002868` (dark blue), accent: `#C97B0A` (amber). Background `#F5F6F8`, borders `#DDE1EA`. Favicon/app icons (`app/favicon.ico`, `app/apple-icon.png`, `public/android-chrome-*`, `public/favicon-*`) are the Lions logo, as is `public/logo-lions.png`; the Alpine Shire logo is `public/logo-alpine.png`. Primary font is **DM Sans** (`var(--font-dm-sans)`).
+Site name "Alpine Community Bus" and URLs live in [lib/site.ts](lib/site.ts). Primary: `#002868` (dark blue), accent: `#C97B0A` (amber). Background `#F5F6F8`, borders `#DDE1EA`. Favicon/app icons (`app/favicon.ico`, `app/apple-icon.png`, `public/android-chrome-*`, `public/favicon-*`) are the Lions logo, as is `public/logo-lions.png`. The Alpine Shire logo is not used anywhere. Primary font is **DM Sans** (`var(--font-dm-sans)`).
 
 Home page motion uses `motion` (`import { motion } from "motion/react"`) only in the client components in [components/home/Motion.tsx](components/home/Motion.tsx); the page stays a server component, the app is wrapped in `<MotionConfig reducedMotion="user">`, and CTAs are never inside an animated wrapper that hides them.
 

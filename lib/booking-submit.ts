@@ -1,6 +1,7 @@
 import "server-only";
 import { NextResponse, after } from "next/server";
-import { lookupOrganisation, getPricingSnapshot, getCurrentConditions, createBooking } from "@/lib/queries/booking";
+import { lookupOrganisation, getPricingSnapshot, getCurrentConditions, createBooking, getHireWindows } from "@/lib/queries/booking";
+import { hireWindowError } from "@/lib/hours";
 import { startsTooFarAhead, type BookingData } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
 import { melbourneToUtc } from "@/lib/time";
@@ -23,11 +24,17 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
   }
 
   try {
-    const [{ zones, additionalDayRate }, conditions, org] = await Promise.all([
+    const [{ zones, additionalDayRate }, conditions, org, windows] = await Promise.all([
       getPricingSnapshot(),
       getCurrentConditions(),
       d.organisation ? lookupOrganisation(d.organisation) : Promise.resolve(null),
+      getHireWindows(),
     ]);
+
+    const outside = hireWindowError(d, windows);
+    if (outside) {
+      return NextResponse.json({ error: outside.message, fieldErrors: { [outside.field]: outside.message } }, { status: 400 });
+    }
 
     const zone = zones.find((z) => z.id === d.zoneId);
     if (!zone) return NextResponse.json({ error: "Please choose a destination zone." }, { status: 400 });

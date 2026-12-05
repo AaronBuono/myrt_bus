@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
-import { getManageableBooking, getUnavailableDates, getBookingSettings } from "@/lib/queries/booking";
+import { getManageableBooking, getUnavailableDates, getBookingSettings, getHireWindows } from "@/lib/queries/booking";
 import { hashToken, looksLikeToken } from "@/lib/tokens";
 import { rateLimit, clientKey } from "@/lib/rate-limit";
 import ManageBooking from "@/components/manage/ManageBooking";
@@ -48,9 +48,10 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
     );
   }
 
-  const [unavailableDates, settings] = await Promise.all([
+  const [unavailableDates, settings, windows] = await Promise.all([
     getUnavailableDates(booking.id),
     getBookingSettings(),
+    getHireWindows(),
   ]);
 
   const hoursToPickup = (new Date(booking.pickupAt).getTime() - Date.now()) / 3_600_000;
@@ -72,6 +73,7 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
           token={token}
           booking={booking}
           unavailableDates={unavailableDates}
+          windows={windows}
           lockedReason={lockedReason}
           contactEmail={settings.replyTo}
         />
