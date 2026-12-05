@@ -41,9 +41,11 @@ const CAT_OPTIONS = [
 ];
 
 const SOURCE_OPTIONS = [
-  { value: "", label: "Online and WAW" },
+  { value: "", label: "All sources" },
   { value: "online", label: "Online" },
   { value: "waw", label: "WAW (on behalf)" },
+  { value: "paper", label: "Paper (copied in)" },
+  { value: "admin", label: "Admin (taken by)" },
 ];
 
 type Props = {
@@ -210,7 +212,7 @@ export default async function BookingsSection({
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1">
                       <StatusBadge status={b.status as string} />
-                      <SourceBadge source={b.source as string} />
+                      <SourceBadge source={b.source as string} by={b.created_by as string | null} />
                     </div>
                   </td>
                   {canCancel && (

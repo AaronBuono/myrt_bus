@@ -4,6 +4,7 @@ const TABS = [
   { key: "dashboard", label: "Dashboard" },
   { key: "day", label: "Today" },
   { key: "bookings", label: "Bookings" },
+  { key: "book", label: "New booking" },
   { key: "pricing", label: "Pricing" },
   { key: "conditions", label: "Conditions" },
   { key: "orgs", label: "Organisations" },
