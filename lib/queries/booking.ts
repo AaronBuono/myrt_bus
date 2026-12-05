@@ -388,7 +388,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
     sql`
       SELECT b.id, b.reference, b.contact_person, b.contact_phone, b.booker_email, b.contact_address, b.organisation_name,
              b.pickup_at, b.return_at, b.start_date, b.end_date, b.destination, b.zone_name, b.rate_per_day, b.amount_due,
-             b.category, b.is_invoiced_org, b.source, b.conditions_accepted_at,
+             b.category, b.is_invoiced_org, b.source, b.conditions_accepted_at, ob.reference AS replaces_reference,
              -- Staff booking for a hirer with no email: the confirmation goes to the staff member.
              -- Only PII roles (admin, lions_staff) may see home addresses, as in canSeePii().
              (b.on_behalf AND LOWER(b.booker_email) = LOWER(u.email)
@@ -402,6 +402,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
                FROM booking_drivers d WHERE d.booking_id = b.id
              ), '[]'::json) AS drivers
       FROM bookings b
+      LEFT JOIN bookings ob ON ob.id = b.replaces_booking_id
       LEFT JOIN users u ON u.id = b.created_by_user_id
       LEFT JOIN conditions_of_use c ON c.id = b.conditions_version_id
       LEFT JOIN LATERAL (SELECT email_reply_to FROM system_settings LIMIT 1) s ON TRUE
@@ -444,6 +445,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
     category: r.category as "a" | "c",
     isInvoicedOrg: r.is_invoiced_org as boolean,
     source: r.source as BookingEmailData["source"],
+    replacesReference: (r.replaces_reference as string | null) ?? null,
     pickupLocation: loc[0]
       ? {
           name: loc[0].bank_name as string,

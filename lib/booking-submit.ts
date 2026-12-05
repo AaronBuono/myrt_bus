@@ -5,7 +5,7 @@ import { hireWindowError } from "@/lib/hours";
 import { startsTooFarAhead, type BookingData, type StaffSource } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
 import { melbourneToUtc } from "@/lib/time";
-import { sendConfirmationFor } from "@/lib/notifications";
+import { sendConfirmationFor, notifyStaff } from "@/lib/notifications";
 
 /**
  * Everything after validation, shared by the public booking route and the staff route:
@@ -62,7 +62,7 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
 
     const created = await createBooking(d, { zone, additionalDayRate, org, conditionsId: conditions.id, staff });
 
-    after(() => sendConfirmationFor(created.id, created.token));
+    after(() => Promise.all([sendConfirmationFor(created.id, created.token), notifyStaff(created.id, { type: "new" })]));
 
     return NextResponse.json({
       reference: created.reference,

@@ -238,7 +238,7 @@ test("confirmation email is short: pickup essentials, manage link, help address,
   const d = { ...sampleBooking, destination: "Bright <b>& back</b>" };
   const { subject, html, text } = renderBookingConfirmation(d, "https://example.com/manage/t");
   assert.equal(subject, "Booking confirmed: ACB-7KQ3MX");
-  for (const s of ["ACB-7KQ3MX", "Fri 18 Dec 2026, 9:30 am", "Sat 19 Dec 2026, 4:00 pm", "$176.00", "WAW Credit Union", "attached PDF", "help@alpinecommunitybus.com.au"]) {
+  for (const s of ["ACB-7KQ3MX", "Fri 18 Dec 2026, 9:30 am", "Sat 19 Dec 2026, 4:00 pm", "$176.00", "WAW Credit Union", "attached PDF", "alpinecommunitybus@gmail.com"]) {
     assert.ok(text.includes(s), `text has ${s}`);
     assert.ok(html.includes(s), `html has ${s}`);
   }
@@ -319,4 +319,29 @@ test("help address: Settings first, then HELP_EMAIL", async () => {
   assert.equal(helpAddress(" help@x.au ", { HELP_EMAIL: "env@x.au" }), "help@x.au");
   assert.equal(helpAddress(null, { HELP_EMAIL: " env@x.au " }), "env@x.au");
   assert.equal(helpAddress("", {}), null);
+});
+
+test("staff notices: short, say what happened and how it was booked, link to admin", async () => {
+  const { renderStaffNotice } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const url = "https://alpinecommunitybus.com.au/admin?section=bookings&bookingId=x";
+
+  const n = renderStaffNotice(sampleBooking, { type: "new" }, url);
+  assert.equal(n.subject, "New booking ACB-7KQ3MX: Fri 18 Dec 2026, 9:30 am");
+  for (const s of ["Myrtleford Probus Club (Margaret Smith)", "0412 345 678", "Fri 18 Dec 2026, 9:30 am to Sat 19 Dec 2026, 4:00 pm", "$176.00", "Online (public)", url]) {
+    assert.ok(n.text.includes(s), `notice has ${s}`);
+  }
+  assert.ok(!n.text.includes("12 Standish") && !n.text.includes("licence"), "no addresses or licences");
+
+  const paper = renderStaffNotice({ ...sampleBooking, source: "paper" }, { type: "new" }, url);
+  assert.match(paper.text, /Booked via: Paper booking/);
+  const changed = renderStaffNotice({ ...sampleBooking, replacesReference: "ACB-OLD123" }, { type: "changed", by: "customer" }, url);
+  assert.match(changed.subject, /^Dates changed ACB-7KQ3MX/);
+  assert.match(changed.text, /replaces ACB-OLD123/);
+  assert.match(renderStaffNotice(sampleBooking, { type: "cancelled", by: "customer" }, url).subject, /^Cancelled by hirer/);
+  assert.match(renderStaffNotice(sampleBooking, { type: "cancelled", by: "staff" }, url).subject, /^Cancelled by staff/);
+  const bounced = renderStaffNotice(sampleBooking, { type: "bounced", to: "m@x.com", error: "Mailbox full" }, url);
+  assert.equal(bounced.subject, "Confirmation not delivered ACB-7KQ3MX");
+  assert.match(bounced.text, /to m@x\.com bounced \(Mailbox full\)\. Please phone the hirer/);
+  assert.ok(!/—/.test(n.html + changed.html + bounced.html));
 });

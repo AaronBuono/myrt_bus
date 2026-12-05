@@ -16,7 +16,7 @@ import {
   getCurrentConditions,
   getHireWindows,
 } from "@/lib/queries/booking";
-import { updateOpeningHour, recordPickup, recordReturn, getDayView, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
+import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
   createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
 import { rateLimit } from "@/lib/rate-limit";
 import { getUserByAuthId } from "@/lib/auth";
@@ -463,4 +463,32 @@ test("hire windows come from the opening hours and the return window setting", a
   await updateOpeningHour(bank.id as string, 6, true, "10:00", "14:00");
   const sun = (await getHireWindows()).hours.filter((h) => h.dayOfWeek === 6);
   assert.deepEqual(sun, [{ dayOfWeek: 6, isOpen: true, openingTime: "10:00", closingTime: "14:00" }]);
+});
+
+test("email delivery status: never goes backwards, reports the change once", async () => {
+  const b = await makeBooking({ startDate: "2032-06-01", endDate: "2032-06-01" });
+  await sql`INSERT INTO email_log (booking_id, kind, to_address, subject, resend_email_id, status)
+            VALUES (${b.id}::uuid, 'booking_confirmation', 'x@example.com', 'Booking confirmed', 're_bounce_1', 'sent')`;
+  assert.deepEqual(await recordEmailStatus("re_unknown", "delivered", null), { known: false, updated: null });
+
+  const bounced = await recordEmailStatus("re_bounce_1", "bounced", "Mailbox does not exist");
+  assert.equal(bounced.known, true);
+  assert.deepEqual(bounced.updated, { booking_id: b.id, kind: "booking_confirmation", to_address: "x@example.com", old_status: "sent" });
+
+  const late = await recordEmailStatus("re_bounce_1", "delivered", null);
+  assert.deepEqual(late, { known: true, updated: null }, "a late 'delivered' doesn't overwrite 'bounced'");
+  const [row] = await sql`SELECT status, error FROM email_log WHERE resend_email_id = 're_bounce_1'`;
+  assert.deepEqual(row, { status: "bounced", error: "Mailbox does not exist" });
+
+  const again = await recordEmailStatus("re_bounce_1", "bounced", null);
+  assert.equal(again.updated?.old_status, "bounced", "a repeat bounce is visible as already bounced (no second notice)");
+});
+
+test("a date change's email data names the booking it replaced", async () => {
+  const b = await makeBooking({ startDate: "2032-06-10", endDate: "2032-06-10" });
+  const r = await modifyBookingDates(b.id, { startDate: "2032-06-11", endDate: "2032-06-11", pickupTime: "09:00", returnTime: "12:00" }, "customer");
+  assert.ok(r.ok);
+  const d = await getBookingEmailData(r.bookingId);
+  assert.equal(d?.replacesReference, b.reference);
+  assert.equal((await getBookingEmailData(b.id))?.replacesReference, null);
 });

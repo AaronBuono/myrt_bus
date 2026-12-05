@@ -456,7 +456,7 @@ CREATE INDEX idx_audit_log_created_at ON audit_log(created_at DESC);
 CREATE TABLE email_log (
   id               UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
   booking_id       UUID        REFERENCES bookings(id) ON DELETE SET NULL,
-  kind             TEXT        NOT NULL,         -- booking_confirmation, booking_cancelled, admin_cancel_notice, staff_invite
+  kind             TEXT        NOT NULL,         -- booking_confirmation, booking_cancelled, staff_notice (was admin_cancel_notice), staff_invite
   to_address       TEXT        NOT NULL,
   subject          TEXT        NOT NULL,
   resend_email_id  TEXT        UNIQUE,

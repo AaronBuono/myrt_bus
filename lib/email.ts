@@ -20,7 +20,8 @@ function fromAddress(): string {
   return from || `${SITE_NAME} <bookings@alpinecommunitybus.com.au>`;
 }
 
-export type EmailKind = "booking_confirmation" | "booking_cancelled" | "admin_cancel_notice" | "staff_invite";
+// admin_cancel_notice: older rows only (now staff_notice).
+export type EmailKind = "booking_confirmation" | "booking_cancelled" | "staff_notice" | "staff_invite";
 
 // ── Templating ──────────────────────────────────────────────
 
@@ -199,6 +200,7 @@ export interface BookingEmailData {
   category: "a" | "c";
   isInvoicedOrg: boolean;
   source: "online" | StaffSource;
+  replacesReference?: string | null;  // set on a booking that replaced another (date change)
   pickupLocation: { name: string; address: string; phone: string; hoursText: string } | null;
   conditions: { version: number; content: string; acceptedText: string } | null;
   replyTo: string | null;
@@ -402,17 +404,70 @@ export async function sendBookingCancelled(d: BookingEmailData, by: "customer" |
   });
 }
 
-export async function sendAdminCancellationNotice(to: string, d: BookingEmailData, adminUrl: string) {
-  const rows: Rows = [...tripRows(d), ...hirerRows(d), [d.drivers.length > 1 ? "Drivers" : "Driver", d.drivers.map((dr) => dr.name).join("\n")]];
+// ── Staff notices (shared inbox) ────────────────────────────
+
+export type StaffNoticeEvent =
+  | { type: "new" }
+  | { type: "changed"; by: "customer" | "staff" }
+  | { type: "cancelled"; by: "customer" | "staff" }
+  | { type: "bounced"; to: string; error: string | null };
+
+export const SOURCE_LABELS: Record<BookingEmailData["source"], string> = {
+  online: "Online (public)",
+  waw: "WAW counter",
+  paper: "Paper booking (entered by admin)",
+  admin: "Taken by admin",
+};
+
+/** Short notice for staff: what happened, the key facts and a link to the booking in admin. */
+export function renderStaffNotice(d: BookingEmailData, e: StaffNoticeEvent, adminUrl: string): { subject: string; html: string; text: string } {
+  const when = `${d.pickupText} to ${d.returnText}`;
+  const { subject, heading, note } = (() => {
+    switch (e.type) {
+      case "new":
+        return { subject: `New booking ${d.reference}: ${d.pickupText}`, heading: "New booking", note: "" };
+      case "changed":
+        return {
+          subject: `Dates changed ${d.reference}: ${d.pickupText}`,
+          heading: e.by === "customer" ? "Hirer changed their dates" : "Dates changed by staff",
+          note: `${e.by === "customer" ? "Changed online using the manage link." : "Changed in admin; the hirer has been emailed."}${d.replacesReference ? ` This replaces ${d.replacesReference}, which is now cancelled.` : ""}`,
+        };
+      case "cancelled":
+        return e.by === "customer"
+          ? { subject: `Cancelled by hirer ${d.reference}`, heading: "Hirer cancelled their booking", note: "Cancelled online using the manage link. If a payment was taken, process any refund manually." }
+          : { subject: `Cancelled by staff ${d.reference}`, heading: "Booking cancelled by staff", note: "The hirer has been emailed." };
+      case "bounced":
+        return {
+          subject: `Confirmation not delivered ${d.reference}`,
+          heading: "The hirer didn't get their confirmation",
+          note: `The confirmation email to ${e.to} bounced${e.error ? ` (${e.error})` : ""}. Please phone the hirer to check their email address, then resend the confirmation from admin.`,
+        };
+    }
+  })();
+  const rows: Rows = [
+    ["Reference", d.reference],
+    ["Hirer", d.organisation ? `${d.organisation} (${d.contactName})` : d.contactName],
+    ["Mobile", d.contactMobile],
+    ["Email", d.contactEmail],
+    ["When", when],
+    ["Destination", d.destination],
+    ["Cost", d.category === "c" ? "No charge" : `${money(d.amountDue)}${d.isInvoicedOrg ? " (invoiced)" : ""}`],
+    ["Booked via", SOURCE_LABELS[d.source]],
+  ];
   const html = layout(
-    `Customer cancelled ${d.reference}`,
-    `<h1 style="font-size:20px;margin:0 0 8px;color:${NAVY};">A customer cancelled their booking</h1>
-     <p style="margin:0;">Cancelled online using the manage link. If a payment was taken, process any refund manually.</p>
+    subject,
+    `<h1 style="font-size:20px;margin:0 0 8px;color:${NAVY};">${esc(heading)}</h1>
+     ${note ? `<p style="margin:0;">${esc(note)}</p>` : ""}
      ${detailRows(rows)}
      ${button(adminUrl, "Open in admin")}`,
   );
-  const text = [`A customer cancelled their booking.`, "If a payment was taken, process any refund manually.", "", textRows(rows), "", adminUrl].join("\n");
-  await sendEmail({ kind: "admin_cancel_notice", to, subject: `Cancelled by customer: ${d.reference}`, html, text, bookingId: d.bookingId });
+  const text = [heading.toUpperCase(), note, "", textRows(rows), "", `Open in admin: ${adminUrl}`].filter((l, i) => l !== "" || i > 1).join("\n");
+  return { subject, html, text };
+}
+
+export async function sendStaffNotice(to: string, d: BookingEmailData, e: StaffNoticeEvent, adminUrl: string) {
+  const { subject, html, text } = renderStaffNotice(d, e, adminUrl);
+  await sendEmail({ kind: "staff_notice", to, subject, html, text, bookingId: d.bookingId });
 }
 
 // ── Staff ───────────────────────────────────────────────────
