@@ -2,16 +2,17 @@ import "server-only";
 import { NextResponse, after } from "next/server";
 import { lookupOrganisation, getPricingSnapshot, getCurrentConditions, createBooking, getHireWindows } from "@/lib/queries/booking";
 import { hireWindowError } from "@/lib/hours";
-import { startsTooFarAhead, type BookingData } from "@/lib/validation/booking";
+import { startsTooFarAhead, type BookingData, type StaffSource } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
 import { melbourneToUtc } from "@/lib/time";
 import { sendConfirmationFor } from "@/lib/notifications";
 
 /**
- * Everything after validation, shared by the public booking route and the WAW staff route:
+ * Everything after validation, shared by the public booking route and the staff route:
  * time checks, zone, conditions version, insert, overlap, and the confirmation email.
+ * A paper booking skips the opening-hours check: its times were agreed before the portal existed.
  */
-export async function submitBooking(d: BookingData, staff?: { userId: string; label: string }) {
+export async function submitBooking(d: BookingData, staff?: { userId: string; label: string; source: StaffSource }) {
   if (melbourneToUtc(d.startDate, d.pickupTime).getTime() <= Date.now()) {
     return NextResponse.json(
       { error: "The pick-up time has already passed.", fieldErrors: { pickupTime: "Choose a pick-up time in the future" } },
@@ -31,7 +32,7 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
       getHireWindows(),
     ]);
 
-    const outside = hireWindowError(d, windows);
+    const outside = staff?.source === "paper" ? null : hireWindowError(d, windows);
     if (outside) {
       return NextResponse.json({ error: outside.message, fieldErrors: { [outside.field]: outside.message } }, { status: 400 });
     }

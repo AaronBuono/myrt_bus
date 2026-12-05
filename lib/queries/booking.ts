@@ -3,7 +3,7 @@ import { generateReference, isReferenceCollision } from "@/lib/reference";
 import { createManageToken } from "@/lib/tokens";
 import { melbourneToUtc, daysInclusive, fmtDateTime } from "@/lib/time";
 import { formatAuMobile } from "@/lib/validation/booking";
-import type { BookingData } from "@/lib/validation/booking";
+import type { BookingData, StaffSource } from "@/lib/validation/booking";
 import { summariseHours, type HireWindows } from "@/lib/hours";
 import { actorId, actorLabel, type AuditActor } from "@/lib/audit";
 import type { BookingEmailData } from "@/lib/email";
@@ -93,7 +93,7 @@ export interface CreatedBooking {
 
 /**
  * Inserts the booking, its drivers and an audit entry in one statement (atomic over Neon's HTTP driver).
- * `staff` marks a booking made by WAW staff on a hirer's behalf.
+ * `staff` marks a booking entered by staff on a hirer's behalf; `staff.source` says how (WAW counter, paper, admin).
  * Throws a Postgres exclusion_violation (23P01) if the period overlaps an active booking.
  */
 export async function createBooking(
@@ -103,7 +103,7 @@ export async function createBooking(
     additionalDayRate: number;
     org: { id: string; category: "a" | "c"; isInvoicedOrg: boolean } | null;
     conditionsId: string;
-    staff?: { userId: string; label: string };
+    staff?: { userId: string; label: string; source: StaffSource };
   },
 ): Promise<CreatedBooking> {
   const category = ctx.org?.category ?? "a";
@@ -114,7 +114,7 @@ export async function createBooking(
   const returnAt = melbourneToUtc(d.endDate, d.returnTime).toISOString();
   const bookerName = d.organisation ?? d.contactName;
   const additionalDrivers = JSON.stringify(d.additionalDrivers.map((a, i) => ({ ...a, position: i + 1 })));
-  const source = ctx.staff ? "waw" : "online";
+  const source = ctx.staff?.source ?? "online";
   const actorLabel = ctx.staff?.label ?? "Customer";
 
   for (let attempt = 1; ; attempt++) {
