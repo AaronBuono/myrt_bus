@@ -225,3 +225,12 @@ export function fieldErrors(error: z.ZodError): Record<string, string> {
   }
   return out;
 }
+
+/**
+ * Who entered a staff booking (bookings.source):
+ *   waw   — WAW counter staff, on a hirer's behalf
+ *   paper — an admin copying an old paper booking into the portal
+ *   admin — an admin taking a booking directly (phone, in person)
+ */
+export const STAFF_SOURCES = ["waw", "paper", "admin"] as const;
+export type StaffSource = (typeof STAFF_SOURCES)[number];

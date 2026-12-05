@@ -178,8 +178,8 @@ CREATE TABLE bookings (
   cancelled_at                TIMESTAMPTZ,
   cancelled_by_user_id        UUID              REFERENCES users(id),
   cancellation_reason         TEXT,
-  -- Who made it: the public online, or WAW staff on a hirer's behalf
-  source                      TEXT              NOT NULL DEFAULT 'online' CHECK (source IN ('online', 'waw')),
+  -- Who made it: the public online, WAW staff on a hirer's behalf, or an admin ('paper' = copied from the paper book, 'admin' = taken directly)
+  source                      TEXT              NOT NULL DEFAULT 'online' CHECK (source IN ('online', 'waw', 'paper', 'admin')),
   created_by_user_id          UUID              REFERENCES users(id),
   on_behalf                   BOOLEAN           NOT NULL DEFAULT FALSE,
   created_at                  TIMESTAMPTZ       NOT NULL DEFAULT NOW(),

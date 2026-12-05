@@ -22,13 +22,13 @@ import { rateLimit } from "@/lib/rate-limit";
 import { getUserByAuthId } from "@/lib/auth";
 import { hashToken } from "@/lib/tokens";
 import { isOverlapViolation, isReferenceCollision } from "@/lib/reference";
-import { bookingSchema, staffBookingSchema, type BookingData } from "@/lib/validation/booking";
+import { bookingSchema, staffBookingSchema, type BookingData, type StaffSource } from "@/lib/validation/booking";
 
 type PgHandle = { exec: (s: string) => Promise<unknown> };
 
 const staff = { id: "", displayName: "Wendy (WAW)", email: "wendy@example.com", role: "waw_staff" as const };
 
-async function makeBooking(overrides: Partial<Record<string, unknown>> = {}, staffCtx?: { userId: string; label: string }) {
+async function makeBooking(overrides: Partial<Record<string, unknown>> = {}, staffCtx?: { userId: string; label: string; source: StaffSource }) {
   const { zones, additionalDayRate } = await getPricingSnapshot();
   const conditions = await getCurrentConditions();
   const input = {
@@ -174,7 +174,7 @@ test("at most 3 additional drivers, each with a licence valid through the return
 });
 
 test("a WAW staff booking records who made it, and the list filters by source", async () => {
-  const b = await makeBooking({ startDate: "2032-03-01", endDate: "2032-03-01" }, { userId: staff.id, label: staff.displayName });
+  const b = await makeBooking({ startDate: "2032-03-01", endDate: "2032-03-01" }, { userId: staff.id, label: staff.displayName, source: "waw" });
   const [row] = await sql`SELECT source, created_by_user_id, on_behalf FROM bookings WHERE id = ${b.id}`;
   assert.deepEqual(row, { source: "waw", created_by_user_id: staff.id, on_behalf: true });
   const [audit] = await sql`SELECT actor_user_id, actor_label FROM audit_log WHERE booking_id = ${b.id}`;
@@ -189,6 +189,32 @@ test("a WAW staff booking records who made it, and the list filters by source", 
   const waw = await getBookingsList({ source: "waw" });
   assert.ok(waw.length > 0 && waw.every((x) => x.source === "waw"));
   assert.ok((await getBookingsList({ source: "online" })).every((x) => x.source === "online"));
+});
+
+test("admin bookings: paper and admin sources record the admin, list and filter by source", async () => {
+  // Migration 004 must apply cleanly to a database that already has bookings (and be re-runnable).
+  await (pg as PgHandle).exec(readFileSync("db/migrations/004_booking_sources.sql", "utf8"));
+
+  const [admin] = await sql`INSERT INTO users (display_name, email, role) VALUES ('AJ', 'aj-admin@example.com', 'admin') RETURNING id`;
+  const who = { userId: admin.id as string, label: "AJ" };
+  const paper = await makeBooking({ startDate: "2032-04-01", endDate: "2032-04-01" }, { ...who, source: "paper" });
+  const taken = await makeBooking({ startDate: "2032-04-03", endDate: "2032-04-03" }, { ...who, source: "admin" });
+
+  const rows = await sql`SELECT id, source, created_by_user_id, on_behalf FROM bookings WHERE id IN (${paper.id}, ${taken.id}) ORDER BY start_date`;
+  assert.deepEqual(rows.map((r) => [r.source, r.created_by_user_id, r.on_behalf]), [
+    ["paper", admin.id, true],
+    ["admin", admin.id, true],
+  ]);
+  const [audit] = await sql`SELECT actor_label, details->>'source' AS source FROM audit_log WHERE booking_id = ${paper.id}`;
+  assert.deepEqual(audit, { actor_label: "AJ", source: "paper" });
+
+  const paperList = await getBookingsList({ source: "paper" });
+  assert.ok(paperList.length > 0 && paperList.every((x) => x.source === "paper" && x.created_by === "AJ"));
+  const adminList = await getBookingsList({ source: "admin" });
+  assert.ok(adminList.some((x) => x.id === taken.id) && adminList.every((x) => x.source === "admin"));
+  assert.equal((await getBookingsList({ source: "online" })).find((x) => x.id === paper.id), undefined);
+
+  await assert.rejects(sql`UPDATE bookings SET source = 'bogus' WHERE id = ${paper.id}`, /bookings_source_check/);
 });
 
 test("booking list filters: what the GET form submits never crashes", async () => {
