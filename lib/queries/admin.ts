@@ -49,24 +49,26 @@ export async function getBookingsList(filters: {
   search?: string;
   dateFrom?: string;
   dateTo?: string;
+  source?: string;
 } = {}) {
-  const { status, category, search, dateFrom, dateTo } = filters;
+  const { status, category, search, dateFrom, dateTo, source } = filters;
   return (await sql`
     SELECT
       b.id, b.reference, b.booker_name, b.contact_phone, b.booker_email,
       b.category, b.is_invoiced_org, b.status, b.zone_name,
       b.start_date, b.end_date, b.pickup_time, b.dropoff_time,
-      b.destination, b.amount_due, b.created_at,
+      b.destination, b.amount_due, b.created_at, b.source,
       d.full_name  AS driver_name,
       d.mobile     AS driver_mobile,
       d.licence_number,
       d.licence_expiry,
       d.home_address
     FROM bookings b
-    LEFT JOIN booking_drivers d ON d.booking_id = b.id
+    LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     WHERE TRUE
       AND (${status ?? null}::text IS NULL OR b.status::text = ${status ?? null}::text)
       AND (${category ?? null}::text IS NULL OR b.category::text = ${category ?? null}::text)
+      AND (${source ?? null}::text IS NULL OR b.source = ${source ?? null}::text)
       AND (${search ?? null}::text IS NULL OR (
             b.booker_name ILIKE ${'%' + (search ?? '') + '%'}
          OR b.reference   ILIKE ${'%' + (search ?? '') + '%'}
@@ -103,13 +105,20 @@ export async function getBookingDetail(id: string) {
       d.licence_state,
       d.licence_expiry,
       d.home_address,
-      d.age_confirmed
+      d.age_confirmed,
+      (SELECT json_agg(json_build_object(
+                'name', x.full_name, 'mobile', x.mobile, 'licence_number', x.licence_number,
+                'licence_state', x.licence_state, 'licence_expiry', x.licence_expiry::text,
+                'home_address', x.home_address, 'age_confirmed', x.age_confirmed) ORDER BY x.position)
+         FROM booking_drivers x WHERE x.booking_id = b.id AND x.position > 0) AS additional_drivers,
+      b.source, b.on_behalf, cb.display_name AS created_by
     FROM bookings b
-    LEFT JOIN booking_drivers d ON d.booking_id = b.id
+    LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     LEFT JOIN conditions_of_use c ON c.id = b.conditions_version_id
     LEFT JOIN users pu ON pu.id = b.picked_up_by_user_id
     LEFT JOIN users rt ON rt.id = b.returned_by_user_id
     LEFT JOIN users cu ON cu.id = b.cancelled_by_user_id
+    LEFT JOIN users cb ON cb.id = b.created_by_user_id
     LEFT JOIN bookings prev ON prev.id = b.replaces_booking_id
     LEFT JOIN bookings nxt ON nxt.replaces_booking_id = b.id
     WHERE b.id = ${id}::uuid
@@ -171,7 +180,7 @@ export async function getDayView(date: string) {
       (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date AS is_pickup_day,
       (b.return_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date AS is_return_day
     FROM bookings b
-    LEFT JOIN booking_drivers d ON d.booking_id = b.id
+    LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     LEFT JOIN bookings nxt ON nxt.replaces_booking_id = b.id
     WHERE (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date
        OR (b.return_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date
@@ -440,16 +449,13 @@ export async function getStaffUserById(userId: string) {
   return rows[0] ?? null;
 }
 
-export async function createStaffUser(data: {
-  neonAuthUserId: string | null;
-  displayName: string;
-  email: string;
-  role: string;
-}) {
-  await sql`
-    INSERT INTO users (neon_auth_user_id, display_name, email, role)
-    VALUES (${data.neonAuthUserId}, ${data.displayName}, ${data.email}, ${data.role}::user_role)
-  `;
+/**
+ * Deletes a staff record. Postgres refuses (foreign_key_violation, 23503) if anything refers to it:
+ * bookings they handled, audit entries they made, conditions they published, invites they sent.
+ */
+export async function deleteStaffUser(userId: string) {
+  const rows = (await sql`DELETE FROM users WHERE id = ${userId}::uuid RETURNING email`) as Row[];
+  return (rows[0]?.email as string | undefined) ?? null;
 }
 
 export async function setUserActive(userId: string, isActive: boolean) {
@@ -468,4 +474,65 @@ export async function updateStaffUser(userId: string, data: {
       role         = COALESCE(${data.role ?? null}::user_role, role)
     WHERE id = ${userId}
   `;
+}
+
+// ── Staff invites ────────────────────────────────────────────
+
+/** True if a staff record already uses this email (invite them by editing or reactivating instead). */
+export async function staffEmailExists(email: string) {
+  const rows = (await sql`SELECT 1 FROM users WHERE LOWER(email) = LOWER(${email}) LIMIT 1`) as Row[];
+  return rows.length > 0;
+}
+
+/** Creates an invite, revoking any open invite for the same email, in one statement. */
+export async function createStaffInvite(data: {
+  email: string; displayName: string; role: string; tokenHash: string; invitedByUserId: string;
+}) {
+  const rows = (await sql`
+    WITH old AS (
+      UPDATE staff_invites SET revoked_at = NOW()
+      WHERE LOWER(email) = LOWER(${data.email}) AND used_at IS NULL AND revoked_at IS NULL
+      RETURNING id
+    )
+    INSERT INTO staff_invites (email, display_name, role, token_hash, invited_by_user_id)
+    SELECT LOWER(${data.email}), ${data.displayName}, ${data.role}::user_role, ${data.tokenHash}, ${data.invitedByUserId}::uuid
+    FROM (SELECT COUNT(*) FROM old) _
+    RETURNING id
+  `) as Row[];
+  return rows[0].id as string;
+}
+
+/** Open (unused, unrevoked) invites, newest first; expired ones are shown so they can be resent. */
+export async function getOpenStaffInvites() {
+  return (await sql`
+    SELECT i.id, i.email, i.display_name, i.role, i.expires_at, i.created_at, i.expires_at < NOW() AS expired,
+           u.display_name AS invited_by
+    FROM staff_invites i LEFT JOIN users u ON u.id = i.invited_by_user_id
+    WHERE i.used_at IS NULL AND i.revoked_at IS NULL
+    ORDER BY i.created_at DESC
+  `) as Row[];
+}
+
+/** New token and a fresh 48 hours for an open invite. Returns the invite, or null if it's no longer open. */
+export async function renewStaffInvite(id: string, tokenHash: string) {
+  const rows = (await sql`
+    UPDATE staff_invites SET token_hash = ${tokenHash}, expires_at = NOW() + INTERVAL '48 hours'
+    WHERE id = ${id}::uuid AND used_at IS NULL AND revoked_at IS NULL
+    RETURNING email, display_name, role
+  `) as Row[];
+  return rows[0] ?? null;
+}
+
+export async function revokeStaffInvite(id: string) {
+  await sql`UPDATE staff_invites SET revoked_at = NOW() WHERE id = ${id}::uuid AND used_at IS NULL`;
+}
+
+/** The invite a sign-up link points at, if it can still be used. */
+export async function getUsableInviteByTokenHash(tokenHash: string) {
+  const rows = (await sql`
+    SELECT email, display_name, role FROM staff_invites
+    WHERE token_hash = ${tokenHash} AND used_at IS NULL AND revoked_at IS NULL AND expires_at > NOW()
+    LIMIT 1
+  `) as Row[];
+  return rows[0] ?? null;
 }

@@ -1,13 +1,26 @@
-import { getStaffUsers } from "@/lib/queries/admin";
-import { toggleUserActiveAction, updateStaffUserAction, createStaffUserAction, sendStaffInviteAction } from "@/app/actions/admin";
+import { getStaffUsers, getOpenStaffInvites } from "@/lib/queries/admin";
+import {
+  toggleUserActiveAction, updateStaffUserAction, inviteStaffAction, resendStaffInviteAction, revokeStaffInviteAction,
+} from "@/app/actions/admin";
+import { ROLE_LABELS } from "@/lib/auth";
 import Link from "next/link";
+import DeleteStaffBtn from "@/components/admin/DeleteStaffBtn";
 
-const ROLE_LABELS: Record<string, string> = {
-  admin: "Admin",
-  lions_staff: "Lions Staff",
-  bus_coordinator: "Bus Coordinator",
-  waw_staff: "WAW Staff",
+const INVITE_NOTICES: Record<string, { text: string; error?: boolean }> = {
+  sent: { text: "Invite sent. It expires in 48 hours." },
+  email_failed: { text: "The invite was created but the email failed to send. Use Resend below, or check the email settings.", error: true },
+  exists: { text: "There's already a staff member with that email. Edit or reactivate them instead.", error: true },
+  invalid: { text: "Enter a name, a valid email address and a role.", error: true },
+  deleted: { text: "Staff member deleted." },
+  in_use: { text: "They can't be deleted because bookings or the audit history refer to them. Deactivate them instead.", error: true },
+  self: { text: "You can't delete your own account.", error: true },
 };
+
+function fmtDateTime(d: unknown) {
+  return new Date(d as string).toLocaleString("en-AU", {
+    day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "Australia/Melbourne",
+  });
+}
 
 function fmtDate(d: unknown) {
   if (!d) return "Never";
@@ -21,22 +34,30 @@ function fmtDate(d: unknown) {
 type Props = {
   editId?: string;
   create?: boolean;
+  invite?: string;
 };
 
-export default async function StaffSection({ editId, create }: Props) {
-  const users = await getStaffUsers();
+export default async function StaffSection({ editId, create, invite }: Props) {
+  const [users, invites] = await Promise.all([getStaffUsers(), getOpenStaffInvites()]);
+  const notice = invite ? INVITE_NOTICES[invite] : undefined;
   const editing = editId ? users.find((u) => u.id === editId) : null;
   const showForm = create || !!editing;
 
   return (
     <div className="space-y-6">
+      {notice && (
+        <div role="status" className={`card max-w-xl ${notice.error ? "border-red-300 bg-red-50 text-red-800" : "border-green-300 bg-green-50 text-green-900"}`}>
+          <p className="text-sm font-semibold">{notice.text}</p>
+        </div>
+      )}
+
       {/* Form */}
       {showForm && (
         <div className="card max-w-xl">
           <h2 className="text-base font-bold text-brand-blue mb-4">
-            {editing ? `Edit: ${editing.display_name as string}` : "Add Staff Member"}
+            {editing ? `Edit: ${editing.display_name as string}` : "Invite a staff member"}
           </h2>
-          <form action={editing ? updateStaffUserAction : createStaffUserAction} className="space-y-4">
+          <form action={editing ? updateStaffUserAction : inviteStaffAction} className="space-y-4">
             {editing && <input type="hidden" name="userId" value={editing.id as string} />}
 
             <div>
@@ -72,29 +93,15 @@ export default async function StaffSection({ editId, create }: Props) {
             </div>
 
             {!editing && (
-              <div className="flex items-start gap-3 p-3 bg-[#F8F9FC] rounded-lg">
-                <input
-                  type="checkbox"
-                  id="send_invite_checkbox"
-                  name="send_invite"
-                  value="true"
-                  className="mt-1 h-4 w-4 accent-brand-blue"
-                  defaultChecked
-                />
-                <div>
-                  <label htmlFor="send_invite_checkbox" className="text-sm font-semibold text-brand-blue cursor-pointer">
-                    Send invite email
-                  </label>
-                  <p className="text-xs text-[#5E6470] mt-0.5">
-                    Emails the staff member a link to the login page. They sign up with this email and access is granted automatically.
-                  </p>
-                </div>
-              </div>
+              <p className="text-sm text-[#5E6470]">
+                We&apos;ll email them a link to create their account with this email address. Their access is set up
+                automatically once they verify it. The link expires in 48 hours.
+              </p>
             )}
 
             <div className="flex gap-3 pt-2">
               <button type="submit" className="btn-primary">
-                {editing ? "Save Changes" : "Add Staff Member"}
+                {editing ? "Save Changes" : "Send invite"}
               </button>
               <Link href="/admin?section=staff" className="btn-secondary">Cancel</Link>
             </div>
@@ -110,7 +117,7 @@ export default async function StaffSection({ editId, create }: Props) {
           </h2>
           {!showForm && (
             <Link href="/admin?section=staff&create=1" className="btn-primary text-xs px-3 py-2">
-              + Add Staff
+              + Invite staff
             </Link>
           )}
         </div>
@@ -139,7 +146,7 @@ export default async function StaffSection({ editId, create }: Props) {
                     <p className="font-semibold">{u.display_name as string}</p>
                     <p className="text-xs text-[#5E6470]">{u.email as string}</p>
                     {!u.neon_auth_user_id && (
-                      <p className="text-xs text-amber-600 mt-0.5">No auth account yet</p>
+                      <p className="text-xs text-amber-600 mt-0.5">Hasn&apos;t signed in yet</p>
                     )}
                   </td>
                   <td className="px-4 py-3">
@@ -147,7 +154,7 @@ export default async function StaffSection({ editId, create }: Props) {
                       u.role === "admin" ? "badge-blue" :
                       u.role === "bus_coordinator" ? "badge-amber" : "badge-green"
                     }>
-                      {ROLE_LABELS[u.role as string] ?? u.role as string}
+                      {ROLE_LABELS[u.role as keyof typeof ROLE_LABELS] ?? u.role as string}
                     </span>
                   </td>
                   <td className="px-4 py-3 text-[#5E6470] hidden md:table-cell">
@@ -168,17 +175,6 @@ export default async function StaffSection({ editId, create }: Props) {
                       >
                         Edit
                       </Link>
-                      {!u.last_login_at && (
-                        <form action={sendStaffInviteAction}>
-                          <input type="hidden" name="userId" value={u.id as string} />
-                          <button
-                            type="submit"
-                            className="text-xs font-semibold text-amber-600 hover:text-amber-800"
-                          >
-                            Resend Invite
-                          </button>
-                        </form>
-                      )}
                       <form action={toggleUserActiveAction}>
                         <input type="hidden" name="userId" value={u.id as string} />
                         <input type="hidden" name="isActive" value={u.is_active ? "false" : "true"} />
@@ -193,6 +189,7 @@ export default async function StaffSection({ editId, create }: Props) {
                           {u.is_active ? "Deactivate" : "Activate"}
                         </button>
                       </form>
+                      <DeleteStaffBtn userId={u.id as string} name={u.display_name as string} />
                     </div>
                   </td>
                 </tr>
@@ -202,13 +199,60 @@ export default async function StaffSection({ editId, create }: Props) {
         </div>
       </div>
 
+      {/* Pending invites */}
+      {invites.length > 0 && (
+        <div className="card p-0 overflow-hidden">
+          <div className="px-5 py-4 border-b border-[#DDE1EA]">
+            <h2 className="text-base font-bold text-brand-blue">
+              Pending invites <span className="text-[#5E6470] font-normal text-sm">({invites.length})</span>
+            </h2>
+          </div>
+          <div className="overflow-x-auto">
+            <table className="w-full text-sm">
+              <tbody className="divide-y divide-[#F0F1F4]">
+                {invites.map((i) => (
+                  <tr key={i.id as string}>
+                    <td className="px-4 py-3">
+                      <p className="font-semibold">{i.display_name as string}</p>
+                      <p className="text-xs text-[#5E6470]">{i.email as string}</p>
+                    </td>
+                    <td className="px-4 py-3">{ROLE_LABELS[i.role as keyof typeof ROLE_LABELS]}</td>
+                    <td className="px-4 py-3 text-[#5E6470]">
+                      {i.expired
+                        ? <span className="badge-red">Expired</span>
+                        : <>Expires {fmtDateTime(i.expires_at)}</>}
+                    </td>
+                    <td className="px-4 py-3">
+                      <div className="flex items-center gap-3 justify-end">
+                        <form action={resendStaffInviteAction}>
+                          <input type="hidden" name="inviteId" value={i.id as string} />
+                          <button type="submit" className="text-xs font-semibold text-brand-blue hover:underline">Resend</button>
+                        </form>
+                        <form action={revokeStaffInviteAction}>
+                          <input type="hidden" name="inviteId" value={i.id as string} />
+                          <button type="submit" className="text-xs font-semibold text-red-500 hover:text-red-700">Revoke</button>
+                        </form>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
+
       <div className="card bg-[#EEF2FF] border-brand-blue/20">
         <h3 className="text-sm font-bold text-brand-blue mb-2">How staff login works</h3>
         <p className="text-sm text-[#5E6470]">
-          When you add a staff member, their login account is created automatically and they receive a &ldquo;Set your password&rdquo; email. They click the link, choose a password, and are signed in — no manual steps in the Neon dashboard needed.
+          Invite someone with their email address and role. They get an email with a link to create their account using that
+          address. Once they verify the email, their staff access and role are set up automatically. Invites expire after 48 hours;
+          resend one to give them another 48 hours.
         </p>
         <p className="text-sm text-[#5E6470] mt-2">
-          If an account shows &ldquo;No auth account yet&rdquo;, automatic creation failed. To fix this: go to the Neon Console → Auth → Users → find your account → ⋯ → &ldquo;Make admin&rdquo;, then resend the invite. As a fallback, staff can still sign up themselves at the login page.
+          Someone who creates an account without an invite gets no staff access. To change a role later, use Edit.
+          To remove access, use Deactivate. Delete only works for staff with no history (for example a test account
+          or someone who never used the portal), and it doesn&apos;t delete their login in Neon Auth.
         </p>
       </div>
     </div>

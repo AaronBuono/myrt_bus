@@ -53,6 +53,22 @@ CREATE TABLE users (
   created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+-- Staff invites: an admin invites an email + role; signing in with that verified email claims it.
+CREATE TABLE staff_invites (
+  id                  UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  email               TEXT        NOT NULL,
+  display_name        TEXT        NOT NULL,
+  role                user_role   NOT NULL,
+  token_hash          TEXT        NOT NULL UNIQUE,   -- SHA-256 of the link token
+  invited_by_user_id  UUID        REFERENCES users(id),
+  expires_at          TIMESTAMPTZ NOT NULL DEFAULT NOW() + INTERVAL '48 hours',
+  used_at             TIMESTAMPTZ,
+  revoked_at          TIMESTAMPTZ,
+  created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+-- One open invite per email.
+CREATE UNIQUE INDEX idx_staff_invites_open_email ON staff_invites (LOWER(email)) WHERE used_at IS NULL AND revoked_at IS NULL;
+
 -- ── Organisations (address book) ─────────────────────────────
 
 CREATE TABLE organisations (
@@ -162,6 +178,10 @@ CREATE TABLE bookings (
   cancelled_at                TIMESTAMPTZ,
   cancelled_by_user_id        UUID              REFERENCES users(id),
   cancellation_reason         TEXT,
+  -- Who made it: the public online, or WAW staff on a hirer's behalf
+  source                      TEXT              NOT NULL DEFAULT 'online' CHECK (source IN ('online', 'waw')),
+  created_by_user_id          UUID              REFERENCES users(id),
+  on_behalf                   BOOLEAN           NOT NULL DEFAULT FALSE,
   created_at                  TIMESTAMPTZ       NOT NULL DEFAULT NOW(),
 
   CONSTRAINT bookings_period_valid   CHECK (return_at > pickup_at),
@@ -184,14 +204,16 @@ CREATE INDEX idx_bookings_return_at    ON bookings(return_at);
 
 CREATE TABLE booking_drivers (
   id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-  booking_id      UUID        NOT NULL UNIQUE REFERENCES bookings(id) ON DELETE CASCADE,
+  booking_id      UUID        NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
+  position        SMALLINT    NOT NULL DEFAULT 0 CHECK (position BETWEEN 0 AND 3),  -- 0 = main driver, 1–3 additional
   full_name       TEXT        NOT NULL,
   mobile          TEXT        NOT NULL,
   licence_number  TEXT        NOT NULL,
   licence_state   TEXT        CHECK (licence_state IN ('VIC','ACT','NSW','NT','QLD','SA','TAS','WA','NZ')),
   licence_expiry  DATE        NOT NULL,
   home_address    TEXT        NOT NULL,
-  age_confirmed   BOOLEAN     NOT NULL DEFAULT FALSE
+  age_confirmed   BOOLEAN     NOT NULL DEFAULT FALSE,
+  CONSTRAINT booking_drivers_booking_position_key UNIQUE (booking_id, position)
 );
 
 -- ── Booker flags ─────────────────────────────────────────────

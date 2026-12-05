@@ -134,6 +134,7 @@ export interface BookingEmailData {
   contactMobile: string;
   contactEmail: string;
   organisation: string | null;
+  driverNames: string[];  // main driver first
   pickupText: string;   // "Sat 3 Oct 2026, 10:00 am"
   returnText: string;
   destination: string;
@@ -162,6 +163,7 @@ function bookingRows(d: BookingEmailData): Array<[string, string]> {
     ["Contact", d.contactName],
     ["Mobile", d.contactMobile],
     ["Email", d.contactEmail],
+    [d.driverNames.length > 1 ? "Drivers" : "Driver", d.driverNames.join("\n")],
   ];
 }
 
@@ -277,32 +279,16 @@ export async function sendAdminCancellationNotice(to: string, d: BookingEmailDat
 
 // ── Staff ───────────────────────────────────────────────────
 
-export async function sendStaffInvite({
-  to,
-  name,
-  loginUrl,
-  authAccountExists = false,
-}: {
-  to: string;
-  name: string;
-  loginUrl: string;
-  authAccountExists?: boolean;
+export async function sendStaffInvite({ to, name, roleLabel, inviteUrl }: {
+  to: string; name: string; roleLabel: string; inviteUrl: string;
 }) {
-  const subject = authAccountExists
-    ? "Your Alpine Community Bus staff account is ready"
-    : "You've been invited to the Alpine Community Bus staff portal";
-  const body = authAccountExists
-    ? `<p>Hi ${esc(name)},</p>
-       <p>You've been added as a staff member on the ${esc(SITE_NAME)} portal.</p>
-       <p>Your login uses this email address: <strong>${esc(to)}</strong></p>
-       <p>To get started, open the login page and choose <strong>Forgot password?</strong> to set your own password.</p>
-       ${button(loginUrl, "Go to login")}`
-    : `<p>Hi ${esc(name)},</p>
-       <p>You've been invited as a staff member on the ${esc(SITE_NAME)} portal.</p>
-       <p>Create your account using this email address: <strong>${esc(to)}</strong></p>
-       ${button(`${loginUrl}?mode=signup`, "Create your account")}`;
-  const text = authAccountExists
-    ? `Hi ${name},\n\nYou've been added as a staff member on the ${SITE_NAME} portal.\nYour login uses this email address: ${to}\nOpen ${loginUrl} and choose "Forgot password?" to set your password.`
-    : `Hi ${name},\n\nYou've been invited as a staff member on the ${SITE_NAME} portal.\nCreate your account with this email address (${to}) at ${loginUrl}?mode=signup`;
+  const subject = `You've been invited to the ${SITE_NAME} staff portal`;
+  const body = `<p>Hi ${esc(name)},</p>
+     <p>You've been invited to the ${esc(SITE_NAME)} staff portal as <strong>${esc(roleLabel)}</strong>.</p>
+     <p>Create your account (or sign in, if you already have one) using this email address: <strong>${esc(to)}</strong>.
+        You'll be asked to verify your email, then your access is set up automatically.</p>
+     ${button(inviteUrl, "Accept invite")}
+     <p style="color:#5E6470;font-size:14px;">This link expires in 48 hours. If it has expired, ask an administrator to resend it.</p>`;
+  const text = `Hi ${name},\n\nYou've been invited to the ${SITE_NAME} staff portal as ${roleLabel}.\nCreate your account (or sign in) with this email address (${to}) here:\n${inviteUrl}\n\nThis link expires in 48 hours.`;
   await sendEmail({ kind: "staff_invite", to, subject, html: layout(subject, body), text });
 }

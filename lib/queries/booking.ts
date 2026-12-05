@@ -92,7 +92,8 @@ export interface CreatedBooking {
 }
 
 /**
- * Inserts the booking, its driver and an audit entry in one statement (atomic over Neon's HTTP driver).
+ * Inserts the booking, its drivers and an audit entry in one statement (atomic over Neon's HTTP driver).
+ * `staff` marks a booking made by WAW staff on a hirer's behalf.
  * Throws a Postgres exclusion_violation (23P01) if the period overlaps an active booking.
  */
 export async function createBooking(
@@ -101,7 +102,8 @@ export async function createBooking(
     zone: { id: string; zoneName: string; ratePerDay: number };
     additionalDayRate: number;
     org: { id: string; category: "a" | "c"; isInvoicedOrg: boolean } | null;
-    conditionsId: string | null;
+    conditionsId: string;
+    staff?: { userId: string; label: string };
   },
 ): Promise<CreatedBooking> {
   const category = ctx.org?.category ?? "a";
@@ -111,6 +113,9 @@ export async function createBooking(
   const pickupAt = melbourneToUtc(d.startDate, d.pickupTime).toISOString();
   const returnAt = melbourneToUtc(d.endDate, d.returnTime).toISOString();
   const bookerName = d.organisation ?? d.contactName;
+  const additionalDrivers = JSON.stringify(d.additionalDrivers.map((a, i) => ({ ...a, position: i + 1 })));
+  const source = ctx.staff ? "waw" : "online";
+  const actorLabel = ctx.staff?.label ?? "Customer";
 
   for (let attempt = 1; ; attempt++) {
     const reference = generateReference();
@@ -123,25 +128,33 @@ export async function createBooking(
             booker_email, contact_address, category, is_invoiced_org, status,
             zone_id, zone_name, rate_per_day, additional_day_rate,
             start_date, end_date, pickup_time, dropoff_time, pickup_at, return_at,
-            destination, amount_due, conditions_version_id, conditions_accepted_at, manage_token_hash
+            destination, amount_due, conditions_version_id, conditions_accepted_at, manage_token_hash,
+            source, created_by_user_id, on_behalf
           ) VALUES (
             ${reference}, ${ctx.org?.id ?? null}::uuid, ${d.organisation}::text, ${bookerName}, ${d.contactName}, ${d.contactMobile},
             ${d.contactEmail}, ${d.contactAddress}, ${category}::booking_category, ${isInvoicedOrg}, 'confirmed',
             ${ctx.zone.id}::uuid, ${ctx.zone.zoneName}, ${ctx.zone.ratePerDay}, ${ctx.additionalDayRate},
             ${d.startDate}::date, ${d.endDate}::date, ${d.pickupTime}::time, ${d.returnTime}::time,
             ${pickupAt}::timestamptz, ${returnAt}::timestamptz,
-            ${d.destination}, ${amountDue}, ${ctx.conditionsId}::uuid, NOW(), ${hash}
+            ${d.destination}, ${amountDue}, ${ctx.conditionsId}::uuid, NOW(), ${hash},
+            ${source}, ${ctx.staff?.userId ?? null}::uuid, ${!!ctx.staff}
           )
           RETURNING id
         ), drv AS (
-          INSERT INTO booking_drivers (booking_id, full_name, mobile, licence_number, licence_state, licence_expiry, home_address, age_confirmed)
-          SELECT id, ${d.driverName}, ${d.driverMobile}, ${d.licenceNumber}, ${d.licenceState}, ${d.licenceExpiry}::date, ${d.driverAddress}, ${d.ageConfirmed}
+          INSERT INTO booking_drivers (booking_id, position, full_name, mobile, licence_number, licence_state, licence_expiry, home_address, age_confirmed)
+          SELECT id, 0, ${d.driverName}, ${d.driverMobile}, ${d.licenceNumber}, ${d.licenceState}, ${d.licenceExpiry}::date, ${d.driverAddress}, ${d.ageConfirmed}
           FROM b
+          UNION ALL
+          SELECT b.id, a.position, a.name, a.mobile, a."licenceNumber", a."licenceState", a."licenceExpiry", a.address, a."ageConfirmed"
+          FROM b, jsonb_to_recordset(${additionalDrivers}::jsonb) AS a(
+            position smallint, name text, mobile text, "licenceNumber" text, "licenceState" text,
+            "licenceExpiry" date, address text, "ageConfirmed" boolean
+          )
         ), log AS (
-          INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_label, details)
-          SELECT 'booking', id::text, id, 'created', 'Customer',
+          INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
+          SELECT 'booking', id::text, id, 'created', ${ctx.staff?.userId ?? null}::uuid, ${actorLabel},
                  jsonb_build_object('reference', ${reference}::text, 'pickup_at', ${pickupAt}::text, 'return_at', ${returnAt}::text,
-                                    'conditions_version_id', ${ctx.conditionsId}::text)
+                                    'conditions_version_id', ${ctx.conditionsId}::text, 'source', ${source}::text)
           FROM b
         )
         SELECT id FROM b
@@ -298,7 +311,8 @@ export async function modifyBookingDates(
             start_date, end_date, pickup_time, dropoff_time, pickup_at, return_at,
             destination, purpose, passenger_count, amount_due,
             conditions_version_id, conditions_accepted_at, manage_token_hash, replaces_booking_id,
-            payment_method, paid_at, paid_recorded_by_user_id
+            payment_method, paid_at, paid_recorded_by_user_id,
+            source, created_by_user_id, on_behalf
           )
           SELECT
             ${reference}, organisation_id, organisation_name, booker_name, contact_person, contact_phone,
@@ -309,12 +323,13 @@ export async function modifyBookingDates(
             destination, purpose, passenger_count,
             CASE WHEN category = 'c' THEN 0 ELSE rate_per_day * ${days} END,
             conditions_version_id, conditions_accepted_at, ${hash}, id,
-            payment_method, paid_at, paid_recorded_by_user_id
+            payment_method, paid_at, paid_recorded_by_user_id,
+            source, created_by_user_id, on_behalf
           FROM old
           RETURNING id, reference, replaces_booking_id
         ), drv AS (
-          INSERT INTO booking_drivers (booking_id, full_name, mobile, licence_number, licence_state, licence_expiry, home_address, age_confirmed)
-          SELECT nb.id, d.full_name, d.mobile, d.licence_number, d.licence_state, d.licence_expiry, d.home_address, d.age_confirmed
+          INSERT INTO booking_drivers (booking_id, position, full_name, mobile, licence_number, licence_state, licence_expiry, home_address, age_confirmed)
+          SELECT nb.id, d.position, d.full_name, d.mobile, d.licence_number, d.licence_state, d.licence_expiry, d.home_address, d.age_confirmed
           FROM nb JOIN booking_drivers d ON d.booking_id = nb.replaces_booking_id
         ), log AS (
           INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
@@ -373,7 +388,8 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
     sql`
       SELECT b.id, b.reference, b.contact_person, b.contact_phone, b.booker_email, b.organisation_name,
              b.pickup_at, b.return_at, b.destination, b.zone_name, b.amount_due, b.category, b.is_invoiced_org,
-             c.version AS conditions_version, c.content AS conditions_content, s.email_reply_to
+             c.version AS conditions_version, c.content AS conditions_content, s.email_reply_to,
+             ARRAY(SELECT full_name FROM booking_drivers WHERE booking_id = b.id ORDER BY position) AS driver_names
       FROM bookings b
       LEFT JOIN conditions_of_use c ON c.id = b.conditions_version_id
       LEFT JOIN LATERAL (SELECT email_reply_to FROM system_settings LIMIT 1) s ON TRUE
@@ -396,6 +412,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
     contactMobile: formatAuMobile(r.contact_phone as string),
     contactEmail: r.booker_email as string,
     organisation: (r.organisation_name as string | null) ?? null,
+    driverNames: (r.driver_names as string[] | null) ?? [],
     pickupText: fmtDateTime(r.pickup_at),
     returnText: fmtDateTime(r.return_at),
     destination: r.destination as string,

@@ -15,18 +15,19 @@ import {
   getPricingSnapshot,
   getCurrentConditions,
 } from "@/lib/queries/booking";
-import { recordPickup, recordReturn, getDayView, publishNewConditions, updateZoneRate } from "@/lib/queries/admin";
+import { recordPickup, recordReturn, getDayView, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
+  createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
 import { rateLimit } from "@/lib/rate-limit";
 import { getUserByAuthId } from "@/lib/auth";
 import { hashToken } from "@/lib/tokens";
 import { isOverlapViolation, isReferenceCollision } from "@/lib/reference";
-import { bookingSchema, type BookingData } from "@/lib/validation/booking";
+import { bookingSchema, staffBookingSchema, type BookingData } from "@/lib/validation/booking";
 
 type PgHandle = { exec: (s: string) => Promise<unknown> };
 
 const staff = { id: "", displayName: "Wendy (WAW)", email: "wendy@example.com", role: "waw_staff" as const };
 
-async function makeBooking(overrides: Partial<Record<string, unknown>> = {}) {
+async function makeBooking(overrides: Partial<Record<string, unknown>> = {}, staffCtx?: { userId: string; label: string }) {
   const { zones, additionalDayRate } = await getPricingSnapshot();
   const conditions = await getCurrentConditions();
   const input = {
@@ -40,7 +41,7 @@ async function makeBooking(overrides: Partial<Record<string, unknown>> = {}) {
     ...overrides,
   };
   const d = bookingSchema.parse(input) as BookingData;
-  return createBooking(d, { zone: zones[0], additionalDayRate, org: null, conditionsId: conditions?.id ?? null });
+  return createBooking(d, { zone: zones[0], additionalDayRate, org: null, conditionsId: conditions!.id, staff: staffCtx });
 }
 
 before(async () => {
@@ -135,6 +136,76 @@ test("changing into someone else's dates is rejected and changes nothing", async
   assert.ok(await getManageableBooking(hashToken(b.token)), "link still works");
 });
 
+const extraDriver = (name: string, licenceExpiry = "2033-01-01") => ({
+  name, mobile: "0412 111 222", address: "2 Other St, Bright",
+  licenceNumber: "ab 1234", licenceState: "NSW", licenceExpiry, ageConfirmed: true,
+});
+
+test("additional drivers are stored in order, copied on a date change, and named in the email", async () => {
+  const b = await makeBooking({
+    startDate: "2032-02-01", endDate: "2032-02-01",
+    additionalDrivers: [extraDriver("Second Driver"), extraDriver("Third Driver")],
+  });
+  const rows = await sql`SELECT position, full_name, licence_number, mobile FROM booking_drivers WHERE booking_id = ${b.id} ORDER BY position`;
+  assert.deepEqual(rows.map((r) => [r.position, r.full_name]), [[0, "Test Driver"], [1, "Second Driver"], [2, "Third Driver"]]);
+  assert.equal(rows[1].licence_number, "AB1234");
+  assert.equal(rows[1].mobile, "+61412111222");
+
+  const email = await getBookingEmailData(b.id);
+  assert.deepEqual(email?.driverNames, ["Test Driver", "Second Driver", "Third Driver"]);
+
+  const detail = await getBookingDetail(b.id);
+  assert.equal(detail?.driver_name, "Test Driver", "main driver only, no duplicate rows");
+  assert.deepEqual((detail?.additional_drivers as { name: string }[]).map((a) => a.name), ["Second Driver", "Third Driver"]);
+
+  const r = await modifyBookingDates(b.id, { startDate: "2032-02-02", endDate: "2032-02-02", pickupTime: "09:00", returnTime: "12:00" }, "customer");
+  assert.ok(r.ok);
+  const copied = await sql`SELECT position, full_name FROM booking_drivers WHERE booking_id = ${r.bookingId} ORDER BY position`;
+  assert.deepEqual(copied.map((c) => c.full_name), ["Test Driver", "Second Driver", "Third Driver"]);
+});
+
+test("at most 3 additional drivers, each with a licence valid through the return date", async () => {
+  const base = { startDate: "2032-02-10", endDate: "2032-02-11" };
+  await assert.rejects(makeBooking({ ...base, additionalDrivers: ["A", "B", "C", "D"].map((n) => extraDriver(n)) }), { name: "ZodError" });
+  await assert.rejects(makeBooking({ ...base, additionalDrivers: [extraDriver("Expired", "2032-02-10")] }), { name: "ZodError" });
+  const four = await sql`SELECT count(*)::int AS n FROM bookings WHERE start_date = '2032-02-10'`;
+  assert.equal(four[0].n, 0);
+});
+
+test("a WAW staff booking records who made it, and the list filters by source", async () => {
+  const b = await makeBooking({ startDate: "2032-03-01", endDate: "2032-03-01" }, { userId: staff.id, label: staff.displayName });
+  const [row] = await sql`SELECT source, created_by_user_id, on_behalf FROM bookings WHERE id = ${b.id}`;
+  assert.deepEqual(row, { source: "waw", created_by_user_id: staff.id, on_behalf: true });
+  const [audit] = await sql`SELECT actor_user_id, actor_label FROM audit_log WHERE booking_id = ${b.id}`;
+  assert.deepEqual(audit, { actor_user_id: staff.id, actor_label: "Wendy (WAW)" });
+  assert.equal((await getBookingDetail(b.id))?.created_by, "Wendy (WAW)");
+
+  const r = await modifyBookingDates(b.id, { startDate: "2032-03-02", endDate: "2032-03-02", pickupTime: "09:00", returnTime: "12:00" }, "customer");
+  assert.ok(r.ok);
+  const [moved] = await sql`SELECT source, on_behalf FROM bookings WHERE id = ${r.bookingId}`;
+  assert.deepEqual(moved, { source: "waw", on_behalf: true }, "kept on a date change");
+
+  const waw = await getBookingsList({ source: "waw" });
+  assert.ok(waw.length > 0 && waw.every((x) => x.source === "waw"));
+  assert.ok((await getBookingsList({ source: "online" })).every((x) => x.source === "online"));
+});
+
+test("only the staff schema accepts a blank hirer email", async () => {
+  const conditions = await getCurrentConditions();
+  const { zones } = await getPricingSnapshot();
+  const input = {
+    startDate: "2032-04-01", endDate: "2032-04-01", pickupTime: "09:00", returnTime: "17:00",
+    zoneId: zones[0].id, destination: "Bright", organisation: "", contactName: "No Email",
+    contactMobile: "0412 345 678", contactEmail: "", contactAddress: "1 St",
+    driverName: "D", driverMobile: "0412 000 111", driverAddress: "1 St",
+    licenceNumber: "123456789", licenceState: "VIC", licenceExpiry: "2033-01-01",
+    ageConfirmed: true, conditionsAccepted: true, conditionsVersionId: conditions!.id,
+  };
+  assert.ok(!bookingSchema.safeParse(input).success);
+  assert.equal(staffBookingSchema.parse(input).contactEmail, "");
+  assert.ok(!staffBookingSchema.safeParse({ ...input, contactEmail: "nope" }).success);
+});
+
 test("customer cancellation kills the link and frees the dates", async () => {
   const b = await makeBooking({ startDate: "2031-10-01", endDate: "2031-10-01" });
   assert.equal(await cancelBooking(b.id, "customer", { reason: "test" }), true);
@@ -217,4 +288,68 @@ test("staff login links only by verified email, and never for inactive staff", a
   assert.equal(await getUserByAuthId("auth-other", "ann@example.com"), null);
 
   assert.equal(await getUserByAuthId("auth-old", "old@example.com"), null);
+});
+
+test("an invite gives a verified sign-up its role once; nothing else gets access", async () => {
+  const [admin] = await sql`SELECT id FROM users WHERE email = 'ann@example.com'`;
+  const invite = (email: string, role = "waw_staff") =>
+    createStaffInvite({ email, displayName: "Invited Person", role, tokenHash: hashToken(email + Math.random()), invitedByUserId: admin.id as string });
+
+  const id = await invite("New.WAW@example.com");
+  assert.equal((await getOpenStaffInvites()).filter((i) => i.id === id).length, 1);
+
+  // Unverified email (none passed): no access, invite still open.
+  assert.equal(await getUserByAuthId("auth-new"), null);
+  // Verified, case-insensitive: claims the role and uses the invite.
+  const u = await getUserByAuthId("auth-new", "new.waw@EXAMPLE.com");
+  assert.deepEqual([u?.role, u?.email, u?.displayName], ["waw_staff", "new.waw@example.com", "Invited Person"]);
+  const [used] = await sql`SELECT used_at FROM staff_invites WHERE id = ${id}`;
+  assert.ok(used.used_at, "invite marked used");
+  const [audit] = await sql`SELECT action FROM audit_log WHERE entity_type = 'user' AND entity_id = ${u!.id}`;
+  assert.equal(audit.action, "invite_accepted");
+  // Found by auth ID afterwards; a second account with the same email gets nothing.
+  assert.equal((await getUserByAuthId("auth-new"))?.id, u?.id);
+  assert.equal(await getUserByAuthId("auth-new-2", "new.waw@example.com"), null);
+
+  // No invite: no access.
+  assert.equal(await getUserByAuthId("auth-stranger", "stranger@example.com"), null);
+
+  // Two requests claiming at once (layout + page): both get the user, one staff record.
+  await invite("race@example.com");
+  const [a, b] = await Promise.all([getUserByAuthId("auth-race", "race@example.com"), getUserByAuthId("auth-race", "race@example.com")]);
+  assert.ok(a && b && a.id === b.id, "both requests see the claimed user");
+
+  // Expired invite: no access.
+  const expired = await invite("late@example.com");
+  await sql`UPDATE staff_invites SET expires_at = NOW() - INTERVAL '1 minute' WHERE id = ${expired}`;
+  assert.equal(await getUserByAuthId("auth-late", "late@example.com"), null);
+
+  // Revoked invite: no access. Re-inviting replaces the open invite rather than failing.
+  const revoked = await invite("gone@example.com");
+  await revokeStaffInvite(revoked);
+  assert.equal(await getUserByAuthId("auth-gone", "gone@example.com"), null);
+  const first = await invite("twice@example.com", "lions_staff");
+  const second = await invite("twice@example.com", "bus_coordinator");
+  const [firstRow] = await sql`SELECT revoked_at FROM staff_invites WHERE id = ${first}`;
+  assert.ok(firstRow.revoked_at, "older invite revoked");
+  assert.equal((await getUserByAuthId("auth-twice", "twice@example.com"))?.role, "bus_coordinator");
+  assert.ok(second);
+
+  // A link token finds only a usable invite.
+  const tokenHash = hashToken("token-for-linky");
+  await createStaffInvite({ email: "linky@example.com", displayName: "Linky", role: "admin", tokenHash, invitedByUserId: admin.id as string });
+  assert.equal((await getUsableInviteByTokenHash(tokenHash))?.email, "linky@example.com");
+  await sql`UPDATE staff_invites SET expires_at = NOW() - INTERVAL '1 minute' WHERE token_hash = ${tokenHash}`;
+  assert.equal(await getUsableInviteByTokenHash(tokenHash), null);
+});
+
+test("a staff record with no history can be deleted; one with history can't", async () => {
+  const [admin] = await sql`SELECT id FROM users WHERE email = 'ann@example.com'`;
+  await createStaffInvite({ email: "temp@example.com", displayName: "Temp", role: "waw_staff", tokenHash: hashToken("temp"), invitedByUserId: admin.id as string });
+  const temp = await getUserByAuthId("auth-temp", "temp@example.com");
+  assert.equal(await deleteStaffUser(temp!.id), "temp@example.com", "a fresh invitee who never did anything");
+
+  // Wendy made a WAW booking earlier, so bookings and the audit log refer to her.
+  await assert.rejects(deleteStaffUser(staff.id), (err: { code?: string }) => err.code === "23503");
+  assert.equal((await sql`SELECT count(*)::int AS n FROM users WHERE id = ${staff.id}`)[0].n, 1);
 });

@@ -8,9 +8,11 @@ import type { BookingResult, ConditionsInfo } from "./BookingWizard";
 import { fmtDateLong } from "./Calendar";
 import {
   bookingSchema,
+  staffBookingSchema,
   fieldErrors,
   LICENCE_STATES,
   LICENCE_STATE_LABELS,
+  MAX_ADDITIONAL_DRIVERS,
   type BookingInput,
 } from "@/lib/validation/booking";
 import TimeSelect from "./TimeSelect";
@@ -48,19 +50,33 @@ interface Props {
   zoneId: string;
   zones: PricingZone[];
   initialConditions: ConditionsInfo;
+  staffMode: boolean;
   onBack: () => void;
   onConfirmed: (result: BookingResult) => void;
 }
+
+type ExtraDriver = {
+  name: string; mobile: string; address: string; licenceNumber: string; licenceState: string;
+  day: string; month: string; year: string; ageConfirmed: boolean;
+};
+const EMPTY_DRIVER: ExtraDriver = {
+  name: "", mobile: "", address: "", licenceNumber: "", licenceState: "", day: "", month: "", year: "", ageConfirmed: false,
+};
+const DRIVER_KEYS = ["name", "mobile", "licenceState", "licenceNumber", "licenceExpiry", "address", "ageConfirmed"];
+const expiryOf = (day: string, month: string, year: string) =>
+  day && month && year ? `${year}-${month}-${day.padStart(2, "0")}` : "";
 
 const FIELD_ORDER = [
   "endDate",
   "organisation", "contactName", "contactMobile", "contactEmail", "contactAddress",
   "driverName", "driverMobile", "licenceState", "licenceNumber", "licenceExpiry", "driverAddress", "ageConfirmed",
+  "additionalDrivers",
+  ...Array.from({ length: MAX_ADDITIONAL_DRIVERS }, (_, i) => DRIVER_KEYS.map((k) => `additionalDrivers.${i}.${k}`)).flat(),
   "pickupTime", "returnTime", "destination", "conditionsAccepted",
 ];
 
 export default function Step2Details({
-  selectedDates, zoneId, zones, initialConditions, onBack, onConfirmed,
+  selectedDates, zoneId, zones, initialConditions, staffMode, onBack, onConfirmed,
 }: Props) {
   const router = useRouter();
   const sortedDates = [...selectedDates].sort();
@@ -89,6 +105,9 @@ export default function Step2Details({
   const [driverAddress, setDriverAddress] = useState("");
   const [sameAddress, setSameAddress] = useState(false);
   const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [extraDrivers, setExtraDrivers] = useState<ExtraDriver[]>([]);
+  const updateExtra = (i: number, patch: Partial<ExtraDriver>) =>
+    setExtraDrivers((ds) => ds.map((d, j) => (j === i ? { ...d, ...patch } : d)));
 
   // Section C — trip
   const [pickupTime, setPickupTime] = useState("");
@@ -123,15 +142,18 @@ export default function Step2Details({
   }
 
   function buildPayload(): BookingInput {
-    const licenceExpiry = licenceDay && licenceMonth && licenceYear
-      ? `${licenceYear}-${licenceMonth}-${licenceDay.padStart(2, "0")}`
-      : "";
+    const licenceExpiry = expiryOf(licenceDay, licenceMonth, licenceYear);
     return {
       startDate, endDate, pickupTime, returnTime, zoneId, destination,
       organisation, contactName, contactMobile, contactEmail, contactAddress,
       driverName, driverMobile, driverAddress: effectiveDriverAddress,
       licenceNumber, licenceState: licenceState as BookingInput["licenceState"], licenceExpiry,
       ageConfirmed: ageConfirmed as true,
+      additionalDrivers: extraDrivers.map((x) => ({
+        name: x.name, mobile: x.mobile, address: x.address, licenceNumber: x.licenceNumber,
+        licenceState: x.licenceState as BookingInput["licenceState"],
+        licenceExpiry: expiryOf(x.day, x.month, x.year), ageConfirmed: x.ageConfirmed as true,
+      })),
       conditionsAccepted: conditionsAccepted as true,
       conditionsVersionId: conditions.id,
     };
@@ -149,7 +171,7 @@ export default function Step2Details({
     setDatesTaken(false);
 
     const payload = buildPayload();
-    const parsed = bookingSchema.safeParse(payload);
+    const parsed = (staffMode ? staffBookingSchema : bookingSchema).safeParse(payload);
     if (!parsed.success) {
       showErrors(fieldErrors(parsed.error));
       setFormError("Please check the highlighted fields.");
@@ -158,7 +180,7 @@ export default function Step2Details({
     setErrors({});
     setSubmitting(true);
     try {
-      const res = await fetch("/api/bookings", {
+      const res = await fetch(staffMode ? "/api/staff/bookings" : "/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
@@ -206,7 +228,7 @@ export default function Step2Details({
 
       {/* Section A */}
       <div className="card">
-        <SectionHeader letter="A" title="Your details" />
+        <SectionHeader letter="A" title={staffMode ? "Hirer's details" : "Your details"} />
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <Field id="organisation" label="Organisation or group" hint="Leave blank if you're booking as an individual." error={errors.organisation}>
             <input id="organisation" className="form-input form-input-lg" value={organisation} onChange={(e) => setOrganisation(e.target.value)} onBlur={handleOrganisationBlur} autoComplete="organization" placeholder="e.g. Myrtleford Senior Citizens" />
@@ -219,8 +241,9 @@ export default function Step2Details({
             <Field id="contactMobile" label="Mobile" required error={errors.contactMobile}>
               <input id="contactMobile" className="form-input form-input-lg" type="tel" inputMode="tel" value={contactMobile} onChange={(e) => setContactMobile(e.target.value)} autoComplete="tel" placeholder="04XX XXX XXX" aria-invalid={!!errors.contactMobile || undefined} />
             </Field>
-            <Field id="contactEmail" label="Email" required error={errors.contactEmail}>
-              <input id="contactEmail" className="form-input form-input-lg" type="email" inputMode="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} autoComplete="email" placeholder="Your confirmation goes here" aria-invalid={!!errors.contactEmail || undefined} />
+            <Field id="contactEmail" label="Email" required={!staffMode} error={errors.contactEmail}
+              hint={staffMode ? "If the hirer has no email, leave this blank and the confirmation comes to your WAW login email." : undefined}>
+              <input id="contactEmail" className="form-input form-input-lg" type="email" inputMode="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} autoComplete={staffMode ? "off" : "email"} placeholder={staffMode ? "Hirer's email" : "Your confirmation goes here"} aria-invalid={!!errors.contactEmail || undefined} />
             </Field>
           </div>
           <Field id="contactAddress" label="Address" required error={errors.contactAddress}>
@@ -293,6 +316,81 @@ export default function Step2Details({
         </div>
       </div>
 
+      {/* Additional drivers */}
+      <div className="card">
+        <SectionHeader letter="+" title="Additional drivers" />
+        <p style={{ fontSize: 15, color: "var(--muted)", marginBottom: 18, marginTop: -8 }}>
+          Anyone else who will drive the bus, up to {MAX_ADDITIONAL_DRIVERS}. Leave this empty if there&apos;s only one driver.
+        </p>
+        <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+          {extraDrivers.map((x, i) => {
+            const id = (k: string) => `additionalDrivers.${i}.${k}`;
+            const err = (k: string) => errors[id(k)];
+            return (
+              <fieldset key={i} style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 18 }}>
+                <legend style={{ fontWeight: 700, fontSize: 17, padding: "0 6px" }}>Additional driver {i + 1}</legend>
+                <div style={grid2}>
+                  <Field id={id("name")} label="Full name" required error={err("name")}>
+                    <input id={id("name")} className="form-input form-input-lg" value={x.name} onChange={(e) => updateExtra(i, { name: e.target.value })} aria-invalid={!!err("name") || undefined} />
+                  </Field>
+                  <Field id={id("mobile")} label="Mobile" required error={err("mobile")}>
+                    <input id={id("mobile")} className="form-input form-input-lg" type="tel" inputMode="tel" value={x.mobile} onChange={(e) => updateExtra(i, { mobile: e.target.value })} placeholder="04XX XXX XXX" aria-invalid={!!err("mobile") || undefined} />
+                  </Field>
+                </div>
+                <div style={grid2}>
+                  <Field id={id("licenceState")} label="Licence issued in" required error={err("licenceState")}>
+                    <select id={id("licenceState")} className="form-input form-input-lg" value={x.licenceState} onChange={(e) => updateExtra(i, { licenceState: e.target.value })} aria-invalid={!!err("licenceState") || undefined}>
+                      <option value="">Select state or country</option>
+                      {LICENCE_STATES.map((s) => <option key={s} value={s}>{LICENCE_STATE_LABELS[s]}</option>)}
+                    </select>
+                  </Field>
+                  <Field id={id("licenceNumber")} label="Licence number" required error={err("licenceNumber")}>
+                    <input id={id("licenceNumber")} className="form-input form-input-lg" value={x.licenceNumber} onChange={(e) => updateExtra(i, { licenceNumber: e.target.value })}
+                      autoCapitalize="characters" autoComplete="off" spellCheck={false} aria-invalid={!!err("licenceNumber") || undefined} />
+                  </Field>
+                </div>
+                <Field id={id("licenceExpiry")} label="Licence expiry" required error={err("licenceExpiry")}>
+                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr", gap: 10, maxWidth: 380 }}>
+                    <select aria-label="Expiry day" id={id("licenceExpiry")} className="form-input form-input-lg" value={x.day} onChange={(e) => updateExtra(i, { day: e.target.value })}>
+                      <option value="">Day</option>
+                      {days31.map((d) => <option key={d} value={d}>{d}</option>)}
+                    </select>
+                    <select aria-label="Expiry month" className="form-input form-input-lg" value={x.month} onChange={(e) => updateExtra(i, { month: e.target.value })}>
+                      <option value="">Month</option>
+                      {months.map((m, mi) => <option key={m} value={m}>{monthNames[mi]}</option>)}
+                    </select>
+                    <select aria-label="Expiry year" className="form-input form-input-lg" value={x.year} onChange={(e) => updateExtra(i, { year: e.target.value })}>
+                      <option value="">Year</option>
+                      {years.map((y) => <option key={y} value={y}>{y}</option>)}
+                    </select>
+                  </div>
+                </Field>
+                <Field id={id("address")} label="Home address" required error={err("address")}>
+                  <input id={id("address")} className="form-input form-input-lg" value={x.address} onChange={(e) => updateExtra(i, { address: e.target.value })} placeholder="Street, town, postcode" aria-invalid={!!err("address") || undefined} />
+                </Field>
+                <div id={`field-${id("ageConfirmed")}`}>
+                  <label className="checkbox-label">
+                    <input type="checkbox" checked={x.ageConfirmed} onChange={(e) => updateExtra(i, { ageConfirmed: e.target.checked })} className="form-checkbox" />
+                    <span>I confirm this driver is 21 years of age or older<span style={{ color: "var(--gold)", marginLeft: 3 }} aria-hidden>*</span></span>
+                  </label>
+                  {err("ageConfirmed") && <p className="field-error" role="alert">{err("ageConfirmed")}</p>}
+                </div>
+                <button type="button" className="btn-secondary" style={{ alignSelf: "flex-start" }}
+                  onClick={() => { setExtraDrivers((ds) => ds.filter((_, j) => j !== i)); setErrors({}); }}>
+                  Remove driver {i + 1}
+                </button>
+              </fieldset>
+            );
+          })}
+          {extraDrivers.length < MAX_ADDITIONAL_DRIVERS && (
+            <button type="button" className="btn-secondary" style={{ alignSelf: "flex-start", minHeight: 48 }}
+              onClick={() => setExtraDrivers((ds) => [...ds, { ...EMPTY_DRIVER }])}>
+              + Add {extraDrivers.length ? "another" : "a"} driver
+            </button>
+          )}
+        </div>
+      </div>
+
       {/* Section C */}
       <div className="card">
         <SectionHeader letter="C" title="Trip" />
@@ -313,14 +411,14 @@ export default function Step2Details({
 
       {/* Conditions of Use */}
       <div className="card">
-        <SectionHeader letter="✓" title={`Conditions of use${conditions.version ? ` (version ${conditions.version})` : ""}`} />
+        <SectionHeader letter="✓" title="Conditions of use" />
         <div tabIndex={0} aria-label="Conditions of use" style={{ maxHeight: 260, overflowY: "auto", background: "var(--cream)", borderRadius: 8, padding: "16px 20px", fontSize: 15, color: "var(--text)", lineHeight: 1.7, whiteSpace: "pre-line", border: "1px solid var(--border)", marginBottom: 16 }}>
           {conditions.content}
         </div>
         <div id="field-conditionsAccepted">
           <label className="checkbox-label" style={{ fontSize: 16 }}>
             <input type="checkbox" checked={conditionsAccepted} onChange={(e) => setConditionsAccepted(e.target.checked)} className="form-checkbox" />
-            <span style={{ fontWeight: 700 }}>I agree to the conditions of use<span style={{ color: "var(--gold)", marginLeft: 3 }} aria-hidden>*</span></span>
+            <span style={{ fontWeight: 700 }}>{staffMode ? "The hirer has read and agrees to the conditions of use" : "I agree to the conditions of use"}<span style={{ color: "var(--gold)", marginLeft: 3 }} aria-hidden>*</span></span>
           </label>
           {errors.conditionsAccepted && <p className="field-error" role="alert">{errors.conditionsAccepted}</p>}
         </div>

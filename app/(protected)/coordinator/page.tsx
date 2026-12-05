@@ -3,9 +3,11 @@ import Link from "next/link";
 import DashboardSection from "../admin/sections/DashboardSection";
 import BookingsSection from "../admin/sections/BookingsSection";
 import DaySection from "../admin/sections/DaySection";
+import NewBookingSection from "../admin/sections/NewBookingSection";
 
 type SearchParams = Promise<{
   section?: string;
+  source?: string;
   status?: string;
   category?: string;
   search?: string;
@@ -19,6 +21,7 @@ const TABS = [
   { key: "day", label: "Today" },
   { key: "dashboard", label: "Dashboard" },
   { key: "bookings", label: "Bookings" },
+  { key: "book", label: "New booking" },
 ] as const;
 
 type CoordSection = (typeof TABS)[number]["key"];
@@ -28,6 +31,8 @@ export default async function CoordinatorPage({ searchParams }: { searchParams: 
   const params = await searchParams;
   const section = (params.section ?? (user.role === "waw_staff" ? "day" : "dashboard")) as CoordSection;
   const showPii = canSeePii(user);
+  const canMakeBookings = canUseCounter(user);
+  const tabs = TABS.filter((t) => t.key !== "book" || canMakeBookings);
 
   return (
     <>
@@ -35,7 +40,7 @@ export default async function CoordinatorPage({ searchParams }: { searchParams: 
       <nav className="bg-white border-b border-[#DDE1EA] sticky top-14 z-40">
         <div className="max-w-7xl mx-auto px-4 sm:px-6">
           <div className="flex overflow-x-auto gap-0">
-            {TABS.map((tab) => {
+            {tabs.map((tab) => {
               const active = tab.key === section;
               return (
                 <Link
@@ -59,8 +64,10 @@ export default async function CoordinatorPage({ searchParams }: { searchParams: 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
         {section === "day" && <DaySection date={params.date} showPii={showPii} canAct={canUseCounter(user)} basePath="/coordinator" />}
         {section === "dashboard" && <DashboardSection basePath="/coordinator" />}
+        {section === "book" && canMakeBookings && <NewBookingSection />}
         {section === "bookings" && (
           <BookingsSection
+            source={params.source}
             status={params.status}
             category={params.category}
             search={params.search}

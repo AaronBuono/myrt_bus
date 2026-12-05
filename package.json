@@ -7,9 +7,9 @@
     "build": "next build",
     "start": "next start",
     "test": "node --import ./tests/register.mjs --test tests/*.test.ts",
-    "db:push": "export $(grep -v '^#' .env.local | xargs) && psql $DATABASE_URL -v ON_ERROR_STOP=1 -f db/schema.sql",
-    "db:migrate": "export $(grep -v '^#' .env.local | xargs) && psql $DATABASE_URL -v ON_ERROR_STOP=1 -f",
-    "db:seed": "export $(grep -v '^#' .env.local | xargs) && psql $DATABASE_URL -v ON_ERROR_STOP=1 -f db/seed.sql"
+    "db:push": "psql \"$(grep '^DATABASE_URL=' .env.local | cut -d= -f2-)\" -v ON_ERROR_STOP=1 -f db/schema.sql",
+    "db:migrate": "psql \"$(grep '^DATABASE_URL=' .env.local | cut -d= -f2-)\" -v ON_ERROR_STOP=1 -f",
+    "db:seed": "psql \"$(grep '^DATABASE_URL=' .env.local | cut -d= -f2-)\" -v ON_ERROR_STOP=1 -f db/seed.sql"
   },
   "dependencies": {
     "@neondatabase/auth": "^0.1.0-beta.21",
