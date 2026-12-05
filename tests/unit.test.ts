@@ -14,6 +14,7 @@ import {
 } from "@/lib/validation/booking";
 import { generateReference, REFERENCE_ALPHABET } from "@/lib/reference";
 import { summariseHours } from "@/lib/hours";
+import { monthWeeks, monthBounds, shiftMonth, bookingsByDay, isMonth } from "@/lib/month-calendar";
 
 // ── Time ────────────────────────────────────────────────────
 
@@ -227,4 +228,30 @@ test("hire windows: pick-up in opening hours on open days, return in the return 
   assert.equal(hireWindowError({ ...ok, returnTime: "05:45" }, w)?.field, "returnTime");
   assert.equal(hireWindowError({ ...ok, returnTime: "23:15" }, w)?.field, "returnTime");
   assert.equal(hireWindowError({ ...ok, pickupTime: "03:00" }, { ...w, hours: [] }), null, "no key holder set up: pick-up unrestricted");
+});
+
+test("month calendar grid starts on Monday and covers the whole month", () => {
+  const weeks = monthWeeks("2026-12"); // 1 Dec 2026 is a Tuesday
+  assert.deepEqual(weeks[0].slice(0, 2), [null, "2026-12-01"]);
+  assert.ok(weeks.every((w) => w.length === 7));
+  assert.equal(weeks.flat().filter(Boolean).length, 31);
+  assert.deepEqual(monthBounds("2028-02"), { first: "2028-02-01", last: "2028-02-29" });
+  assert.equal(shiftMonth("2026-12", 1), "2027-01");
+  assert.equal(shiftMonth("2026-01", -1), "2025-12");
+  assert.ok(isMonth("2026-12") && !isMonth("2026-13") && !isMonth(undefined));
+});
+
+test("month calendar marks every day a booking has the bus out", () => {
+  const b = (id: string, start_day: string, end_day: string, status = "confirmed") =>
+    ({ id, reference: id, status, booker_name: "x", pickup_at: null, return_at: null, start_day, end_day });
+  const map = bookingsByDay([
+    b("span", "2026-11-29", "2026-12-02"),
+    b("same", "2026-12-02", "2026-12-02"),
+    b("late", "2026-12-05", "2026-12-06", "picked_up"),
+  ], "2026-12-01", "2026-12-31", "2026-12-08");
+  assert.deepEqual(map.get("2026-12-01")?.map((x) => x.id), ["span"]);
+  assert.deepEqual(map.get("2026-12-02")?.map((x) => x.id), ["span", "same"]);
+  assert.equal(map.get("2026-12-03"), undefined);
+  assert.deepEqual(map.get("2026-12-08")?.map((x) => x.id), ["late"], "overdue stays out until today");
+  assert.equal(map.get("2026-12-09"), undefined);
 });

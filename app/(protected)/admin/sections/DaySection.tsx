@@ -3,6 +3,8 @@ import { getDayView } from "@/lib/queries/admin";
 import StatusBadge from "@/components/admin/StatusBadge";
 import PickupForm from "@/components/admin/PickupForm";
 import ReturnForm from "@/components/admin/ReturnForm";
+import MonthCalendar from "@/components/admin/MonthCalendar";
+import { isMonth } from "@/lib/month-calendar";
 import { fmtInstantTime, fmtDateTime, fmtIsoDateLong, todayInMelbourne } from "@/lib/time";
 import { formatAuMobile } from "@/lib/validation/booking";
 
@@ -115,12 +117,13 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
   );
 }
 
-export default async function DaySection({ date, showPii, canAct, basePath }: {
-  date?: string; showPii: boolean; canAct: boolean; basePath: string;
+export default async function DaySection({ date, month, showPii, canAct, basePath }: {
+  date?: string; month?: string; showPii: boolean; canAct: boolean; basePath: string;
 }) {
   const today = todayInMelbourne();
   const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
   const rows = await getDayView(day);
+  const calMonth = isMonth(month) ? month : day.slice(0, 7);
 
   const pickups = rows.filter((b) => b.is_pickup_day === true);
   const returns = rows.filter(
@@ -148,6 +151,8 @@ export default async function DaySection({ date, showPii, canAct, basePath }: {
           </form>
         </div>
       </div>
+
+      <MonthCalendar month={calMonth} selected={day} today={today} basePath={basePath} />
 
       <section className="space-y-3">
         <h3 className="text-lg font-bold">Pickups ({pickups.length})</h3>

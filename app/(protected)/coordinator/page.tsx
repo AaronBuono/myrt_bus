@@ -15,6 +15,7 @@ type SearchParams = Promise<{
   dateTo?: string;
   bookingId?: string;
   date?: string;
+  month?: string;
 }>;
 
 const TABS = [
@@ -62,7 +63,7 @@ export default async function CoordinatorPage({ searchParams }: { searchParams: 
       </nav>
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
-        {section === "day" && <DaySection date={params.date} showPii={showPii} canAct={canUseCounter(user)} basePath="/coordinator" />}
+        {section === "day" && <DaySection date={params.date} month={params.month} showPii={showPii} canAct={canUseCounter(user)} basePath="/coordinator" />}
         {section === "dashboard" && <DashboardSection basePath="/coordinator" />}
         {section === "book" && canMakeBookings && <NewBookingSection />}
         {section === "bookings" && (
