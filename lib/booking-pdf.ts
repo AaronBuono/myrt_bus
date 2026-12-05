@@ -1,0 +1,202 @@
+// The booking summary PDF attached to the confirmation email: every detail from the booking
+// form plus the conditions the hirer agreed to. Plain pdf-lib (no browser, works on Vercel).
+// Licence numbers arrive already masked in BookingEmailData.
+
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
+import type { BookingEmailData } from "@/lib/email";
+import { SITE_NAME, SITE_URL, OPERATOR_NAME } from "@/lib/site";
+
+const NAVY = rgb(0, 0x28 / 255, 0x68 / 255);
+const GREY = rgb(0x5e / 255, 0x64 / 255, 0x70 / 255);
+const LINE = rgb(0xdd / 255, 0xe1 / 255, 0xea / 255);
+const TINT = rgb(0xfe / 255, 0xf7 / 255, 0xe6 / 255);
+const BLACK = rgb(0.1, 0.1, 0.1);
+
+const A4: [number, number] = [595.28, 841.89];
+const MARGIN = 48;
+const LABEL_W = 130;
+const BODY = 11;
+const LEADING = 15;
+
+// Standard PDF fonts only cover WinAnsi (Latin-1 plus a few extras). Anything else becomes "?".
+const WIN_ANSI_EXTRAS = new Set("€‚ƒ„…†‡ˆ‰Š‹ŒŽ‘’“”•–—˜™š›œžŸ");
+export function pdfSafe(s: string): string {
+  return Array.from(s.replace(/\r\n?/g, "\n").replace(/\t/g, "  "))
+    .map((c) => (c === "\n" || (c >= " " && c.charCodeAt(0) <= 0xff && !(c >= "\x7f" && c <= "\x9f")) || WIN_ANSI_EXTRAS.has(c) ? c : "?"))
+    .join("");
+}
+
+function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+  const out: string[] = [];
+  for (const para of pdfSafe(text).split("\n")) {
+    if (!para.trim()) { out.push(""); continue; }
+    let line = "";
+    for (const word of para.split(/ +/)) {
+      const next = line ? `${line} ${word}` : word;
+      if (font.widthOfTextAtSize(next, size) <= width) { line = next; continue; }
+      if (line) out.push(line);
+      // A single word wider than the line: break it.
+      let w = word;
+      while (font.widthOfTextAtSize(w, size) > width) {
+        let i = w.length - 1;
+        while (i > 1 && font.widthOfTextAtSize(w.slice(0, i), size) > width) i--;
+        out.push(w.slice(0, i));
+        w = w.slice(i);
+      }
+      line = w;
+    }
+    out.push(line);
+  }
+  return out;
+}
+
+class Writer {
+  page!: PDFPage;
+  y = 0;
+  pageNo = 0;
+  private doc: PDFDocument;
+  private font: PDFFont;
+  private bold: PDFFont;
+  private reference: string;
+  constructor(doc: PDFDocument, font: PDFFont, bold: PDFFont, reference: string) {
+    this.doc = doc;
+    this.font = font;
+    this.bold = bold;
+    this.reference = reference;
+    this.newPage();
+  }
+
+  private get width() { return A4[0] - MARGIN * 2; }
+
+  newPage() {
+    this.page = this.doc.addPage(A4);
+    this.pageNo++;
+    this.y = A4[1] - MARGIN;
+    if (this.pageNo > 1) {
+      this.page.drawText(pdfSafe(`${SITE_NAME} booking ${this.reference} (continued)`), { x: MARGIN, y: this.y, size: 9, font: this.font, color: GREY });
+      this.y -= 24;
+    }
+  }
+
+  ensure(h: number) {
+    if (this.y - h < MARGIN + 20) this.newPage();
+  }
+
+  header(title: string, subtitle: string) {
+    const h = 78;
+    this.page.drawRectangle({ x: 0, y: A4[1] - h, width: A4[0], height: h, color: NAVY });
+    this.page.drawText(pdfSafe(SITE_NAME), { x: MARGIN, y: A4[1] - 36, size: 18, font: this.bold, color: rgb(1, 1, 1) });
+    this.page.drawText(pdfSafe(`Operated by the ${OPERATOR_NAME}`), { x: MARGIN, y: A4[1] - 56, size: 10, font: this.font, color: rgb(0.78, 0.82, 0.91) });
+    this.y = A4[1] - h - 34;
+    this.page.drawText(pdfSafe(title), { x: MARGIN, y: this.y, size: 20, font: this.bold, color: NAVY });
+    this.y -= 20;
+    for (const l of wrap(subtitle, this.font, BODY, this.width)) {
+      this.page.drawText(l, { x: MARGIN, y: this.y, size: BODY, font: this.font, color: GREY });
+      this.y -= LEADING;
+    }
+  }
+
+  /** keep: space to reserve so a heading isn't left alone at the bottom of a page. */
+  heading(text: string, keep = 60) {
+    this.ensure(keep);
+    this.y -= 22;
+    this.page.drawText(pdfSafe(text), { x: MARGIN, y: this.y, size: 14, font: this.bold, color: NAVY });
+    this.y -= 8;
+  }
+
+  rows(rows: Array<[string, string]>) {
+    const valueW = this.width - LABEL_W;
+    for (const [k, v] of rows) {
+      const labelLines = wrap(k, this.font, 10, LABEL_W - 8);
+      const valueLines = wrap(v, this.bold, BODY, valueW);
+      const h = Math.max(labelLines.length, valueLines.length) * LEADING + 10;
+      this.ensure(h);
+      let y = this.y - LEADING;
+      labelLines.forEach((l, i) => this.page.drawText(l, { x: MARGIN, y: y - i * LEADING, size: 10, font: this.font, color: GREY }));
+      valueLines.forEach((l, i) => this.page.drawText(l, { x: MARGIN + LABEL_W, y: y - i * LEADING, size: BODY, font: this.bold, color: BLACK }));
+      y = this.y - h;
+      this.page.drawLine({ start: { x: MARGIN, y: y + 4 }, end: { x: MARGIN + this.width, y: y + 4 }, thickness: 0.5, color: LINE });
+      this.y = y;
+    }
+  }
+
+  callout(text: string) {
+    const lines = wrap(text, this.bold, BODY, this.width - 24);
+    const h = lines.length * LEADING + 16;
+    this.ensure(h + 8);
+    this.y -= 8;
+    this.page.drawRectangle({ x: MARGIN, y: this.y - h, width: this.width, height: h, color: TINT });
+    lines.forEach((l, i) => this.page.drawText(l, { x: MARGIN + 12, y: this.y - 8 - (i + 1) * LEADING + 4, size: BODY, font: this.bold, color: BLACK }));
+    this.y -= h;
+  }
+
+  paragraph(text: string, size = BODY, color = BLACK) {
+    const lead = size + 4;
+    this.y -= 6;
+    for (const l of wrap(text, this.font, size, this.width)) {
+      this.ensure(lead);
+      if (l) this.page.drawText(l, { x: MARGIN, y: this.y - lead + 4, size, font: this.font, color });
+      this.y -= lead;
+    }
+  }
+
+  footers() {
+    const pages = this.doc.getPages();
+    pages.forEach((p, i) => {
+      const t = pdfSafe(`${SITE_URL.replace(/^https?:\/\//, "")}   ·   Page ${i + 1} of ${pages.length}`);
+      p.drawText(t, { x: MARGIN, y: MARGIN - 20, size: 9, font: this.font, color: GREY });
+    });
+  }
+}
+
+export interface BookingPdfSections {
+  trip: Array<[string, string]>;
+  hirer: Array<[string, string]>;
+  drivers: Array<{ title: string; rows: Array<[string, string]> }>;
+  paymentLine: string;
+}
+
+/** Renders the booking summary PDF. Sections come from lib/email.ts so the PDF and email agree. */
+export async function renderBookingPdf(d: BookingEmailData, s: BookingPdfSections): Promise<Uint8Array> {
+  const doc = await PDFDocument.create();
+  doc.setTitle(`${SITE_NAME} booking ${d.reference}`);
+  doc.setAuthor(OPERATOR_NAME);
+  doc.setCreator(SITE_NAME);
+  const font = await doc.embedFont(StandardFonts.Helvetica);
+  const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const w = new Writer(doc, font, bold, d.reference);
+
+  w.header(`Booking ${d.reference}`, "Your booking details and the conditions of use you agreed to. Keep this for your records.");
+
+  w.heading("Your trip");
+  w.rows(s.trip);
+  w.callout(s.paymentLine);
+
+  w.heading("Hirer");
+  w.rows(s.hirer);
+
+  for (const g of s.drivers) {
+    w.heading(g.title, 40 + g.rows.length * 26); // keep each driver on one page
+    w.rows(g.rows);
+  }
+  w.paragraph("Each driver must be 21 or older and show their licence at pickup. Licence numbers are shortened here for privacy.", 10, GREY);
+
+  if (d.pickupLocation) {
+    const loc = d.pickupLocation;
+    w.heading("Key pickup and return");
+    w.rows([
+      ["Where", `${loc.name}\n${loc.address}`],
+      ...(loc.phone ? [["Phone", loc.phone] as [string, string]] : []),
+      ["Opening hours", loc.hoursText.replace(/ · /g, "\n")],
+    ]);
+  }
+
+  if (d.conditions) {
+    w.heading("Conditions of use");
+    w.paragraph(`You agreed to version ${d.conditions.version} of these conditions on ${d.conditions.acceptedText}.`, 10, GREY);
+    w.paragraph(d.conditions.content, 10);
+  }
+
+  w.footers();
+  return doc.save();
+}

@@ -96,15 +96,24 @@ export function routeEmail(
   return testTo ? { to: testTo, subject: `[TEST for ${to}] ${subject}` } : null;
 }
 
-/** Settings → "Hirer contact & reply email": where a hirer's Reply goes (bookings@ has no inbox). */
+/**
+ * The help address hirers are told to email, and where Reply goes (bookings@ has no inbox):
+ * Settings → "Hirer contact & reply email", else the HELP_EMAIL env var.
+ */
+export function helpAddress(setting: string | null | undefined, env: Record<string, string | undefined> = process.env): string | null {
+  return setting?.trim() || env.HELP_EMAIL?.trim() || null;
+}
+
 async function settingsReplyTo(): Promise<string | null> {
   try {
     const rows = (await sql`SELECT email_reply_to FROM system_settings LIMIT 1`) as Record<string, unknown>[];
-    return (rows[0]?.email_reply_to as string | null)?.trim() || null;
+    return helpAddress(rows[0]?.email_reply_to as string | null);
   } catch {
-    return null;
+    return helpAddress(null);
   }
 }
+
+export type EmailAttachment = { filename: string; content: Buffer };
 
 /**
  * Sends one email and records it in email_log. The Resend webhook later updates the
@@ -119,6 +128,7 @@ export async function sendEmail(opts: {
   text: string;
   bookingId?: string | null;
   replyTo?: string | null;
+  attachments?: EmailAttachment[];
 }): Promise<void> {
   let resendId: string | null = null;
   let error: string | null = null;
@@ -137,6 +147,7 @@ export async function sendEmail(opts: {
         html: opts.html,
         text: opts.text,
         ...(replyTo ? { replyTo } : {}),
+        ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
       });
       if (res.error) error = `${res.error.name}: ${res.error.message}`;
       resendId = res.data?.id ?? null;
@@ -253,17 +264,42 @@ function locationBlock(d: BookingEmailData): { html: string; text: string } {
   if (!loc) return { html: "", text: "" };
   const lines = [loc.name, loc.address, loc.phone ? `Phone ${loc.phone}` : "", `Hours: ${loc.hoursText}`].filter(Boolean);
   return {
-    html: `${h2("Key pickup and return")}
+    html: `${h2("Where to pick up the key")}
       <p style="margin:8px 0 0;">${lines.map(esc).join("<br>")}</p>`,
-    text: `KEY PICKUP AND RETURN\n${lines.join("\n")}`,
+    text: `WHERE TO PICK UP THE KEY\n${lines.join("\n")}`,
   };
 }
 
-/** Builds the confirmation email without sending it (used by the sender, the tests and scripts/email-preview.ts). */
+/** The short version for the email body: what the hirer needs on the day. */
+function pickupRows(d: BookingEmailData): Rows {
+  return [
+    ["Reference", d.reference],
+    ["Pick up", d.pickupText],
+    ["Return", d.returnText],
+    ["Destination", d.destination],
+    ["Cost", d.category === "c" ? "No charge" : money(d.amountDue)],
+  ];
+}
+
+function driverGroups(d: BookingEmailData) {
+  return d.drivers.map((dr, i) => ({ title: driverTitle(i, d.drivers.length), rows: driverRows(dr) }));
+}
+
+export function bookingPdfFilename(reference: string): string {
+  return `Alpine-Community-Bus-booking-${reference.replace(/[^A-Za-z0-9-]/g, "")}.pdf`;
+}
+
+/** The full booking (every form field + conditions) as a PDF, attached to the confirmation. */
+export async function bookingPdf(d: BookingEmailData): Promise<Uint8Array> {
+  const { renderBookingPdf } = await import("@/lib/booking-pdf");
+  return renderBookingPdf(d, { trip: tripRows(d), hirer: hirerRows(d), drivers: driverGroups(d), paymentLine: paymentLine(d) });
+}
+
+/** Builds the confirmation email without sending it (used by the sender, the tests and tests/email-preview.ts). */
 export function renderBookingConfirmation(
   d: BookingEmailData,
   manageUrl: string,
-  opts: { isChange?: boolean } = {},
+  opts: { isChange?: boolean; hasPdf?: boolean } = {},
 ): { subject: string; html: string; text: string } {
   const heading = opts.isChange ? "Your booking has been changed" : "Your booking is confirmed";
   const intro = opts.isChange
@@ -271,35 +307,25 @@ export function renderBookingConfirmation(
     : d.source === "paper"
       ? "We've moved your paper booking into our new online booking system. Keep this email; you'll need the reference when you pick up the key."
       : "Thanks for booking the Alpine Community Bus. Keep this email; you'll need the reference when you pick up the key.";
-  const check = "Please check the details below. If anything is wrong, reply to this email and we'll fix it.";
-  const driverNote = "Each driver must be 21 or older and show their licence at pickup.";
+  const attached = opts.hasPdf === false
+    ? ""
+    : "Your full booking details, drivers and the conditions you agreed to are in the attached PDF.";
+  const help = d.replyTo ? `Questions about your booking? Email ${d.replyTo}.` : "";
   const loc = locationBlock(d);
-  const drivers = d.drivers.map((dr, i) => ({ title: driverTitle(i, d.drivers.length), rows: driverRows(dr) }));
-  const conditionsNote = d.conditions ? `You agreed to version ${d.conditions.version} of these conditions on ${d.conditions.acceptedText}.` : "";
-  const conditionsHtml = d.conditions
-    ? `${h2("Conditions of use")}
-       <p style="margin:8px 0;font-size:14px;color:#5E6470;">${esc(conditionsNote)}</p>
-       <div style="font-size:14px;line-height:1.6;background:#F5F6F8;border-radius:8px;padding:12px 16px;">${esc(d.conditions.content).replace(/\n/g, "<br>")}</div>`
-    : "";
 
   const html = layout(
     `${heading}: ${d.reference}`,
     `<h1 style="font-size:22px;margin:0 0 8px;color:${NAVY};">${esc(heading)}</h1>
      <p style="margin:0 0 8px;">Hi ${esc(d.contactName)},</p>
-     <p style="margin:0 0 8px;">${esc(intro)}</p>
-     <p style="margin:0;">${esc(check)}</p>
-     ${h2("Your trip")}
-     ${detailRows(tripRows(d))}
+     <p style="margin:0;">${esc(intro)}</p>
+     ${detailRows(pickupRows(d))}
      <p style="margin:0;padding:12px 16px;background:#FEF7E6;border-radius:8px;font-weight:bold;">${esc(paymentLine(d))}</p>
-     ${h2("Hirer")}
-     ${detailRows(hirerRows(d))}
-     ${drivers.map((g) => `${h2(g.title)}${detailRows(g.rows)}`).join("\n     ")}
-     <p style="margin:0;font-size:14px;color:#5E6470;">${esc(driverNote)}</p>
      ${loc.html}
      ${h2("Need to change or cancel?")}
      <p style="margin:8px 0 0;">Use your private link below. Don't share it; anyone with it can change this booking.</p>
      ${button(manageUrl, "Manage my booking", AMBER)}
-     ${conditionsHtml}`,
+     ${attached ? `<p style="margin:0 0 8px;font-size:15px;">${esc(attached)}</p>` : ""}
+     ${help ? `<p style="margin:0;font-size:15px;">Questions about your booking? Email <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
   );
 
   const text = [
@@ -307,32 +333,32 @@ export function renderBookingConfirmation(
     "",
     `Hi ${d.contactName},`,
     intro,
-    check,
     "",
-    "YOUR TRIP",
-    textRows(tripRows(d)),
+    textRows(pickupRows(d)),
     "",
     paymentLine(d),
-    "",
-    "HIRER",
-    textRows(hirerRows(d)),
-    ...drivers.flatMap((g) => ["", g.title.toUpperCase(), textRows(g.rows)]),
-    "",
-    driverNote,
     "",
     loc.text,
     "",
     "NEED TO CHANGE OR CANCEL?",
     `Use your private link (don't share it): ${manageUrl}`,
     "",
-    d.conditions ? `CONDITIONS OF USE\n${conditionsNote}\n\n${d.conditions.content}` : "",
-  ].join("\n");
+    attached,
+    help,
+  ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
 
   return { subject: `${opts.isChange ? "Booking changed" : "Booking confirmed"}: ${d.reference}`, html, text };
 }
 
 export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: string, opts: { isChange?: boolean } = {}) {
-  const { subject, html, text } = renderBookingConfirmation(d, manageUrl, opts);
+  // A PDF failure shouldn't stop the confirmation: send without it rather than not at all.
+  let attachments: EmailAttachment[] = [];
+  try {
+    attachments = [{ filename: bookingPdfFilename(d.reference), content: Buffer.from(await bookingPdf(d)) }];
+  } catch (err) {
+    console.error("Booking PDF failed:", err);
+  }
+  const { subject, html, text } = renderBookingConfirmation(d, manageUrl, { ...opts, hasPdf: attachments.length > 0 });
   await sendEmail({
     kind: "booking_confirmation",
     to: d.contactEmail,
@@ -341,6 +367,7 @@ export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: st
     text,
     bookingId: d.bookingId,
     replyTo: d.replyTo,
+    attachments,
   });
 }
 

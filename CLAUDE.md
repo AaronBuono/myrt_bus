@@ -148,7 +148,7 @@ Name matching in `lookupOrganisation()` is a case-insensitive exact match (`LOWE
 
 ### Email
 
-[lib/email.ts](lib/email.ts) wraps Resend with a branded layout, HTML escaping (`esc()` — always escape user input) and a plain-text part. `sendEmail()` records every send in `email_log`; [lib/notifications.ts](lib/notifications.ts) loads booking data and sends confirmations/cancellations. Send them inside `after()` from `next/server` — an unawaited promise can be frozen when a Vercel function returns. `EMAIL_FROM` controls the from address. Only production (`VERCEL_ENV=production`) emails real recipients: elsewhere `routeEmail()` sends to `EMAIL_TEST_TO` (or nothing). Reply-to defaults to Settings → "Hirer contact & reply email" (`system_settings.email_reply_to`), since bookings@ has no inbox.
+[lib/email.ts](lib/email.ts) wraps Resend with a branded layout, HTML escaping (`esc()` — always escape user input) and a plain-text part. `sendEmail()` records every send in `email_log`; [lib/notifications.ts](lib/notifications.ts) loads booking data and sends confirmations/cancellations. Send them inside `after()` from `next/server` — an unawaited promise can be frozen when a Vercel function returns. `EMAIL_FROM` controls the from address. Only production (`VERCEL_ENV=production`) emails real recipients: elsewhere `routeEmail()` sends to `EMAIL_TEST_TO` (or nothing). The help address (Reply-To, and shown in emails and on the site) is Settings → "Hirer contact & reply email" (`system_settings.email_reply_to`), else `HELP_EMAIL` (`helpAddress()`), since bookings@ has no inbox. The confirmation email is kept short (pickup essentials + manage link); every form detail and the agreed conditions go in an attached PDF ([lib/booking-pdf.ts](lib/booking-pdf.ts), pdf-lib, standard fonts so non-Latin-1 characters print as "?"; licence numbers masked). Preview both with `node --import ./tests/register.mjs tests/email-preview.ts out.html`.
 
 ### Environment Variables
 
@@ -156,7 +156,7 @@ Copy [`.env.local.example`](.env.local.example) to `.env.local`:
 - `DATABASE_URL` — Neon connection string (use a staging branch locally)
 - `NEON_AUTH_BASE_URL` — Neon Auth endpoint
 - `NEXT_PUBLIC_APP_URL` — public origin for links in emails; `CANONICAL_HOST` — production host to redirect to
-- `RESEND_API_KEY`, `EMAIL_FROM`, `RESEND_WEBHOOK_SECRET` — Resend
+- `RESEND_API_KEY`, `EMAIL_FROM`, `RESEND_WEBHOOK_SECRET` — Resend; `HELP_EMAIL` — fallback help/Reply-To address when the Settings one is blank
 - `BLOB_READ_WRITE_TOKEN` — Vercel Blob (damage photos)
 - `NEON_FETCH_ENDPOINT` — optional, local dev only: point the Neon driver at a local Neon HTTP proxy
 

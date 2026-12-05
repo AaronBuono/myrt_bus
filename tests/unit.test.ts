@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { inflateSync } from "node:zlib";
 import { melbourneToUtc, todayInMelbourne, daysInclusive, fmtDateTime } from "@/lib/time";
 import {
   bookingSchema,
@@ -229,41 +230,93 @@ test("hire windows: pick-up in opening hours on open days, return in the return 
   assert.equal(hireWindowError({ ...ok, pickupTime: "03:00" }, { ...w, hours: [] }), null, "no key holder set up: pick-up unrestricted");
 });
 
-// ── Confirmation email ──────────────────────────────────────
+// ── Confirmation email + PDF ────────────────────────────────
 
-test("confirmation email shows every booking detail, escaped, without full licence numbers", async () => {
+test("confirmation email is short: pickup essentials, manage link, help address, no driver details", async () => {
   const { renderBookingConfirmation } = await import("@/lib/email");
   const { sampleBooking } = await import("./email-fixture.ts");
   const d = { ...sampleBooking, destination: "Bright <b>& back</b>" };
   const { subject, html, text } = renderBookingConfirmation(d, "https://example.com/manage/t");
   assert.equal(subject, "Booking confirmed: ACB-7KQ3MX");
-  for (const s of [
-    "ACB-7KQ3MX", "Fri 18 Dec 2026, 9:30 am", "Sat 19 Dec 2026, 4:00 pm", "2 days", "Shepparton / Mansfield",
-    "$176.00", "$88.00 a day x 2 days", "Myrtleford Probus Club", "margaret@example.com", "12 Standish St",
-    "Main driver", "Additional driver 1", "Additional driver 2", "John Rossi", "0438 555 010", "27 Delany Ave",
-    "VIC licence ending 512", "Fri 9 Aug 2030", "version 3", "Sat 5 Dec 2026, 2:15 pm",
-  ]) {
-    assert.ok(text.toLowerCase().includes(s.toLowerCase()), `text has ${s}`);
-    assert.ok(html.includes(s.replace(/&/g, "&amp;")), `html has ${s}`);
+  for (const s of ["ACB-7KQ3MX", "Fri 18 Dec 2026, 9:30 am", "Sat 19 Dec 2026, 4:00 pm", "$176.00", "WAW Credit Union", "attached PDF", "help@alpinecommunitybus.com.au"]) {
+    assert.ok(text.includes(s), `text has ${s}`);
+    assert.ok(html.includes(s), `html has ${s}`);
   }
+  assert.ok(html.includes("https://example.com/manage/t"));
   assert.ok(html.includes("Bright &lt;b&gt;&amp; back&lt;/b&gt;"), "user input escaped");
+  for (const s of ["John Rossi", "licence ending", "27 Delany Ave", "Drivers must be 21"]) {
+    assert.ok(!text.includes(s) && !html.includes(s), `${s} is only in the PDF`);
+  }
+  assert.ok(!/reply to this email/i.test(text));
   assert.ok(!/—/.test(html + text), "no em dashes");
-  assert.ok(!text.includes("Booked by"), "online booking");
+
+  const noPdf = renderBookingConfirmation(d, "https://example.com/manage/t", { hasPdf: false }).text;
+  assert.ok(!noPdf.includes("attached PDF"));
+  const noHelp = renderBookingConfirmation({ ...d, replyTo: null }, "https://example.com/manage/t").text;
+  assert.ok(!noHelp.includes("Questions"));
 });
 
-test("confirmation email: one driver, no charge, booked by staff", async () => {
+test("confirmation email: change, paper booking, no charge", async () => {
   const { renderBookingConfirmation } = await import("@/lib/email");
   const { sampleBooking } = await import("./email-fixture.ts");
-  const d = { ...sampleBooking, drivers: sampleBooking.drivers.slice(0, 1), category: "c" as const, amountDue: 0, source: "waw" as const, contactAddress: null };
-  const { text } = renderBookingConfirmation(d, "https://example.com/manage/t", { isChange: true });
-  assert.match(text, /^YOUR BOOKING HAS BEEN CHANGED/);
-  assert.match(text, /\nDRIVER\n/);
-  assert.ok(!text.includes("Additional driver"));
-  assert.match(text, /Cost: No charge/);
-  assert.match(text, /No payment required/);
-  assert.match(text, /Booked by: Alpine Community Bus staff/);
-  const paper = renderBookingConfirmation({ ...sampleBooking, source: "paper" }, "https://example.com/manage/t").text;
-  assert.match(paper, /moved your paper booking/);
-  assert.match(paper, /Booked by: Your paper booking, entered by our staff/);
-  assert.ok(!/HIRER\n[^]*Address:[^]*\n\nDRIVER/.test(text), "hidden contact address left out");
+  const changed = renderBookingConfirmation({ ...sampleBooking, category: "c", amountDue: 0 }, "u", { isChange: true });
+  assert.equal(changed.subject, "Booking changed: ACB-7KQ3MX");
+  assert.match(changed.text, /^YOUR BOOKING HAS BEEN CHANGED/);
+  assert.match(changed.text, /Cost: No charge/);
+  assert.match(changed.text, /No payment required/);
+  assert.match(renderBookingConfirmation({ ...sampleBooking, source: "paper" }, "u").text, /moved your paper booking/);
+});
+
+/** pdf-lib draws text as hex strings inside Flate-compressed content streams. */
+function pdfContent(pdf: Uint8Array): string {
+  const raw = Buffer.from(pdf);
+  const out: string[] = [];
+  let i = 0;
+  while ((i = raw.indexOf("stream", i)) !== -1) {
+    const start = i + (raw[i + 6] === 0x0d ? 8 : 7);
+    const end = raw.indexOf("endstream", start);
+    if (end === -1) break;
+    try { out.push(inflateSync(raw.subarray(start, end)).toString("latin1")); } catch { /* not Flate */ }
+    i = end + 9;
+  }
+  return out.join("\n");
+}
+const pdfHasText = (pdf: Uint8Array, s: string) =>
+  pdfContent(pdf).includes(`<${Buffer.from(s, "latin1").toString("hex").toUpperCase()}`); // a line starting with s
+
+test("booking PDF holds every form detail and the conditions, with masked licences", async () => {
+  const { bookingPdf, bookingPdfFilename } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const pdf = await bookingPdf({ ...sampleBooking, source: "paper" });
+  assert.equal(Buffer.from(pdf.slice(0, 5)).toString(), "%PDF-");
+  for (const s of [
+    "Booking ACB-7KQ3MX", "Fri 18 Dec 2026, 9:30 am", "2 days", "Shepparton / Mansfield", "$176.00", "$88.00 a day x 2 days",
+    "Myrtleford Probus Club", "margaret@example.com", "12 Standish St, Myrtleford VIC 3737",
+    "Main driver", "Additional driver 1", "Additional driver 2", "John Rossi", "0438 555 010", "27 Delany Ave, Bright VIC 3741",
+    "VIC licence ending 512", "Fri 9 Aug 2030", "Your paper booking, entered by our staff",
+    "Conditions of use", "2. Return the bus with a full tank of fuel.",
+  ]) {
+    assert.ok(pdfHasText(pdf, s), `PDF has ${s}`);
+  }
+  assert.equal(bookingPdfFilename("ACB-7KQ3MX"), "Alpine-Community-Bus-booking-ACB-7KQ3MX.pdf");
+});
+
+test("booking PDF copes with long conditions and characters the PDF font can't draw", async () => {
+  const { bookingPdf } = await import("@/lib/email");
+  const { pdfSafe } = await import("@/lib/booking-pdf");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  assert.equal(pdfSafe("Zoë – “Nguyễn” 🚌"), "Zoë – “Nguy?n” ?");
+  const long = Array.from({ length: 120 }, (_, i) => `${i + 1}. A condition with quite a lot of words in it so that it wraps over more than one line.`).join("\n");
+  const pdf = await bookingPdf({ ...sampleBooking, contactName: "Nguyễn 🚌", conditions: { ...sampleBooking.conditions!, content: long } });
+  const { PDFDocument } = await import("pdf-lib");
+  const pages = (await PDFDocument.load(pdf)).getPageCount();
+  assert.ok(pages >= 3, `long conditions run over pages (${pages})`);
+  assert.ok(pdfHasText(pdf, "120. A condition with"), "last condition drawn");
+});
+
+test("help address: Settings first, then HELP_EMAIL", async () => {
+  const { helpAddress } = await import("@/lib/email");
+  assert.equal(helpAddress(" help@x.au ", { HELP_EMAIL: "env@x.au" }), "help@x.au");
+  assert.equal(helpAddress(null, { HELP_EMAIL: " env@x.au " }), "env@x.au");
+  assert.equal(helpAddress("", {}), null);
 });

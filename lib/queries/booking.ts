@@ -6,7 +6,7 @@ import { formatAuMobile, maskLicence } from "@/lib/validation/booking";
 import type { BookingData, StaffSource } from "@/lib/validation/booking";
 import { summariseHours, type HireWindows } from "@/lib/hours";
 import { actorId, actorLabel, type AuditActor } from "@/lib/audit";
-import type { BookingEmailData } from "@/lib/email";
+import { helpAddress, type BookingEmailData } from "@/lib/email";
 
 type Row = Record<string, unknown>;
 
@@ -462,7 +462,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
     conditions: r.conditions_content
       ? { version: Number(r.conditions_version), content: r.conditions_content as string, acceptedText: fmtDateTime(r.conditions_accepted_at) }
       : null,
-    replyTo: (r.email_reply_to as string | null) ?? null,
+    replyTo: helpAddress(r.email_reply_to as string | null),
   };
 }
 

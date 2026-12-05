@@ -35,5 +35,5 @@ export const sampleBooking: BookingEmailData = {
     content: "1. Drivers must be 21 or older and hold a full licence.\n2. Return the bus with a full tank of fuel.\n3. No smoking in the bus.",
     acceptedText: "Sat 5 Dec 2026, 2:15 pm",
   },
-  replyTo: "bus@lionsmyrtleford.org.au",
+  replyTo: "help@alpinecommunitybus.com.au",
 };
