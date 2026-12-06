@@ -4,7 +4,7 @@ import type { Metadata } from "next";
 
 import { getPricingSnapshot, getUnavailableDates, getCurrentConditions, getHireWindows } from "@/lib/queries/booking";
 import BookingWizard from "@/components/booking/BookingWizard";
-import { OPERATOR_NAME } from "@/lib/site";
+import { BOOKINGS_OPEN, OPERATOR_NAME } from "@/lib/site";
 import { canBook } from "@/lib/auth";
 
 export const metadata: Metadata = { title: "Book the bus" };
@@ -43,6 +43,12 @@ export default async function BookPage() {
 
   return (
     <div>
+      {!BOOKINGS_OPEN && (
+        <div role="note" className="bg-brand-blue text-white text-center font-semibold px-4 py-3" style={{ fontSize: 16 }}>
+          Booking is closed to the public. You can book here only because you&apos;re signed in as an admin.
+          Bookings made here are real: cancel test bookings afterwards.
+        </div>
+      )}
       <BookingWizard
         zones={zones}
         unavailableDates={unavailableDates}
