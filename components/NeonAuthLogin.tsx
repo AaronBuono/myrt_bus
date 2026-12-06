@@ -315,7 +315,9 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
               onChange={(e) => setPassword(e.target.value)}
               className="form-input"
               placeholder="Choose a password"
+              aria-describedby="password-hint"
             />
+            <p id="password-hint" className="text-sm text-[#5E6470] mt-1">8 characters minimum.</p>
           </div>
           <div>
             <label className="form-label">Confirm password</label>
