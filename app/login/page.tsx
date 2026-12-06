@@ -2,7 +2,8 @@ import Image from "next/image";
 import NeonAuthLoginWrapper from "@/components/NeonAuthLoginWrapper";
 import { getUsableInviteByTokenHash } from "@/lib/queries/admin";
 import { hashToken, looksLikeToken } from "@/lib/tokens";
-import { ROLE_LABELS, type UserRole } from "@/lib/auth";
+import { redirect } from "next/navigation";
+import { ROLE_LABELS, getAuthState, type UserRole } from "@/lib/auth";
 
 export default async function LoginPage({
   searchParams,
@@ -11,6 +12,13 @@ export default async function LoginPage({
 }) {
   const { mode, invite: token } = await searchParams;
   const initialMode = mode === "signup" ? "signup" : "signin";
+
+  // Already signed in as staff: go to the portal instead of asking for a password again.
+  // An invite link still shows the form (it may be for a different account).
+  if (!token) {
+    const { user } = await getAuthState().catch(() => ({ user: null }));
+    if (user) redirect("/dashboard");
+  }
 
   // The link only identifies the invite and pre-fills the email; access is granted by the verified email on sign-in.
   const row = token && looksLikeToken(token) ? await getUsableInviteByTokenHash(hashToken(token)) : null;
