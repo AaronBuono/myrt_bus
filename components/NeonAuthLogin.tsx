@@ -1,10 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createAuthClient } from "@neondatabase/auth/next";
+import {
+  MIN_PASSWORD_LENGTH,
+  authCall,
+  authErrorMessage,
+  isEmailNotVerified,
+  passwordProblem,
+} from "@/lib/auth-errors";
 
 const authClient = createAuthClient();
+const RESEND_COOLDOWN_SECONDS = 30;
 
 type View = "signin" | "signup" | "verify-sent" | "forgot" | "forgot-sent";
 
@@ -30,35 +38,73 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
 
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
   const [loading, setLoading] = useState(false);
+  const [sending, setSending] = useState(false);
+  // Seconds until "Send a new code" can be pressed again.
+  const [cooldown, setCooldown] = useState(0);
 
-  // Neon Auth verifies email with a one-time code. Send one, then ask for it.
-  async function startVerification() {
-    const res = await authClient.emailOtp.sendVerificationOtp({ email, type: "email-verification" });
-    if (res.error) throw new Error(res.error.message);
+  useEffect(() => {
+    if (cooldown <= 0) return;
+    const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(t);
+  }, [cooldown]);
+
+  const passwordHint = password && password.length < MIN_PASSWORD_LENGTH
+    ? `${MIN_PASSWORD_LENGTH - password.length} more character${MIN_PASSWORD_LENGTH - password.length === 1 ? "" : "s"} needed.`
+    : null;
+
+  // Neon Auth verifies email with a one-time code. It doesn't send one by itself on sign-up or
+  // sign-in (the branch's "verify email on sign-up/sign-in" settings are off), so we always ask.
+  // Returns an error message, or null once the code is on its way.
+  async function sendCode(): Promise<string | null> {
+    const res = await authCall(authClient.emailOtp.sendVerificationOtp({ email, type: "email-verification" }));
+    if (res.error) return authErrorMessage(res.error, "send-code");
+    setCooldown(RESEND_COOLDOWN_SECONDS);
+    return null;
+  }
+
+  async function startVerification(): Promise<string | null> {
+    const err = await sendCode();
+    if (err) return err;
     setCode("");
+    setError("");
+    setNotice("");
     setView("verify-sent");
+    return null;
+  }
+
+  async function handleResend() {
+    setError("");
+    setNotice("");
+    setSending(true);
+    try {
+      const err = await sendCode();
+      if (err) setError(`Couldn't send a new code. ${err}`);
+      else { setCode(""); setNotice(`New code sent to ${email}. Use the newest email; older codes stop working.`); }
+    } finally {
+      setSending(false);
+    }
   }
 
   async function handleVerify(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    setNotice("");
     setLoading(true);
     try {
-      const res = await authClient.emailOtp.verifyEmail({ email, otp: code.trim() });
+      const res = await authCall(authClient.emailOtp.verifyEmail({ email, otp: code.trim() }));
       if (res.error) {
-        setError("That code didn't work. Check it, or send a new one.");
+        setError(authErrorMessage(res.error, "verify"));
         return;
       }
       // Auto sign-in after verification is on; if it isn't, signing in with the password now works.
-      const session = await authClient.getSession();
+      const session = await authCall(authClient.getSession());
       if (!session.data?.session) {
-        const signIn = await authClient.signIn.email({ email, password });
+        const signIn = await authCall(authClient.signIn.email({ email, password }));
         if (signIn.error) { setView("signin"); setError("Email verified. Please sign in."); return; }
       }
       router.push("/dashboard");
-    } catch {
-      setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -69,17 +115,16 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
     setError("");
     setLoading(true);
     try {
-      const res = await authClient.signIn.email({ email, password });
-      if (res.error?.status === 403) {
+      const res = await authCall(authClient.signIn.email({ email, password }));
+      if (res.error && isEmailNotVerified(res.error)) {
         // Right password, email not verified yet.
-        await startVerification();
+        const err = await startVerification();
+        if (err) setError(`Your email isn't verified yet, and we couldn't send a code. ${err}`);
       } else if (res.error) {
-        setError("Incorrect email or password.");
+        setError(authErrorMessage(res.error, "signin"));
       } else {
         router.push("/dashboard");
       }
-    } catch {
-      setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -88,28 +133,31 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
   async function handleSignUp(e: React.FormEvent) {
     e.preventDefault();
     setError("");
+    const problem = passwordProblem(password);
+    if (problem) { setError(problem); return; }
     if (password !== confirmPassword) {
       setError("Passwords do not match.");
       return;
     }
     setLoading(true);
     try {
-      const res = await authClient.signUp.email({
+      const res = await authCall(authClient.signUp.email({
         email,
         password,
         name: displayName || email,
-      });
+      }));
       if (res.error) {
-        setError(res.error.message ?? "Sign up failed. This email may already have an account — try signing in.");
-      } else if (res.data?.token === null) {
-        // Neon Auth has already emailed a code; sending another here would cancel that one.
-        setCode("");
-        setView("verify-sent");
+        setError(authErrorMessage(res.error, "signup"));
+      } else if (!res.data?.token) {
+        // Account created; it needs a verified email before it can sign in.
+        const err = await startVerification();
+        if (err) {
+          setView("signin");
+          setError(`Account created, but we couldn't send the verification code. Sign in to get a new one. ${err}`);
+        }
       } else {
         router.push("/dashboard");
       }
-    } catch {
-      setError("Something went wrong. Please try again.");
     } finally {
       setLoading(false);
     }
@@ -120,13 +168,12 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
     setError("");
     setLoading(true);
     try {
-      await authClient.requestPasswordReset({
+      const res = await authCall(authClient.requestPasswordReset({
         email: resetEmail,
         redirectTo: `${window.location.origin}/reset-password`,
-      });
-      setView("forgot-sent");
-    } catch {
-      setError("Something went wrong. Please try again.");
+      }));
+      if (res.error) setError(authErrorMessage(res.error, "forgot"));
+      else setView("forgot-sent");
     } finally {
       setLoading(false);
     }
@@ -174,19 +221,27 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
               className="form-input text-lg tracking-widest"
             />
           </div>
-          {error && <p className="text-sm text-red-600">{error}</p>}
+          {notice && <p role="status" className="text-sm text-green-800 bg-green-50 border border-green-200 rounded-lg px-3 py-2">{notice}</p>}
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
           <button type="submit" disabled={loading} className="btn-primary w-full py-2.5">
             {loading ? "Checking…" : "Verify email"}
           </button>
         </form>
-        <p className="text-xs text-center text-[#5E6470]">
-          No email?{" "}
-          <button
-            onClick={() => { setError(""); startVerification().catch(() => setError("Couldn't send a new code. Please try again.")); }}
-            className="text-brand-blue hover:underline font-semibold"
-          >
-            Send a new code
-          </button>
+        <p className="text-sm text-center text-[#5E6470]">
+          No email after a minute? Check your junk folder, or{" "}
+          {cooldown > 0 ? (
+            <span>send a new code in {cooldown}s</span>
+          ) : (
+            <button
+              type="button"
+              onClick={handleResend}
+              disabled={sending}
+              className="text-brand-blue hover:underline font-semibold disabled:opacity-60"
+            >
+              {sending ? "sending…" : "send a new code"}
+            </button>
+          )}
+          .
         </p>
       </div>
     );
@@ -212,7 +267,7 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
               placeholder="you@example.com"
             />
           </div>
-          {error && <p className="text-xs text-red-600">{error}</p>}
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
           <button type="submit" disabled={loading} className="btn-primary w-full py-2.5">
             {loading ? "Sending…" : "Send reset link"}
           </button>
@@ -265,7 +320,11 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
               onChange={(e) => setPassword(e.target.value)}
               className="form-input"
               placeholder="Choose a password"
+              aria-describedby="password-hint"
             />
+            <p id="password-hint" className={`text-sm mt-1 ${passwordHint ? "text-[#B45309]" : "text-[#5E6470]"}`}>
+              {passwordHint ?? `At least ${MIN_PASSWORD_LENGTH} characters.`}
+            </p>
           </div>
           <div>
             <label className="form-label">Confirm password</label>
@@ -278,7 +337,7 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
               placeholder="Repeat your password"
             />
           </div>
-          {error && <p className="text-xs text-red-600">{error}</p>}
+          {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
           <button type="submit" disabled={loading} className="btn-primary w-full py-2.5">
             {loading ? "Creating account…" : "Create account"}
           </button>
@@ -330,7 +389,7 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
             placeholder="Password"
           />
         </div>
-        {error && <p className="text-xs text-red-600">{error}</p>}
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         <button type="submit" disabled={loading} className="btn-primary w-full py-2.5">
           {loading ? "Signing in…" : "Sign in"}
         </button>

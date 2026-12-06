@@ -3,6 +3,7 @@
 import { useState, useEffect } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { createAuthClient } from "@neondatabase/auth/next";
+import { authCall, authErrorMessage, passwordProblem } from "@/lib/auth-errors";
 
 const authClient = createAuthClient();
 
@@ -25,17 +26,14 @@ export default function ResetPasswordForm() {
     e.preventDefault();
     setError("");
     if (password !== confirm) { setError("Passwords do not match."); return; }
-    if (password.length < 8) { setError("Password must be at least 8 characters."); return; }
+    const problem = passwordProblem(password);
+    if (problem) { setError(problem); return; }
     setLoading(true);
     try {
-      const res = await (authClient as any).resetPassword({ newPassword: password, token });
-      if (res?.error) {
-        setError("Reset link is invalid or has expired. Please request a new one.");
-      } else {
-        setDone(true);
-      }
-    } catch {
-      setError("Something went wrong. Please try again.");
+      // The client throws on a 4xx, so authCall turns that back into { error }.
+      const res = await authCall(authClient.resetPassword({ newPassword: password, token }));
+      if (res.error) setError(authErrorMessage(res.error, "reset"));
+      else setDone(true);
     } finally {
       setLoading(false);
     }
@@ -90,7 +88,7 @@ export default function ResetPasswordForm() {
             disabled={!token}
           />
         </div>
-        {error && <p className="text-xs text-red-600">{error}</p>}
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         <button type="submit" disabled={loading || !token} className="btn-primary w-full py-2.5">
           {loading ? "Saving…" : "Set password"}
         </button>
