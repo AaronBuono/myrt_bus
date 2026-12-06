@@ -90,6 +90,14 @@ export function fmtIsoDateLong(iso: string): string {
   });
 }
 
+/** "Mon 3 Mar 2033" for a plain "YYYY-MM-DD" date (no time-zone shift). */
+export function fmtIsoDateShort(iso: string): string {
+  const [y, m, d] = iso.slice(0, 10).split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString("en-AU", {
+    timeZone: "UTC", weekday: "short", day: "numeric", month: "short", year: "numeric",
+  }).replace(",", "");
+}
+
 /** Normalises a DB DATE value to "YYYY-MM-DD". Drivers parse DATE as local midnight, so read local parts. */
 export function isoDate(v: unknown): string {
   if (v instanceof Date) {

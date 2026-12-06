@@ -551,3 +551,32 @@ export async function getUsableInviteByTokenHash(tokenHash: string) {
   `) as Row[];
   return rows[0] ?? null;
 }
+
+// ── Email delivery status (Resend webhook) ──────────────────
+
+/**
+ * Applies a delivery event to email_log. Events can arrive out of order, so the status never
+ * goes backwards (e.g. a late "delivered" over "bounced"). `updated` is the row it changed,
+ * with its status before the change; null if the event was stale.
+ */
+export async function recordEmailStatus(resendEmailId: string, status: string, error: string | null) {
+  const rows = (await sql`
+    WITH old AS (
+      SELECT id, status AS old_status FROM email_log WHERE resend_email_id = ${resendEmailId}
+    ), u AS (
+      UPDATE email_log e
+      SET status = ${status}, error = COALESCE(${error}::text, e.error), updated_at = NOW()
+      FROM old
+      WHERE e.id = old.id
+        AND (CASE ${status}::text WHEN 'sent' THEN 0 WHEN 'delivery_delayed' THEN 1 WHEN 'delivered' THEN 2 ELSE 3 END)
+         >= (CASE e.status      WHEN 'sent' THEN 0 WHEN 'delivery_delayed' THEN 1 WHEN 'delivered' THEN 2 ELSE 3 END)
+      RETURNING e.booking_id, e.kind, e.to_address, old.old_status
+    )
+    SELECT EXISTS (SELECT 1 FROM old) AS known, (SELECT row_to_json(u) FROM u LIMIT 1) AS updated
+  `) as Row[];
+  const r = rows[0];
+  const u = (typeof r?.updated === "string" ? JSON.parse(r.updated) : r?.updated) as
+    | { booking_id: string | null; kind: string; to_address: string; old_status: string }
+    | null;
+  return { known: Boolean(r?.known), updated: u ?? null };
+}

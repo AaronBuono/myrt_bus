@@ -1,6 +1,9 @@
-import { NextRequest, NextResponse } from "next/server";
-import { sql } from "@/lib/db";
+import { NextRequest, NextResponse, after } from "next/server";
+import { recordEmailStatus } from "@/lib/queries/admin";
 import { verifySvixSignature } from "@/lib/webhook";
+import { notifyStaff } from "@/lib/notifications";
+
+const isUndelivered = (s: string) => s === "bounced" || s === "failed";
 
 // Resend delivery webhooks (signed with Svix). Updates email_log so admins can see
 // who never received their confirmation. Configure in Resend → Webhooks.
@@ -46,19 +49,15 @@ export async function POST(req: NextRequest) {
 
   const error = event.data?.bounce?.message ?? event.data?.failed?.reason ?? null;
 
-  // Events can arrive out of order; never downgrade (e.g. a late "delivered" over "bounced").
-  const rows = (await sql`
-    WITH u AS (
-      UPDATE email_log
-      SET status = ${status}, error = COALESCE(${error}::text, error), updated_at = NOW()
-      WHERE resend_email_id = ${emailId}
-        AND (CASE ${status}::text WHEN 'sent' THEN 0 WHEN 'delivery_delayed' THEN 1 WHEN 'delivered' THEN 2 ELSE 3 END)
-         >= (CASE status        WHEN 'sent' THEN 0 WHEN 'delivery_delayed' THEN 1 WHEN 'delivered' THEN 2 ELSE 3 END)
-    )
-    SELECT EXISTS (SELECT 1 FROM email_log WHERE resend_email_id = ${emailId}) AS known
-  `) as { known: boolean }[];
+  const { known, updated: u } = await recordEmailStatus(emailId, status, error);
 
   // The event can beat our email_log insert; a non-2xx makes Resend retry later.
-  if (!rows[0]?.known) return NextResponse.json({ error: "Unknown email" }, { status: 404 });
+  if (!known) return NextResponse.json({ error: "Unknown email" }, { status: 404 });
+
+  // A hirer's confirmation that never arrived: tell staff once, so someone can phone them.
+  if (u && u.kind === "booking_confirmation" && u.booking_id && isUndelivered(status) && !isUndelivered(u.old_status)) {
+    const bookingId = u.booking_id;
+    after(() => notifyStaff(bookingId, { type: "bounced", to: u.to_address, error }));
+  }
   return NextResponse.json({ ok: true });
 }

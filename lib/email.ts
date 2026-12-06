@@ -2,6 +2,7 @@ import "server-only";
 import { Resend } from "resend";
 import { sql } from "@/lib/db";
 import { SITE_NAME, SITE_URL, OPERATOR_NAME } from "@/lib/site";
+import type { StaffSource } from "@/lib/validation/booking";
 
 // Lazily initialised so build-time static analysis doesn't fail without env vars.
 let _resend: Resend | null = null;
@@ -19,7 +20,8 @@ function fromAddress(): string {
   return from || `${SITE_NAME} <bookings@alpinecommunitybus.com.au>`;
 }
 
-export type EmailKind = "booking_confirmation" | "booking_cancelled" | "admin_cancel_notice" | "staff_invite";
+// admin_cancel_notice: older rows only (now staff_notice).
+export type EmailKind = "booking_confirmation" | "booking_cancelled" | "staff_notice" | "staff_invite";
 
 // ── Templating ──────────────────────────────────────────────
 
@@ -67,7 +69,7 @@ function detailRows(rows: Array<[string, string]>): string {
     ${rows
       .map(
         ([k, v]) => `<tr>
-          <td style="padding:8px 12px 8px 0;border-bottom:1px solid #F0F1F4;font-size:14px;color:#5E6470;vertical-align:top;white-space:nowrap;">${esc(k)}</td>
+          <td width="140" style="width:140px;padding:8px 12px 8px 0;border-bottom:1px solid #F0F1F4;font-size:14px;color:#5E6470;vertical-align:top;">${esc(k)}</td>
           <td style="padding:8px 0;border-bottom:1px solid #F0F1F4;font-size:15px;font-weight:bold;vertical-align:top;">${esc(v).replace(/\n/g, "<br>")}</td>
         </tr>`,
       )
@@ -76,7 +78,7 @@ function detailRows(rows: Array<[string, string]>): string {
 }
 
 function textRows(rows: Array<[string, string]>): string {
-  return rows.map(([k, v]) => `${k}: ${v}`).join("\n");
+  return rows.map(([k, v]) => `${k}: ${v.replace(/\n/g, "\n  ")}`).join("\n");
 }
 
 // ── Sending ─────────────────────────────────────────────────
@@ -95,15 +97,24 @@ export function routeEmail(
   return testTo ? { to: testTo, subject: `[TEST for ${to}] ${subject}` } : null;
 }
 
-/** Settings → "Hirer contact & reply email": where a hirer's Reply goes (bookings@ has no inbox). */
+/**
+ * The help address hirers are told to email, and where Reply goes (bookings@ has no inbox):
+ * Settings → "Hirer contact & reply email", else the HELP_EMAIL env var.
+ */
+export function helpAddress(setting: string | null | undefined, env: Record<string, string | undefined> = process.env): string | null {
+  return setting?.trim() || env.HELP_EMAIL?.trim() || null;
+}
+
 async function settingsReplyTo(): Promise<string | null> {
   try {
     const rows = (await sql`SELECT email_reply_to FROM system_settings LIMIT 1`) as Record<string, unknown>[];
-    return (rows[0]?.email_reply_to as string | null)?.trim() || null;
+    return helpAddress(rows[0]?.email_reply_to as string | null);
   } catch {
-    return null;
+    return helpAddress(null);
   }
 }
+
+export type EmailAttachment = { filename: string; content: Buffer };
 
 /**
  * Sends one email and records it in email_log. The Resend webhook later updates the
@@ -118,6 +129,7 @@ export async function sendEmail(opts: {
   text: string;
   bookingId?: string | null;
   replyTo?: string | null;
+  attachments?: EmailAttachment[];
 }): Promise<void> {
   let resendId: string | null = null;
   let error: string | null = null;
@@ -136,6 +148,7 @@ export async function sendEmail(opts: {
         html: opts.html,
         text: opts.text,
         ...(replyTo ? { replyTo } : {}),
+        ...(opts.attachments?.length ? { attachments: opts.attachments } : {}),
       });
       if (res.error) error = `${res.error.name}: ${res.error.message}`;
       resendId = res.data?.id ?? null;
@@ -160,81 +173,161 @@ export async function sendEmail(opts: {
 
 // ── Booking emails ──────────────────────────────────────────
 
+export interface BookingEmailDriver {
+  name: string;
+  mobile: string;          // display format, e.g. "0412 345 678"
+  address: string | null;  // null when the email may reach someone who shouldn't see it
+  licence: string;         // masked, e.g. "VIC licence ending 789"
+  licenceExpiry: string;   // "Mon 3 Mar 2033"
+}
+
 export interface BookingEmailData {
   bookingId: string;
   reference: string;
   contactName: string;
   contactMobile: string;
   contactEmail: string;
+  contactAddress: string | null;  // null for legacy rows, or when hidden (as for driver addresses)
   organisation: string | null;
-  driverNames: string[];  // main driver first
+  drivers: BookingEmailDriver[];  // main driver first
   pickupText: string;   // "Sat 3 Oct 2026, 10:00 am"
   returnText: string;
+  hireDays: number;
   destination: string;
   zoneName: string;
+  ratePerDay: number;
   amountDue: number;
   category: "a" | "c";
   isInvoicedOrg: boolean;
+  source: "online" | StaffSource;
+  replacesReference?: string | null;  // set on a booking that replaced another (date change)
   pickupLocation: { name: string; address: string; phone: string; hoursText: string } | null;
-  conditions: { version: number; content: string } | null;
+  conditions: { version: number; content: string; acceptedText: string } | null;
   replyTo: string | null;
 }
+
+const money = (n: number) => `$${n.toFixed(2)}`;
+const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
 function paymentLine(d: BookingEmailData): string {
   if (d.category === "c") return "No payment required.";
   if (d.isInvoicedOrg) return "Your organisation will be invoiced. No payment is needed at pickup.";
-  return `Amount due at pickup: $${d.amountDue.toFixed(2)}. Please bring this email and the driver's licence.`;
+  return `Amount due at pickup: ${money(d.amountDue)}. Please bring this email and the driver's licence.`;
 }
 
-function bookingRows(d: BookingEmailData): Array<[string, string]> {
+function costText(d: BookingEmailData): string {
+  if (d.category === "c") return "No charge";
+  // Legacy rows may not follow rate x days: then show the total only.
+  const breakdown =
+    Math.abs(d.ratePerDay * d.hireDays - d.amountDue) < 0.005 ? `\n${money(d.ratePerDay)} a day x ${plural(d.hireDays, "day")}` : "";
+  return `${money(d.amountDue)}${breakdown}`;
+}
+
+type Rows = Array<[string, string]>;
+
+function tripRows(d: BookingEmailData): Rows {
   return [
     ["Reference", d.reference],
     ["Pick up", d.pickupText],
     ["Return", d.returnText],
-    ["Destination", `${d.destination} (${d.zoneName})`],
-    ...(d.organisation ? [["Organisation", d.organisation] as [string, string]] : []),
-    ["Contact", d.contactName],
-    ["Mobile", d.contactMobile],
-    ["Email", d.contactEmail],
-    [d.driverNames.length > 1 ? "Drivers" : "Driver", d.driverNames.join("\n")],
+    ["Hire length", plural(d.hireDays, "day")],
+    ["Destination", d.destination],
+    ["Area", d.zoneName],
+    ["Cost", costText(d)],
   ];
 }
+
+function hirerRows(d: BookingEmailData): Rows {
+  const rows: Rows = [];
+  if (d.organisation) rows.push(["Organisation", d.organisation]);
+  rows.push(["Contact", d.contactName], ["Mobile", d.contactMobile], ["Email", d.contactEmail]);
+  if (d.contactAddress) rows.push(["Address", d.contactAddress]);
+  if (d.source === "paper") rows.push(["Booked by", "Your paper booking, entered by our staff"]);
+  else if (d.source !== "online") rows.push(["Booked by", "Alpine Community Bus staff, on your behalf"]);
+  return rows;
+}
+
+function driverTitle(i: number, count: number): string {
+  if (i === 0) return count > 1 ? "Main driver" : "Driver";
+  return count > 2 ? `Additional driver ${i}` : "Additional driver";
+}
+
+function driverRows(dr: BookingEmailDriver): Rows {
+  const rows: Rows = [["Name", dr.name], ["Mobile", dr.mobile]];
+  if (dr.address) rows.push(["Address", dr.address]);
+  rows.push(["Licence", dr.licence], ["Licence expires", dr.licenceExpiry]);
+  return rows;
+}
+
+const h2 = (t: string) => `<h2 style="font-size:17px;margin:24px 0 0;color:${NAVY};">${esc(t)}</h2>`;
 
 function locationBlock(d: BookingEmailData): { html: string; text: string } {
   const loc = d.pickupLocation;
   if (!loc) return { html: "", text: "" };
   const lines = [loc.name, loc.address, loc.phone ? `Phone ${loc.phone}` : "", `Hours: ${loc.hoursText}`].filter(Boolean);
   return {
-    html: `<h2 style="font-size:17px;margin:24px 0 8px;color:${NAVY};">Key pickup and return</h2>
-      <p style="margin:0;">${lines.map(esc).join("<br>")}</p>`,
-    text: `KEY PICKUP AND RETURN\n${lines.join("\n")}`,
+    html: `${h2("Where to pick up the key")}
+      <p style="margin:8px 0 0;">${lines.map(esc).join("<br>")}</p>`,
+    text: `WHERE TO PICK UP THE KEY\n${lines.join("\n")}`,
   };
 }
 
-export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: string, opts: { isChange?: boolean } = {}) {
+/** The short version for the email body: what the hirer needs on the day. */
+function pickupRows(d: BookingEmailData): Rows {
+  return [
+    ["Reference", d.reference],
+    ["Pick up", d.pickupText],
+    ["Return", d.returnText],
+    ["Destination", d.destination],
+    ["Cost", d.category === "c" ? "No charge" : money(d.amountDue)],
+  ];
+}
+
+function driverGroups(d: BookingEmailData) {
+  return d.drivers.map((dr, i) => ({ title: driverTitle(i, d.drivers.length), rows: driverRows(dr) }));
+}
+
+export function bookingPdfFilename(reference: string): string {
+  return `Alpine-Community-Bus-booking-${reference.replace(/[^A-Za-z0-9-]/g, "")}.pdf`;
+}
+
+/** The full booking (every form field + conditions) as a PDF, attached to the confirmation. */
+export async function bookingPdf(d: BookingEmailData): Promise<Uint8Array> {
+  const { renderBookingPdf } = await import("@/lib/booking-pdf");
+  return renderBookingPdf(d, { trip: tripRows(d), hirer: hirerRows(d), drivers: driverGroups(d), paymentLine: paymentLine(d) });
+}
+
+/** Builds the confirmation email without sending it (used by the sender, the tests and tests/email-preview.ts). */
+export function renderBookingConfirmation(
+  d: BookingEmailData,
+  manageUrl: string,
+  opts: { isChange?: boolean; hasPdf?: boolean } = {},
+): { subject: string; html: string; text: string } {
   const heading = opts.isChange ? "Your booking has been changed" : "Your booking is confirmed";
   const intro = opts.isChange
     ? "Your new dates are confirmed. This email replaces your previous confirmation: the old reference and link no longer work."
-    : "Thanks for booking the Alpine Community Bus. Keep this email; you'll need the reference when you pick up the key.";
+    : d.source === "paper"
+      ? "We've moved your paper booking into our new online booking system. Keep this email; you'll need the reference when you pick up the key."
+      : "Thanks for booking the Alpine Community Bus. Keep this email; you'll need the reference when you pick up the key.";
+  const attached = opts.hasPdf === false
+    ? ""
+    : "Your full booking details, drivers and the conditions you agreed to are in the attached PDF.";
+  const help = d.replyTo ? `Questions about your booking? Email ${d.replyTo}.` : "";
   const loc = locationBlock(d);
-  const conditionsHtml = d.conditions
-    ? `<h2 style="font-size:17px;margin:24px 0 8px;color:${NAVY};">Conditions of use</h2>
-       <p style="margin:0 0 8px;font-size:14px;color:#5E6470;">You agreed to these conditions when you booked.</p>
-       <div style="font-size:14px;line-height:1.6;background:#F5F6F8;border-radius:8px;padding:12px 16px;">${esc(d.conditions.content).replace(/\n/g, "<br>")}</div>`
-    : "";
 
   const html = layout(
     `${heading}: ${d.reference}`,
     `<h1 style="font-size:22px;margin:0 0 8px;color:${NAVY};">${esc(heading)}</h1>
      <p style="margin:0 0 8px;">Hi ${esc(d.contactName)},</p>
      <p style="margin:0;">${esc(intro)}</p>
-     ${detailRows(bookingRows(d))}
+     ${detailRows(pickupRows(d))}
      <p style="margin:0;padding:12px 16px;background:#FEF7E6;border-radius:8px;font-weight:bold;">${esc(paymentLine(d))}</p>
      ${loc.html}
-     <h2 style="font-size:17px;margin:24px 0 8px;color:${NAVY};">Need to change or cancel?</h2>
-     <p style="margin:0;">Use your private link below. Don't share it; anyone with it can change this booking.</p>
+     ${h2("Need to change or cancel?")}
+     <p style="margin:8px 0 0;">Use your private link below. Don't share it; anyone with it can change this booking.</p>
      ${button(manageUrl, "Manage my booking", AMBER)}
-     ${conditionsHtml}`,
+     ${attached ? `<p style="margin:0 0 8px;font-size:15px;">${esc(attached)}</p>` : ""}
+     ${help ? `<p style="margin:0;font-size:15px;">Questions about your booking? Email <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
   );
 
   const text = [
@@ -243,7 +336,7 @@ export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: st
     `Hi ${d.contactName},`,
     intro,
     "",
-    textRows(bookingRows(d)),
+    textRows(pickupRows(d)),
     "",
     paymentLine(d),
     "",
@@ -252,17 +345,31 @@ export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: st
     "NEED TO CHANGE OR CANCEL?",
     `Use your private link (don't share it): ${manageUrl}`,
     "",
-    d.conditions ? `CONDITIONS OF USE\n${d.conditions.content}` : "",
-  ].join("\n");
+    attached,
+    help,
+  ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
 
+  return { subject: `${opts.isChange ? "Booking changed" : "Booking confirmed"}: ${d.reference}`, html, text };
+}
+
+export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: string, opts: { isChange?: boolean } = {}) {
+  // A PDF failure shouldn't stop the confirmation: send without it rather than not at all.
+  let attachments: EmailAttachment[] = [];
+  try {
+    attachments = [{ filename: bookingPdfFilename(d.reference), content: Buffer.from(await bookingPdf(d)) }];
+  } catch (err) {
+    console.error("Booking PDF failed:", err);
+  }
+  const { subject, html, text } = renderBookingConfirmation(d, manageUrl, { ...opts, hasPdf: attachments.length > 0 });
   await sendEmail({
     kind: "booking_confirmation",
     to: d.contactEmail,
-    subject: `${opts.isChange ? "Booking changed" : "Booking confirmed"}: ${d.reference}`,
+    subject,
     html,
     text,
     bookingId: d.bookingId,
     replyTo: d.replyTo,
+    attachments,
   });
 }
 
@@ -297,17 +404,70 @@ export async function sendBookingCancelled(d: BookingEmailData, by: "customer" |
   });
 }
 
-export async function sendAdminCancellationNotice(to: string, d: BookingEmailData, adminUrl: string) {
-  const rows = bookingRows(d);
+// ── Staff notices (shared inbox) ────────────────────────────
+
+export type StaffNoticeEvent =
+  | { type: "new" }
+  | { type: "changed"; by: "customer" | "staff" }
+  | { type: "cancelled"; by: "customer" | "staff" }
+  | { type: "bounced"; to: string; error: string | null };
+
+export const SOURCE_LABELS: Record<BookingEmailData["source"], string> = {
+  online: "Online (public)",
+  waw: "WAW counter",
+  paper: "Paper booking (entered by admin)",
+  admin: "Taken by admin",
+};
+
+/** Short notice for staff: what happened, the key facts and a link to the booking in admin. */
+export function renderStaffNotice(d: BookingEmailData, e: StaffNoticeEvent, adminUrl: string): { subject: string; html: string; text: string } {
+  const when = `${d.pickupText} to ${d.returnText}`;
+  const { subject, heading, note } = (() => {
+    switch (e.type) {
+      case "new":
+        return { subject: `New booking ${d.reference}: ${d.pickupText}`, heading: "New booking", note: "" };
+      case "changed":
+        return {
+          subject: `Dates changed ${d.reference}: ${d.pickupText}`,
+          heading: e.by === "customer" ? "Hirer changed their dates" : "Dates changed by staff",
+          note: `${e.by === "customer" ? "Changed online using the manage link." : "Changed in admin; the hirer has been emailed."}${d.replacesReference ? ` This replaces ${d.replacesReference}, which is now cancelled.` : ""}`,
+        };
+      case "cancelled":
+        return e.by === "customer"
+          ? { subject: `Cancelled by hirer ${d.reference}`, heading: "Hirer cancelled their booking", note: "Cancelled online using the manage link. If a payment was taken, process any refund manually." }
+          : { subject: `Cancelled by staff ${d.reference}`, heading: "Booking cancelled by staff", note: "The hirer has been emailed." };
+      case "bounced":
+        return {
+          subject: `Confirmation not delivered ${d.reference}`,
+          heading: "The hirer didn't get their confirmation",
+          note: `The confirmation email to ${e.to} bounced${e.error ? ` (${e.error})` : ""}. Please phone the hirer to check their email address, then resend the confirmation from admin.`,
+        };
+    }
+  })();
+  const rows: Rows = [
+    ["Reference", d.reference],
+    ["Hirer", d.organisation ? `${d.organisation} (${d.contactName})` : d.contactName],
+    ["Mobile", d.contactMobile],
+    ["Email", d.contactEmail],
+    ["When", when],
+    ["Destination", d.destination],
+    ["Cost", d.category === "c" ? "No charge" : `${money(d.amountDue)}${d.isInvoicedOrg ? " (invoiced)" : ""}`],
+    ["Booked via", SOURCE_LABELS[d.source]],
+  ];
   const html = layout(
-    `Customer cancelled ${d.reference}`,
-    `<h1 style="font-size:20px;margin:0 0 8px;color:${NAVY};">A customer cancelled their booking</h1>
-     <p style="margin:0;">Cancelled online using the manage link. If a payment was taken, process any refund manually.</p>
+    subject,
+    `<h1 style="font-size:20px;margin:0 0 8px;color:${NAVY};">${esc(heading)}</h1>
+     ${note ? `<p style="margin:0;">${esc(note)}</p>` : ""}
      ${detailRows(rows)}
      ${button(adminUrl, "Open in admin")}`,
   );
-  const text = [`A customer cancelled their booking.`, "If a payment was taken, process any refund manually.", "", textRows(rows), "", adminUrl].join("\n");
-  await sendEmail({ kind: "admin_cancel_notice", to, subject: `Cancelled by customer: ${d.reference}`, html, text, bookingId: d.bookingId });
+  const text = [heading.toUpperCase(), note, "", textRows(rows), "", `Open in admin: ${adminUrl}`].filter((l, i) => l !== "" || i > 1).join("\n");
+  return { subject, html, text };
+}
+
+export async function sendStaffNotice(to: string, d: BookingEmailData, e: StaffNoticeEvent, adminUrl: string) {
+  const { subject, html, text } = renderStaffNotice(d, e, adminUrl);
+  await sendEmail({ kind: "staff_notice", to, subject, html, text, bookingId: d.bookingId });
 }
 
 // ── Staff ───────────────────────────────────────────────────

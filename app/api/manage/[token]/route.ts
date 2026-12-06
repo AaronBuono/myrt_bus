@@ -12,7 +12,7 @@ import { hashToken, looksLikeToken } from "@/lib/tokens";
 import { isOverlapViolation } from "@/lib/reference";
 import { rateLimit, clientKey } from "@/lib/rate-limit";
 import { melbourneToUtc } from "@/lib/time";
-import { sendConfirmationFor, notifyCancelled } from "@/lib/notifications";
+import { sendConfirmationFor, notifyCancelled, notifyStaff } from "@/lib/notifications";
 
 const LINK_EXPIRED =
   "This link no longer works. The booking may have been changed, cancelled or already picked up. Check your most recent confirmation email.";
@@ -80,7 +80,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
       const result = await modifyBookingDates(booking.id, p, "customer");
       if (!result.ok) return NextResponse.json({ error: LINK_EXPIRED }, { status: 404 });
 
-      after(() => sendConfirmationFor(result.bookingId, result.token, { isChange: true }));
+      after(() => Promise.all([
+        sendConfirmationFor(result.bookingId, result.token, { isChange: true }),
+        notifyStaff(result.bookingId, { type: "changed", by: "customer" }),
+      ]));
       return NextResponse.json({ modified: true, reference: result.reference, ...p });
     }
 

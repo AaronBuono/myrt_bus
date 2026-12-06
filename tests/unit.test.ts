@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { inflateSync } from "node:zlib";
 import { melbourneToUtc, todayInMelbourne, daysInclusive, fmtDateTime } from "@/lib/time";
 import {
   bookingSchema,
@@ -227,4 +228,120 @@ test("hire windows: pick-up in opening hours on open days, return in the return 
   assert.equal(hireWindowError({ ...ok, returnTime: "05:45" }, w)?.field, "returnTime");
   assert.equal(hireWindowError({ ...ok, returnTime: "23:15" }, w)?.field, "returnTime");
   assert.equal(hireWindowError({ ...ok, pickupTime: "03:00" }, { ...w, hours: [] }), null, "no key holder set up: pick-up unrestricted");
+});
+
+// ── Confirmation email + PDF ────────────────────────────────
+
+test("confirmation email is short: pickup essentials, manage link, help address, no driver details", async () => {
+  const { renderBookingConfirmation } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const d = { ...sampleBooking, destination: "Bright <b>& back</b>" };
+  const { subject, html, text } = renderBookingConfirmation(d, "https://example.com/manage/t");
+  assert.equal(subject, "Booking confirmed: ACB-7KQ3MX");
+  for (const s of ["ACB-7KQ3MX", "Fri 18 Dec 2026, 9:30 am", "Sat 19 Dec 2026, 4:00 pm", "$176.00", "WAW Credit Union", "attached PDF", "alpinecommunitybus@gmail.com"]) {
+    assert.ok(text.includes(s), `text has ${s}`);
+    assert.ok(html.includes(s), `html has ${s}`);
+  }
+  assert.ok(html.includes("https://example.com/manage/t"));
+  assert.ok(html.includes("Bright &lt;b&gt;&amp; back&lt;/b&gt;"), "user input escaped");
+  for (const s of ["John Rossi", "licence ending", "27 Delany Ave", "Drivers must be 21"]) {
+    assert.ok(!text.includes(s) && !html.includes(s), `${s} is only in the PDF`);
+  }
+  assert.ok(!/reply to this email/i.test(text));
+  assert.ok(!/—/.test(html + text), "no em dashes");
+
+  const noPdf = renderBookingConfirmation(d, "https://example.com/manage/t", { hasPdf: false }).text;
+  assert.ok(!noPdf.includes("attached PDF"));
+  const noHelp = renderBookingConfirmation({ ...d, replyTo: null }, "https://example.com/manage/t").text;
+  assert.ok(!noHelp.includes("Questions"));
+});
+
+test("confirmation email: change, paper booking, no charge", async () => {
+  const { renderBookingConfirmation } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const changed = renderBookingConfirmation({ ...sampleBooking, category: "c", amountDue: 0 }, "u", { isChange: true });
+  assert.equal(changed.subject, "Booking changed: ACB-7KQ3MX");
+  assert.match(changed.text, /^YOUR BOOKING HAS BEEN CHANGED/);
+  assert.match(changed.text, /Cost: No charge/);
+  assert.match(changed.text, /No payment required/);
+  assert.match(renderBookingConfirmation({ ...sampleBooking, source: "paper" }, "u").text, /moved your paper booking/);
+});
+
+/** pdf-lib draws text as hex strings inside Flate-compressed content streams. */
+function pdfContent(pdf: Uint8Array): string {
+  const raw = Buffer.from(pdf);
+  const out: string[] = [];
+  let i = 0;
+  while ((i = raw.indexOf("stream", i)) !== -1) {
+    const start = i + (raw[i + 6] === 0x0d ? 8 : 7);
+    const end = raw.indexOf("endstream", start);
+    if (end === -1) break;
+    try { out.push(inflateSync(raw.subarray(start, end)).toString("latin1")); } catch { /* not Flate */ }
+    i = end + 9;
+  }
+  return out.join("\n");
+}
+const pdfHasText = (pdf: Uint8Array, s: string) =>
+  pdfContent(pdf).includes(`<${Buffer.from(s, "latin1").toString("hex").toUpperCase()}`); // a line starting with s
+
+test("booking PDF holds every form detail and the conditions, with masked licences", async () => {
+  const { bookingPdf, bookingPdfFilename } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const pdf = await bookingPdf({ ...sampleBooking, source: "paper" });
+  assert.equal(Buffer.from(pdf.slice(0, 5)).toString(), "%PDF-");
+  for (const s of [
+    "Booking ACB-7KQ3MX", "Fri 18 Dec 2026, 9:30 am", "2 days", "Shepparton / Mansfield", "$176.00", "$88.00 a day x 2 days",
+    "Myrtleford Probus Club", "margaret@example.com", "12 Standish St, Myrtleford VIC 3737",
+    "Main driver", "Additional driver 1", "Additional driver 2", "John Rossi", "0438 555 010", "27 Delany Ave, Bright VIC 3741",
+    "VIC licence ending 512", "Fri 9 Aug 2030", "Your paper booking, entered by our staff",
+    "Conditions of use", "2. Return the bus with a full tank of fuel.",
+  ]) {
+    assert.ok(pdfHasText(pdf, s), `PDF has ${s}`);
+  }
+  assert.equal(bookingPdfFilename("ACB-7KQ3MX"), "Alpine-Community-Bus-booking-ACB-7KQ3MX.pdf");
+});
+
+test("booking PDF copes with long conditions and characters the PDF font can't draw", async () => {
+  const { bookingPdf } = await import("@/lib/email");
+  const { pdfSafe } = await import("@/lib/booking-pdf");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  assert.equal(pdfSafe("Zoë – “Nguyễn” 🚌"), "Zoë – “Nguy?n” ?");
+  const long = Array.from({ length: 120 }, (_, i) => `${i + 1}. A condition with quite a lot of words in it so that it wraps over more than one line.`).join("\n");
+  const pdf = await bookingPdf({ ...sampleBooking, contactName: "Nguyễn 🚌", conditions: { ...sampleBooking.conditions!, content: long } });
+  const { PDFDocument } = await import("pdf-lib");
+  const pages = (await PDFDocument.load(pdf)).getPageCount();
+  assert.ok(pages >= 3, `long conditions run over pages (${pages})`);
+  assert.ok(pdfHasText(pdf, "120. A condition with"), "last condition drawn");
+});
+
+test("help address: Settings first, then HELP_EMAIL", async () => {
+  const { helpAddress } = await import("@/lib/email");
+  assert.equal(helpAddress(" help@x.au ", { HELP_EMAIL: "env@x.au" }), "help@x.au");
+  assert.equal(helpAddress(null, { HELP_EMAIL: " env@x.au " }), "env@x.au");
+  assert.equal(helpAddress("", {}), null);
+});
+
+test("staff notices: short, say what happened and how it was booked, link to admin", async () => {
+  const { renderStaffNotice } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const url = "https://alpinecommunitybus.com.au/admin?section=bookings&bookingId=x";
+
+  const n = renderStaffNotice(sampleBooking, { type: "new" }, url);
+  assert.equal(n.subject, "New booking ACB-7KQ3MX: Fri 18 Dec 2026, 9:30 am");
+  for (const s of ["Myrtleford Probus Club (Margaret Smith)", "0412 345 678", "Fri 18 Dec 2026, 9:30 am to Sat 19 Dec 2026, 4:00 pm", "$176.00", "Online (public)", url]) {
+    assert.ok(n.text.includes(s), `notice has ${s}`);
+  }
+  assert.ok(!n.text.includes("12 Standish") && !n.text.includes("licence"), "no addresses or licences");
+
+  const paper = renderStaffNotice({ ...sampleBooking, source: "paper" }, { type: "new" }, url);
+  assert.match(paper.text, /Booked via: Paper booking/);
+  const changed = renderStaffNotice({ ...sampleBooking, replacesReference: "ACB-OLD123" }, { type: "changed", by: "customer" }, url);
+  assert.match(changed.subject, /^Dates changed ACB-7KQ3MX/);
+  assert.match(changed.text, /replaces ACB-OLD123/);
+  assert.match(renderStaffNotice(sampleBooking, { type: "cancelled", by: "customer" }, url).subject, /^Cancelled by hirer/);
+  assert.match(renderStaffNotice(sampleBooking, { type: "cancelled", by: "staff" }, url).subject, /^Cancelled by staff/);
+  const bounced = renderStaffNotice(sampleBooking, { type: "bounced", to: "m@x.com", error: "Mailbox full" }, url);
+  assert.equal(bounced.subject, "Confirmation not delivered ACB-7KQ3MX");
+  assert.match(bounced.text, /to m@x\.com bounced \(Mailbox full\)\. Please phone the hirer/);
+  assert.ok(!/—/.test(n.html + changed.html + bounced.html));
 });

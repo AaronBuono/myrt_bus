@@ -1,12 +1,12 @@
 import { sql } from "@/lib/db";
 import { generateReference, isReferenceCollision } from "@/lib/reference";
 import { createManageToken } from "@/lib/tokens";
-import { melbourneToUtc, daysInclusive, fmtDateTime } from "@/lib/time";
-import { formatAuMobile } from "@/lib/validation/booking";
+import { melbourneToUtc, daysInclusive, fmtDateTime, fmtIsoDateShort, isoDate } from "@/lib/time";
+import { formatAuMobile, maskLicence } from "@/lib/validation/booking";
 import type { BookingData, StaffSource } from "@/lib/validation/booking";
 import { summariseHours, type HireWindows } from "@/lib/hours";
 import { actorId, actorLabel, type AuditActor } from "@/lib/audit";
-import type { BookingEmailData } from "@/lib/email";
+import { helpAddress, type BookingEmailData } from "@/lib/email";
 
 type Row = Record<string, unknown>;
 
@@ -386,11 +386,24 @@ export async function getAdminNotifyEmails(): Promise<string[]> {
 export async function getBookingEmailData(bookingId: string): Promise<BookingEmailData | null> {
   const [rows, loc, hours] = await Promise.all([
     sql`
-      SELECT b.id, b.reference, b.contact_person, b.contact_phone, b.booker_email, b.organisation_name,
-             b.pickup_at, b.return_at, b.destination, b.zone_name, b.amount_due, b.category, b.is_invoiced_org,
+      SELECT b.id, b.reference, b.contact_person, b.contact_phone, b.booker_email, b.contact_address, b.organisation_name,
+             b.pickup_at, b.return_at, b.start_date, b.end_date, b.destination, b.zone_name, b.rate_per_day, b.amount_due,
+             b.category, b.is_invoiced_org, b.source, b.conditions_accepted_at, ob.reference AS replaces_reference,
+             -- Staff booking for a hirer with no email: the confirmation goes to the staff member.
+             -- Only PII roles (admin, lions_staff) may see home addresses, as in canSeePii().
+             (b.on_behalf AND LOWER(b.booker_email) = LOWER(u.email)
+               AND u.role NOT IN ('admin', 'lions_staff')) AS hide_addresses,
              c.version AS conditions_version, c.content AS conditions_content, s.email_reply_to,
-             ARRAY(SELECT full_name FROM booking_drivers WHERE booking_id = b.id ORDER BY position) AS driver_names
+             COALESCE((
+               SELECT json_agg(json_build_object(
+                        'name', d.full_name, 'mobile', d.mobile, 'address', d.home_address,
+                        'licenceNumber', d.licence_number, 'licenceState', d.licence_state,
+                        'licenceExpiry', to_char(d.licence_expiry, 'YYYY-MM-DD')) ORDER BY d.position)
+               FROM booking_drivers d WHERE d.booking_id = b.id
+             ), '[]'::json) AS drivers
       FROM bookings b
+      LEFT JOIN bookings ob ON ob.id = b.replaces_booking_id
+      LEFT JOIN users u ON u.id = b.created_by_user_id
       LEFT JOIN conditions_of_use c ON c.id = b.conditions_version_id
       LEFT JOIN LATERAL (SELECT email_reply_to FROM system_settings LIMIT 1) s ON TRUE
       WHERE b.id = ${bookingId}::uuid
@@ -404,6 +417,8 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
   ]);
   const r = rows[0];
   if (!r) return null;
+  const showAddresses = !r.hide_addresses;
+  const drivers = (typeof r.drivers === "string" ? JSON.parse(r.drivers) : r.drivers) as Array<Record<string, string | null>>;
 
   return {
     bookingId: r.id as string,
@@ -411,15 +426,26 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
     contactName: r.contact_person as string,
     contactMobile: formatAuMobile(r.contact_phone as string),
     contactEmail: r.booker_email as string,
+    contactAddress: showAddresses ? ((r.contact_address as string | null) || null) : null,
     organisation: (r.organisation_name as string | null) ?? null,
-    driverNames: (r.driver_names as string[] | null) ?? [],
+    drivers: drivers.map((d) => ({
+      name: d.name ?? "",
+      mobile: formatAuMobile(d.mobile),
+      address: showAddresses ? d.address || null : null,
+      licence: `${d.licenceState ? `${d.licenceState} licence` : "Licence"} ${maskLicence(d.licenceNumber ?? "")}`,
+      licenceExpiry: d.licenceExpiry ? fmtIsoDateShort(d.licenceExpiry) : "Not recorded",
+    })),
     pickupText: fmtDateTime(r.pickup_at),
     returnText: fmtDateTime(r.return_at),
+    hireDays: daysInclusive(isoDate(r.start_date), isoDate(r.end_date)),
     destination: r.destination as string,
     zoneName: r.zone_name as string,
+    ratePerDay: Number(r.rate_per_day),
     amountDue: Number(r.amount_due),
     category: r.category as "a" | "c",
     isInvoicedOrg: r.is_invoiced_org as boolean,
+    source: r.source as BookingEmailData["source"],
+    replacesReference: (r.replaces_reference as string | null) ?? null,
     pickupLocation: loc[0]
       ? {
           name: loc[0].bank_name as string,
@@ -436,9 +462,9 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
         }
       : null,
     conditions: r.conditions_content
-      ? { version: Number(r.conditions_version), content: r.conditions_content as string }
+      ? { version: Number(r.conditions_version), content: r.conditions_content as string, acceptedText: fmtDateTime(r.conditions_accepted_at) }
       : null,
-    replyTo: (r.email_reply_to as string | null) ?? null,
+    replyTo: helpAddress(r.email_reply_to as string | null),
   };
 }
 

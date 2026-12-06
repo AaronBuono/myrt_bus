@@ -27,7 +27,7 @@ import { periodSchema, fieldErrors } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
 import { logAudit } from "@/lib/audit";
 import { sendStaffInvite } from "@/lib/email";
-import { sendConfirmationFor, notifyCancelled } from "@/lib/notifications";
+import { sendConfirmationFor, notifyCancelled, notifyStaff } from "@/lib/notifications";
 import { SITE_URL } from "@/lib/site";
 
 const inviteUrl = (token: string) => `${SITE_URL}/login?mode=signup&invite=${token}`;
@@ -95,7 +95,10 @@ export async function modifyBookingAction(_prev: ActionState, formData: FormData
 
   const { bookingId, token } = result;
   if (formData.get("notify") !== "false") {
-    after(() => sendConfirmationFor(bookingId, token, { isChange: true }));
+    after(() => Promise.all([
+      sendConfirmationFor(bookingId, token, { isChange: true }),
+      notifyStaff(bookingId, { type: "changed", by: "staff" }),
+    ]));
   }
   revalidateBookings();
   redirect(`/admin?section=bookings&bookingId=${bookingId}`);

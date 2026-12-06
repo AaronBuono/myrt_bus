@@ -108,14 +108,14 @@ export default async function SettingsSection() {
             <p className="text-xs text-[#5E6470] mt-1">0 = customers can change or cancel online any time before pickup.</p>
           </div>
           <div>
-            <label className="form-label">Cancellation notices to</label>
+            <label className="form-label">Booking notices to</label>
             <input
               name="admin_notify_email"
               defaultValue={(settings?.admin_notify_email as string) ?? ""}
               placeholder="All active admins"
               className="form-input"
             />
-            <p className="text-xs text-[#5E6470] mt-1">Comma-separated. Leave blank to email every active admin.</p>
+            <p className="text-xs text-[#5E6470] mt-1">New bookings, date changes, cancellations and confirmations that bounce. Comma-separated. Leave blank to email every active admin.</p>
           </div>
           <div className="sm:col-span-2">
             <button type="submit" className="btn-primary">Save Settings</button>

@@ -16,7 +16,7 @@ import {
   getCurrentConditions,
   getHireWindows,
 } from "@/lib/queries/booking";
-import { updateOpeningHour, recordPickup, recordReturn, getDayView, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
+import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
   createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
 import { rateLimit } from "@/lib/rate-limit";
 import { getUserByAuthId } from "@/lib/auth";
@@ -153,7 +153,11 @@ test("additional drivers are stored in order, copied on a date change, and named
   assert.equal(rows[1].mobile, "+61412111222");
 
   const email = await getBookingEmailData(b.id);
-  assert.deepEqual(email?.driverNames, ["Test Driver", "Second Driver", "Third Driver"]);
+  assert.deepEqual(email?.drivers.map((d) => d.name), ["Test Driver", "Second Driver", "Third Driver"]);
+  assert.deepEqual(email?.drivers[1], {
+    name: "Second Driver", mobile: "0412 111 222", address: "2 Other St, Bright",
+    licence: "NSW licence ending 234", licenceExpiry: "Sat 1 Jan 2033",
+  });
 
   const detail = await getBookingDetail(b.id);
   assert.equal(detail?.driver_name, "Test Driver", "main driver only, no duplicate rows");
@@ -311,6 +315,34 @@ test("email data has Melbourne times, pickup hours and the accepted conditions",
   assert.equal(d.contactMobile, "0412 345 678");
   assert.match(d.pickupLocation?.hoursText ?? "", /^Mon–Fri 9:00 am – 5:00 pm/);
   assert.equal(d.conditions?.version, 1);
+  assert.match(d.conditions?.acceptedText ?? "", /\d{4}/);
+  assert.equal(d.contactAddress, "1 Test St, Myrtleford");
+  assert.equal(d.hireDays, 1);
+  assert.equal(d.amountDue, d.ratePerDay, "one day at the zone rate");
+  assert.equal(d.source, "online");
+  assert.equal(d.drivers[0].licence, "VIC licence ending 789", "licence number masked");
+});
+
+test("a staff booking emailed to the staff member leaves out home addresses", async () => {
+  const b = await makeBooking({ startDate: "2031-12-08", endDate: "2031-12-09", contactEmail: "wendy@example.com" }, { userId: staff.id, label: "Wendy (WAW)", source: "waw" });
+  const d = await getBookingEmailData(b.id);
+  assert.ok(d);
+  assert.equal(d.source, "waw");
+  assert.equal(d.hireDays, 2);
+  assert.equal(d.contactAddress, null);
+  assert.equal(d.drivers[0].address, null);
+
+  const c = await makeBooking({ startDate: "2031-12-15", endDate: "2031-12-15", contactEmail: "hirer@example.com" }, { userId: staff.id, label: "Wendy (WAW)", source: "waw" });
+  const e = await getBookingEmailData(c.id);
+  assert.equal(e?.contactAddress, "1 Test St, Myrtleford", "hirer's own email: addresses shown");
+
+  // An admin may see addresses, so a paper booking emailed to the admin keeps them.
+  const [admin] = await sql`INSERT INTO users (display_name, email, role) VALUES ('Email Admin', 'email-admin@example.com', 'admin') RETURNING id`;
+  const p = await makeBooking({ startDate: "2031-12-22", endDate: "2031-12-22", contactEmail: "email-admin@example.com" }, { userId: admin.id as string, label: "Email Admin", source: "paper" });
+  const f = await getBookingEmailData(p.id);
+  assert.equal(f?.source, "paper");
+  assert.equal(f?.contactAddress, "1 Test St, Myrtleford");
+  assert.equal(f?.drivers[0].address, "1 Test St, Myrtleford");
 });
 
 test("rate limiter counts within a window", async () => {
@@ -431,4 +463,32 @@ test("hire windows come from the opening hours and the return window setting", a
   await updateOpeningHour(bank.id as string, 6, true, "10:00", "14:00");
   const sun = (await getHireWindows()).hours.filter((h) => h.dayOfWeek === 6);
   assert.deepEqual(sun, [{ dayOfWeek: 6, isOpen: true, openingTime: "10:00", closingTime: "14:00" }]);
+});
+
+test("email delivery status: never goes backwards, reports the change once", async () => {
+  const b = await makeBooking({ startDate: "2032-06-01", endDate: "2032-06-01" });
+  await sql`INSERT INTO email_log (booking_id, kind, to_address, subject, resend_email_id, status)
+            VALUES (${b.id}::uuid, 'booking_confirmation', 'x@example.com', 'Booking confirmed', 're_bounce_1', 'sent')`;
+  assert.deepEqual(await recordEmailStatus("re_unknown", "delivered", null), { known: false, updated: null });
+
+  const bounced = await recordEmailStatus("re_bounce_1", "bounced", "Mailbox does not exist");
+  assert.equal(bounced.known, true);
+  assert.deepEqual(bounced.updated, { booking_id: b.id, kind: "booking_confirmation", to_address: "x@example.com", old_status: "sent" });
+
+  const late = await recordEmailStatus("re_bounce_1", "delivered", null);
+  assert.deepEqual(late, { known: true, updated: null }, "a late 'delivered' doesn't overwrite 'bounced'");
+  const [row] = await sql`SELECT status, error FROM email_log WHERE resend_email_id = 're_bounce_1'`;
+  assert.deepEqual(row, { status: "bounced", error: "Mailbox does not exist" });
+
+  const again = await recordEmailStatus("re_bounce_1", "bounced", null);
+  assert.equal(again.updated?.old_status, "bounced", "a repeat bounce is visible as already bounced (no second notice)");
+});
+
+test("a date change's email data names the booking it replaced", async () => {
+  const b = await makeBooking({ startDate: "2032-06-10", endDate: "2032-06-10" });
+  const r = await modifyBookingDates(b.id, { startDate: "2032-06-11", endDate: "2032-06-11", pickupTime: "09:00", returnTime: "12:00" }, "customer");
+  assert.ok(r.ok);
+  const d = await getBookingEmailData(r.bookingId);
+  assert.equal(d?.replacesReference, b.reference);
+  assert.equal((await getBookingEmailData(b.id))?.replacesReference, null);
 });
