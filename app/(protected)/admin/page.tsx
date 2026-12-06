@@ -23,6 +23,7 @@ type SearchParams = Promise<{
   invite?: string;
   bookingId?: string;
   date?: string;
+  month?: string;
   modify?: string;
   kind?: string;
 }>;
@@ -37,7 +38,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
       <AdminNav section={section} />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
         {section === "dashboard" && <DashboardSection basePath="/admin" />}
-        {section === "day" && <DaySection date={params.date} showPii canAct basePath="/admin" />}
+        {section === "day" && <DaySection date={params.date} month={params.month} showPii canAct basePath="/admin" />}
         {section === "bookings" && (
           <BookingsSection
             source={params.source}

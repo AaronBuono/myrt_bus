@@ -199,6 +199,20 @@ export async function getDayView(date: string) {
   `) as Row[];
 }
 
+/** Active and completed bookings whose Melbourne pick-up..return dates touch [from, to] (month calendar). */
+export async function getCalendarBookings(from: string, to: string) {
+  return (await sql`
+    SELECT b.id, b.reference, b.status, b.booker_name, b.pickup_at, b.return_at,
+           (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date::text AS start_day,
+           (b.return_at AT TIME ZONE 'Australia/Melbourne')::date::text AS end_day
+    FROM bookings b
+    WHERE b.status IN ('confirmed', 'picked_up', 'returned')
+      AND (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date <= ${to}::date
+      AND ((b.return_at AT TIME ZONE 'Australia/Melbourne')::date >= ${from}::date OR b.status = 'picked_up')
+    ORDER BY b.pickup_at ASC
+  `) as Row[];
+}
+
 /** Returns false if the booking wasn't in a state that allows pickup. */
 export async function recordPickup(bookingId: string, data: {
   userId: string; userLabel: string; odometerOut: number; licenceSighted: boolean; keyHandedOver: boolean;

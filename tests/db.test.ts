@@ -16,7 +16,7 @@ import {
   getCurrentConditions,
   getHireWindows,
 } from "@/lib/queries/booking";
-import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
+import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, getCalendarBookings, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
   createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
 import { rateLimit } from "@/lib/rate-limit";
 import { getUserByAuthId } from "@/lib/auth";
@@ -279,6 +279,19 @@ test("customer cancellation kills the link and frees the dates", async () => {
   assert.equal(await getManageableBooking(hashToken(b.token)), null);
   assert.ok(!(await getUnavailableDates()).includes("2031-10-01"));
   await makeBooking({ startDate: "2031-10-01", endDate: "2031-10-01" }); // dates reusable
+});
+
+test("month calendar lists bookings touching the month, not cancelled ones", async () => {
+  const kept = await makeBooking({ startDate: "2032-07-30", endDate: "2032-08-02" });
+  const gone = await makeBooking({ startDate: "2032-08-10", endDate: "2032-08-10" });
+  assert.equal(await cancelBooking(gone.id, "customer"), true);
+  const rows = await getCalendarBookings("2032-08-01", "2032-08-31");
+  const mine = rows.find((r) => r.id === kept.id);
+  assert.ok(mine, "booking that starts in July still shows in August");
+  assert.equal(mine.start_day, "2032-07-30");
+  assert.equal(mine.end_day, "2032-08-02");
+  assert.ok(!rows.some((r) => r.id === gone.id));
+  assert.ok(!(await getCalendarBookings("2032-09-01", "2032-09-30")).some((r) => r.id === kept.id));
 });
 
 test("pickup and return at the counter", async () => {
