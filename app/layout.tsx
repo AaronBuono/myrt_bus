@@ -2,7 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { DM_Sans } from "next/font/google";
 import "./globals.css";
 import MotionProvider from "@/components/MotionProvider";
-import { SITE_NAME, SITE_URL, SITE_DESCRIPTION } from "@/lib/site";
+import { SITE_NAME, SITE_URL, SITE_DESCRIPTION, IS_TEST_SITE } from "@/lib/site";
 
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans" });
 
@@ -20,6 +20,8 @@ export const metadata: Metadata = {
     title: SITE_NAME,
     description: SITE_DESCRIPTION,
   },
+  // Staging and previews must never show up in search results.
+  ...(IS_TEST_SITE && { robots: { index: false, follow: false } }),
 };
 
 export const viewport: Viewport = {
@@ -34,6 +36,11 @@ export default function RootLayout({
   return (
     <html lang="en-AU" className={dmSans.variable}>
       <body>
+        {IS_TEST_SITE && (
+          <div role="note" className="bg-red-700 text-white text-center font-bold px-4 py-2" style={{ fontSize: 16 }}>
+            TEST SITE: bookings made here are not real and the bus will not be held for you.
+          </div>
+        )}
         <MotionProvider>{children}</MotionProvider>
       </body>
     </html>

@@ -127,6 +127,8 @@ The booking detail (`BookingsSection` → `BookingDetailSection`) takes a `viewe
 - `ResendConfirmationBtn.tsx`, `ModifyDatesForm.tsx`, `PickupForm.tsx`, `ReturnForm.tsx` — client components using `useActionState`
 - `ClickableRow.tsx` — client component; wraps a `<tr>` with router navigation on click, skipping clicks on buttons/links/forms
 
+Every non-production deployment (`IS_TEST_SITE` in [lib/site.ts](lib/site.ts), i.e. `VERCEL_ENV !== "production"`, including local dev) shows a red "TEST SITE" banner on every page and is `noindex` (robots meta in `app/layout.tsx` + `X-Robots-Tag` from `next.config.ts`).
+
 **Neon null parameter gotcha:** when filtering with optional parameters in tagged-template SQL, always cast nullable params explicitly (e.g. `${value ?? null}::text`) — bare `null` causes a "could not determine data type" error because PostgreSQL can't infer the type of an untyped `$N` parameter.
 
 ### Booking Wizard Components

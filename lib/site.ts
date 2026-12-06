@@ -13,3 +13,9 @@ export const OPERATOR_NAME = "Lions Club of Myrtleford";
 
 /** Server-side only. Online booking is closed unless BOOKINGS_OPEN=true (set per Vercel environment). */
 export const BOOKINGS_OPEN = process.env.BOOKINGS_OPEN === "true";
+
+/**
+ * Server-side only. True on every deployment that isn't the live site (Vercel previews such as
+ * staging, and local dev): shows the "test site" banner and tells search engines not to index.
+ */
+export const IS_TEST_SITE = process.env.VERCEL_ENV !== "production";
