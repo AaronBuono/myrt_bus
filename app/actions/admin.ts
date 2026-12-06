@@ -211,13 +211,22 @@ export async function upsertOrgAction(formData: FormData) {
   redirect("/admin?section=orgs");
 }
 
-export async function deleteOrgAction(formData: FormData) {
+export async function deleteOrgAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireRole("admin");
   const id = formData.get("id") as string;
-  if (!id) return;
-  await deleteOrganisation(id);
+  if (!id) return { error: "Missing organisation." };
+  try {
+    await deleteOrganisation(id);
+  } catch (e) {
+    // 23503 = foreign key violation: bookings (or flags/invoices) still point at this org.
+    if ((e as { code?: string })?.code === "23503") {
+      return { error: "Can't delete: bookings are linked to this organisation." };
+    }
+    throw e;
+  }
   await logAudit({ actor: user, entityType: "organisation", entityId: id, action: "deleted" });
   revalidatePath("/admin");
+  return { ok: true };
 }
 
 // ── Staff ────────────────────────────────────────────────────

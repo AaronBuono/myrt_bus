@@ -1,5 +1,6 @@
 import { getOrganisations } from "@/lib/queries/admin";
-import { upsertOrgAction, deleteOrgAction } from "@/app/actions/admin";
+import { upsertOrgAction } from "@/app/actions/admin";
+import DeleteOrgBtn from "@/components/admin/DeleteOrgBtn";
 import Link from "next/link";
 
 function fmtDate(d: unknown) {
@@ -202,20 +203,7 @@ export default async function OrgsSection({ editId, create }: Props) {
                       >
                         Edit
                       </Link>
-                      <form action={deleteOrgAction}>
-                        <input type="hidden" name="id" value={org.id as string} />
-                        <button
-                          type="submit"
-                          className="text-xs text-red-500 hover:text-red-700 font-semibold"
-                          onClick={(e) => {
-                            if (!confirm(`Delete "${org.name as string}"? This cannot be undone.`)) {
-                              e.preventDefault();
-                            }
-                          }}
-                        >
-                          Delete
-                        </button>
-                      </form>
+                      <DeleteOrgBtn orgId={org.id as string} orgName={org.name as string} />
                     </div>
                   </td>
                 </tr>
