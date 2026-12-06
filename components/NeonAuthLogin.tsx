@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createAuthClient } from "@neondatabase/auth/next";
 import {
-  MIN_PASSWORD_LENGTH,
   authCall,
   authErrorMessage,
   isEmailNotVerified,
@@ -49,10 +48,6 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
     const t = setTimeout(() => setCooldown((c) => c - 1), 1000);
     return () => clearTimeout(t);
   }, [cooldown]);
-
-  const passwordHint = password && password.length < MIN_PASSWORD_LENGTH
-    ? `${MIN_PASSWORD_LENGTH - password.length} more character${MIN_PASSWORD_LENGTH - password.length === 1 ? "" : "s"} needed.`
-    : null;
 
   // Neon Auth verifies email with a one-time code. It doesn't send one by itself on sign-up or
   // sign-in (the branch's "verify email on sign-up/sign-in" settings are off), so we always ask.
@@ -322,9 +317,7 @@ export function NeonAuthLogin({ initialMode, invite }: { initialMode?: "signin" 
               placeholder="Choose a password"
               aria-describedby="password-hint"
             />
-            <p id="password-hint" className={`text-sm mt-1 ${passwordHint ? "text-[#B45309]" : "text-[#5E6470]"}`}>
-              {passwordHint ?? `At least ${MIN_PASSWORD_LENGTH} characters.`}
-            </p>
+            <p id="password-hint" className="text-sm text-[#5E6470] mt-1">8 characters minimum.</p>
           </div>
           <div>
             <label className="form-label">Confirm password</label>
