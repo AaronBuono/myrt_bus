@@ -20,6 +20,8 @@ export interface BookingResult {
   destination: string;
   zoneName: string;
   contactEmail: string;
+  /** Active pick-up location from Settings (bank record); null if none is set. */
+  pickupPlace: { name: string; address: string } | null;
 }
 
 export interface ConditionsInfo {
