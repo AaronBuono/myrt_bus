@@ -19,6 +19,7 @@ import {
 import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, getCalendarBookings, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
   createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
 import { rateLimit } from "@/lib/rate-limit";
+import { createBlockout, updateBlockout, deleteBlockout, getBlockoutsBetween, getBookingsClashingWith, getBusDetails, updateBusDetails } from "@/lib/queries/bus";
 import { getUserByAuthId } from "@/lib/auth";
 import { hashToken } from "@/lib/tokens";
 import { isOverlapViolation, isReferenceCollision } from "@/lib/reference";
@@ -504,4 +505,82 @@ test("a date change's email data names the booking it replaced", async () => {
   const d = await getBookingEmailData(r.bookingId);
   assert.equal(d?.replacesReference, b.reference);
   assert.equal((await getBookingEmailData(b.id))?.replacesReference, null);
+});
+
+test("a bus block-out stops every kind of booking on those days, and shows as unavailable", async () => {
+  const bo = await createBlockout({ startDate: "2032-03-10", endDate: "2032-03-12", reason: "maintenance", notes: "Service" }, staff.id);
+
+  const unavailable = await getUnavailableDates();
+  for (const d of ["2032-03-10", "2032-03-11", "2032-03-12"]) assert.ok(unavailable.includes(d), `${d} greyed out`);
+  assert.ok(!unavailable.includes("2032-03-13"));
+
+  // Any overlap is refused, with the same error as a double booking.
+  await assert.rejects(makeBooking({ startDate: "2032-03-12", endDate: "2032-03-12" }), (err) => isOverlapViolation(err));
+  await assert.rejects(makeBooking({ startDate: "2032-03-09", endDate: "2032-03-13" }), (err) => isOverlapViolation(err));
+  await assert.rejects(
+    makeBooking({ startDate: "2032-03-11", endDate: "2032-03-11" }, { userId: staff.id, label: staff.displayName, source: "paper" }),
+    (err) => isOverlapViolation(err),
+    "paper bookings too",
+  );
+  // The days either side are fine: return late the night before, pick up early the morning after.
+  await makeBooking({ startDate: "2032-03-09", endDate: "2032-03-09", pickupTime: "09:00", returnTime: "23:30" });
+  const after = await makeBooking({ startDate: "2032-03-13", endDate: "2032-03-13", pickupTime: "06:00", returnTime: "10:00" });
+
+  // A date change into the block-out is refused and changes nothing.
+  await assert.rejects(
+    modifyBookingDates(after.id, { startDate: "2032-03-12", endDate: "2032-03-13", pickupTime: "09:00", returnTime: "10:00" }, "customer"),
+    (err) => isOverlapViolation(err),
+  );
+  assert.ok(await getManageableBooking(hashToken(after.token)), "booking untouched");
+
+  // Pickup and return at the counter still work for a booking next to a block-out.
+  assert.equal(await recordPickup(after.id, { userId: staff.id, userLabel: "W", odometerOut: 100, licenceSighted: true, keyHandedOver: true }), true);
+
+  const between = await getBlockoutsBetween("2032-03-01", "2032-03-31");
+  assert.deepEqual(between.map((b) => [b.id, b.reason]), [[bo, "maintenance"]]);
+
+  // Removing it frees the days.
+  assert.ok(await deleteBlockout(bo));
+  await makeBooking({ startDate: "2032-03-11", endDate: "2032-03-11" });
+});
+
+test("a block-out can't cover an active booking, but can cover a cancelled one", async () => {
+  const live = await makeBooking({ startDate: "2032-04-05", endDate: "2032-04-06" });
+  const gone = await makeBooking({ startDate: "2032-04-20", endDate: "2032-04-20" });
+  assert.equal(await cancelBooking(gone.id, "customer"), true);
+
+  await assert.rejects(
+    createBlockout({ startDate: "2032-04-06", endDate: "2032-04-08", reason: "tyres", notes: null }, staff.id),
+    (err) => isOverlapViolation(err),
+  );
+  const clashes = await getBookingsClashingWith("2032-04-06", "2032-04-08");
+  assert.deepEqual(clashes.map((c) => c.reference), [live.reference], "names the booking in the way");
+
+  await createBlockout({ startDate: "2032-04-20", endDate: "2032-04-20", reason: "other", notes: null }, staff.id);
+
+  // Extending an existing block-out over a booking is refused too.
+  const bo = await createBlockout({ startDate: "2032-04-08", endDate: "2032-04-09", reason: "repair", notes: "Hail" }, staff.id);
+  await assert.rejects(
+    updateBlockout(bo, { startDate: "2032-04-06", endDate: "2032-04-09", reason: "repair", notes: "Hail" }),
+    (err) => isOverlapViolation(err),
+  );
+  assert.equal(await updateBlockout(bo, { startDate: "2032-04-08", endDate: "2032-04-15", reason: "repair", notes: "Panel shop" }), true);
+  const [row] = await getBlockoutsBetween("2032-04-15", "2032-04-15");
+  assert.equal(row.notes, "Panel shop");
+});
+
+test("bus details: one row, saved and read back", async () => {
+  const empty = await getBusDetails();
+  assert.equal(empty.make, null);
+  await updateBusDetails({
+    make: "Toyota", model: "HiAce Commuter", year: 2019, rego: "ABC123", fleetNumber: null, notes: null,
+    lastServiceDate: "2026-11-02", lastServiceNotes: "60,000 km", lastTyreDate: null, lastTyreNotes: null,
+  }, staff.id);
+  const bus = await getBusDetails();
+  assert.equal(bus.model, "HiAce Commuter");
+  assert.equal(bus.year, 2019);
+  assert.equal(bus.lastServiceDate, "2026-11-02");
+  assert.equal(bus.updatedBy, staff.displayName);
+  const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM bus_details`;
+  assert.equal(n, 1);
 });
