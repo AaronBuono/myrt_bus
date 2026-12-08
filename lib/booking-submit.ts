@@ -1,6 +1,6 @@
 import "server-only";
 import { NextResponse, after } from "next/server";
-import { lookupOrganisation, getPricingSnapshot, getCurrentConditions, createBooking, getHireWindows } from "@/lib/queries/booking";
+import { lookupOrganisation, getPricingSnapshot, getCurrentConditions, createBooking, getHireWindows, getPickupPlace } from "@/lib/queries/booking";
 import { hireWindowError } from "@/lib/hours";
 import { startsTooFarAhead, type BookingData, type StaffSource } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
@@ -64,6 +64,8 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
 
     after(() => Promise.all([sendConfirmationFor(created.id, created.token), notifyStaff(created.id, { type: "new" })]));
 
+    const pickupPlace = await getPickupPlace().catch(() => null);
+
     return NextResponse.json({
       reference: created.reference,
       amountDue: created.amountDue,
@@ -76,6 +78,7 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
       destination: d.destination,
       zoneName: created.zoneName,
       contactEmail: d.contactEmail,
+      pickupPlace,
     });
   } catch (err) {
     if (isOverlapViolation(err)) {
