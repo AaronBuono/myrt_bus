@@ -157,7 +157,11 @@ export interface BookingPdfSections {
 }
 
 /** Renders the booking summary PDF. Sections come from lib/email.ts so the PDF and email agree. */
-export async function renderBookingPdf(d: BookingEmailData, s: BookingPdfSections): Promise<Uint8Array> {
+export async function renderBookingPdf(
+  d: BookingEmailData,
+  s: BookingPdfSections,
+  opts: { cancelled?: boolean } = {},
+): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   doc.setTitle(`${SITE_NAME} booking ${d.reference}`);
   doc.setAuthor(OPERATOR_NAME);
@@ -166,11 +170,15 @@ export async function renderBookingPdf(d: BookingEmailData, s: BookingPdfSection
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
   const w = new Writer(doc, font, bold, d.reference);
 
-  w.header(`Booking ${d.reference}`, "Your booking details and the conditions of use you agreed to. Keep this for your records.");
+  if (opts.cancelled) {
+    w.header(`Booking ${d.reference}: CANCELLED`, "This booking has been cancelled. These are the details it had and the conditions of use the hirer agreed to.");
+  } else {
+    w.header(`Booking ${d.reference}`, "Your booking details and the conditions of use you agreed to. Keep this for your records.");
+  }
 
   w.heading("Your trip");
   w.rows(s.trip);
-  w.callout(s.paymentLine);
+  if (!opts.cancelled) w.callout(s.paymentLine);
 
   w.heading("Hirer");
   w.rows(s.hirer);

@@ -291,10 +291,23 @@ export function bookingPdfFilename(reference: string): string {
   return `Alpine-Community-Bus-booking-${reference.replace(/[^A-Za-z0-9-]/g, "")}.pdf`;
 }
 
-/** The full booking (every form field + conditions) as a PDF, attached to the confirmation. */
-export async function bookingPdf(d: BookingEmailData): Promise<Uint8Array> {
+/**
+ * The full booking (every form field + conditions) as a PDF, attached to the hirer's confirmation
+ * and to staff notices. `cancelled` marks it as no longer active (for cancellation notices).
+ */
+export async function bookingPdf(d: BookingEmailData, opts: { cancelled?: boolean } = {}): Promise<Uint8Array> {
   const { renderBookingPdf } = await import("@/lib/booking-pdf");
-  return renderBookingPdf(d, { trip: tripRows(d), hirer: hirerRows(d), drivers: driverGroups(d), paymentLine: paymentLine(d) });
+  return renderBookingPdf(d, { trip: tripRows(d), hirer: hirerRows(d), drivers: driverGroups(d), paymentLine: paymentLine(d) }, opts);
+}
+
+/** The booking PDF as an attachment list: empty if rendering fails, so the email still goes. */
+export async function bookingPdfAttachments(d: BookingEmailData, opts: { cancelled?: boolean } = {}): Promise<EmailAttachment[]> {
+  try {
+    return [{ filename: bookingPdfFilename(d.reference), content: Buffer.from(await bookingPdf(d, opts)) }];
+  } catch (err) {
+    console.error("Booking PDF failed:", err);
+    return [];
+  }
 }
 
 /** Builds the confirmation email without sending it (used by the sender, the tests and tests/email-preview.ts). */
@@ -354,12 +367,7 @@ export function renderBookingConfirmation(
 
 export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: string, opts: { isChange?: boolean } = {}) {
   // A PDF failure shouldn't stop the confirmation: send without it rather than not at all.
-  let attachments: EmailAttachment[] = [];
-  try {
-    attachments = [{ filename: bookingPdfFilename(d.reference), content: Buffer.from(await bookingPdf(d)) }];
-  } catch (err) {
-    console.error("Booking PDF failed:", err);
-  }
+  const attachments = await bookingPdfAttachments(d);
   const { subject, html, text } = renderBookingConfirmation(d, manageUrl, { ...opts, hasPdf: attachments.length > 0 });
   await sendEmail({
     kind: "booking_confirmation",
@@ -419,8 +427,16 @@ export const SOURCE_LABELS: Record<BookingEmailData["source"], string> = {
   admin: "Taken by admin",
 };
 
-/** Short notice for staff: what happened, the key facts and a link to the booking in admin. */
-export function renderStaffNotice(d: BookingEmailData, e: StaffNoticeEvent, adminUrl: string): { subject: string; html: string; text: string } {
+/**
+ * Short notice for staff: what happened, the key facts and a link to the booking in admin.
+ * The full booking PDF goes with it as an attachment (hasPdf says whether it made it).
+ */
+export function renderStaffNotice(
+  d: BookingEmailData,
+  e: StaffNoticeEvent,
+  adminUrl: string,
+  opts: { hasPdf?: boolean } = {},
+): { subject: string; html: string; text: string } {
   const when = `${d.pickupText} to ${d.returnText}`;
   const { subject, heading, note } = (() => {
     switch (e.type) {
@@ -459,15 +475,31 @@ export function renderStaffNotice(d: BookingEmailData, e: StaffNoticeEvent, admi
     `<h1 style="font-size:20px;margin:0 0 8px;color:${NAVY};">${esc(heading)}</h1>
      ${note ? `<p style="margin:0;">${esc(note)}</p>` : ""}
      ${detailRows(rows)}
-     ${button(adminUrl, "Open in admin")}`,
+     ${button(adminUrl, "Open in admin")}
+     ${opts.hasPdf ? `<p style="margin:0;font-size:15px;">${esc(STAFF_PDF_NOTE)}</p>` : ""}`,
   );
-  const text = [heading.toUpperCase(), note, "", textRows(rows), "", `Open in admin: ${adminUrl}`].filter((l, i) => l !== "" || i > 1).join("\n");
+  const text = [heading.toUpperCase(), note, "", textRows(rows), "", `Open in admin: ${adminUrl}`, ...(opts.hasPdf ? ["", STAFF_PDF_NOTE] : [])]
+    .filter((l, i) => l !== "" || i > 1)
+    .join("\n");
   return { subject, html, text };
 }
 
-export async function sendStaffNotice(to: string, d: BookingEmailData, e: StaffNoticeEvent, adminUrl: string) {
-  const { subject, html, text } = renderStaffNotice(d, e, adminUrl);
-  await sendEmail({ kind: "staff_notice", to, subject, html, text, bookingId: d.bookingId });
+const STAFF_PDF_NOTE = "The full booking (every form detail, drivers and the conditions agreed to) is in the attached PDF.";
+
+/** The PDF for a notice: the booking as it now stands, marked cancelled for a cancellation. */
+export function staffNoticeAttachments(d: BookingEmailData, e: StaffNoticeEvent): Promise<EmailAttachment[]> {
+  return bookingPdfAttachments(d, { cancelled: e.type === "cancelled" });
+}
+
+export async function sendStaffNotice(
+  to: string,
+  d: BookingEmailData,
+  e: StaffNoticeEvent,
+  adminUrl: string,
+  attachments: EmailAttachment[] = [],
+) {
+  const { subject, html, text } = renderStaffNotice(d, e, adminUrl, { hasPdf: attachments.length > 0 });
+  await sendEmail({ kind: "staff_notice", to, subject, html, text, bookingId: d.bookingId, attachments });
 }
 
 // ── Staff ───────────────────────────────────────────────────

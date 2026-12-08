@@ -315,6 +315,30 @@ test("booking PDF copes with long conditions and characters the PDF font can't d
   assert.ok(pdfHasText(pdf, "120. A condition with"), "last condition drawn");
 });
 
+test("staff notices carry the booking PDF; a cancellation's PDF is marked cancelled", async () => {
+  const { renderStaffNotice, staffNoticeAttachments } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const url = "https://alpinecommunitybus.com.au/admin?section=bookings&bookingId=x";
+
+  const [newPdf] = await staffNoticeAttachments(sampleBooking, { type: "new" });
+  assert.equal(newPdf.filename, "Alpine-Community-Bus-booking-ACB-7KQ3MX.pdf");
+  assert.ok(pdfHasText(newPdf.content, "Booking ACB-7KQ3MX") && !pdfHasText(newPdf.content, "Booking ACB-7KQ3MX: CANCELLED"));
+  assert.ok(pdfHasText(newPdf.content, "Conditions of use"));
+
+  const [changedPdf] = await staffNoticeAttachments(sampleBooking, { type: "changed", by: "customer" });
+  assert.ok(!pdfHasText(changedPdf.content, "Booking ACB-7KQ3MX: CANCELLED"));
+
+  const [cancelledPdf] = await staffNoticeAttachments(sampleBooking, { type: "cancelled", by: "customer" });
+  assert.ok(pdfHasText(cancelledPdf.content, "Booking ACB-7KQ3MX: CANCELLED"));
+  assert.ok(pdfHasText(cancelledPdf.content, "This booking has been cancelled."));
+  assert.ok(!pdfHasText(cancelledPdf.content, "Amount due at pickup") && pdfHasText(newPdf.content, "Amount due at pickup"));
+
+  const withPdf = renderStaffNotice(sampleBooking, { type: "new" }, url, { hasPdf: true });
+  assert.match(withPdf.text, /in the attached PDF\.$/);
+  assert.match(withPdf.html, /in the attached PDF/);
+  assert.ok(!renderStaffNotice(sampleBooking, { type: "new" }, url).text.includes("attached PDF"), "no PDF line when it failed");
+});
+
 test("help address: Settings first, then HELP_EMAIL", async () => {
   const { helpAddress } = await import("@/lib/email");
   assert.equal(helpAddress(" help@x.au ", { HELP_EMAIL: "env@x.au" }), "help@x.au");
