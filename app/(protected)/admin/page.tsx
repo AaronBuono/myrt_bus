@@ -9,6 +9,7 @@ import OrgsSection from "./sections/OrgsSection";
 import StaffSection from "./sections/StaffSection";
 import SettingsSection from "./sections/SettingsSection";
 import NewBookingSection from "./sections/NewBookingSection";
+import BusSection from "./sections/BusSection";
 
 type SearchParams = Promise<{
   section?: string;
@@ -70,6 +71,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
             invite={params.invite}
           />
         )}
+        {section === "bus" && <BusSection editId={params.editId} />}
         {section === "settings" && <SettingsSection />}
       </div>
     </>

@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { getDayView } from "@/lib/queries/admin";
+import { getBlockoutsBetween } from "@/lib/queries/bus";
+import { BLOCKOUT_REASONS, blockoutDates } from "@/lib/bus";
 import StatusBadge from "@/components/admin/StatusBadge";
 import PickupForm from "@/components/admin/PickupForm";
 import ReturnForm from "@/components/admin/ReturnForm";
@@ -122,7 +124,7 @@ export default async function DaySection({ date, month, showPii, canAct, basePat
 }) {
   const today = todayInMelbourne();
   const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
-  const rows = await getDayView(day);
+  const [rows, blockouts] = await Promise.all([getDayView(day), getBlockoutsBetween(day, day)]);
   const calMonth = isMonth(month) ? month : day.slice(0, 7);
 
   const pickups = rows.filter((b) => b.is_pickup_day === true);
@@ -151,6 +153,14 @@ export default async function DaySection({ date, month, showPii, canAct, basePat
           </form>
         </div>
       </div>
+
+      {blockouts.map((bo) => (
+        <div key={bo.id} role="status" className="rounded-xl border-2 border-red-300 bg-red-50 px-4 py-3 text-red-900">
+          <p className="text-lg font-bold">Bus off the road: {BLOCKOUT_REASONS[bo.reason]}</p>
+          <p className="text-[15px]">{blockoutDates(bo, true)}{bo.notes ? ` · ${bo.notes}` : ""}</p>
+          <p className="text-[15px]">It can&apos;t be booked or handed over on these days.</p>
+        </div>
+      ))}
 
       <MonthCalendar month={calMonth} selected={day} today={today} basePath={basePath} />
 
