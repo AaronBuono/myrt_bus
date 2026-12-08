@@ -256,6 +256,20 @@ test("booking list filters: what the GET form submits never crashes", async () =
   assert.equal((await getBookingsList({ ...blank, dateFrom: "abc", dateTo: "2026-02-31" })).length, all.length);
 });
 
+test("booking list default view: upcoming and active only, soonest pickup first", async () => {
+  const all = await getBookingsList();
+  assert.ok(all.some((b) => b.status === "returned" || b.status === "cancelled"), "fixture has finished bookings");
+  const current = await getBookingsList({ status: "current" });
+  assert.ok(current.length > 0);
+  assert.ok(current.every((b) => b.status === "confirmed" || b.status === "picked_up"));
+  assert.equal(current.length, all.filter((b) => b.status === "confirmed" || b.status === "picked_up").length);
+  const starts = current.map((b) => new Date(b.start_date as string).getTime());
+  assert.deepEqual(starts, [...starts].sort((a, b) => a - b), "ordered by pickup");
+  // Combines with the other filters.
+  const onlineCurrent = await getBookingsList({ status: "current", source: "online" });
+  assert.ok(onlineCurrent.every((b) => b.source === "online" && (b.status === "confirmed" || b.status === "picked_up")));
+});
+
 test("only the staff schema accepts a blank hirer email", async () => {
   const conditions = await getCurrentConditions();
   const { zones } = await getPricingSnapshot();

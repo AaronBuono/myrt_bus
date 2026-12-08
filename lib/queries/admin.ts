@@ -58,7 +58,9 @@ export async function getBookingsList(filters: {
     const t = new Date(`${d}T00:00:00Z`);
     return /^\d{4}-\d{2}-\d{2}$/.test(d) && !isNaN(t.getTime()) && t.toISOString().startsWith(d) ? d : null;
   };
-  const status = text(filters.status), category = text(filters.category), search = text(filters.search);
+  // "current" = upcoming and active (not yet returned or cancelled), the list's default view.
+  const current = text(filters.status) === "current";
+  const status = current ? null : text(filters.status), category = text(filters.category), search = text(filters.search);
   const source = text(filters.source), dateFrom = date(filters.dateFrom), dateTo = date(filters.dateTo);
   return (await sql`
     SELECT
@@ -77,6 +79,7 @@ export async function getBookingsList(filters: {
     LEFT JOIN users cb ON cb.id = b.created_by_user_id
     WHERE TRUE
       AND (${status}::text IS NULL OR b.status::text = ${status}::text)
+      AND (NOT ${current}::boolean OR b.status IN ('confirmed', 'picked_up'))
       AND (${category}::text IS NULL OR b.category::text = ${category}::text)
       AND (${source}::text IS NULL OR b.source = ${source}::text)
       AND (${search}::text IS NULL OR (
@@ -86,7 +89,9 @@ export async function getBookingsList(filters: {
       ))
       AND (${dateFrom}::date IS NULL OR b.start_date >= ${dateFrom}::date)
       AND (${dateTo}::date IS NULL OR b.start_date <= ${dateTo}::date)
-    ORDER BY b.created_at DESC
+    ORDER BY
+      CASE WHEN ${current}::boolean THEN b.pickup_at END ASC,
+      b.created_at DESC
     LIMIT 200
   `) as Row[];
 }
