@@ -105,7 +105,7 @@ Rate limiting ([lib/rate-limit.ts](lib/rate-limit.ts)) is a fixed-window counter
 
 Admin mutations live in [app/actions/admin.ts](app/actions/admin.ts) and counter (pickup/return) mutations in [app/actions/counter.ts](app/actions/counter.ts), as Next.js Server Actions — they call `requireRole()` internally, then the relevant query, then `logAudit()` and `revalidatePath`.
 
-**`/admin`** (`admin`) — 10-tab portal. Each tab is a server component under [app/(protected)/admin/sections/](app/(protected)/admin/sections/):
+**`/admin`** (`admin`) — 6 main tabs (Dashboard, Today, Bookings, New booking, Bus, Settings). Settings has a second row of sub-tabs (General `settings`, Opening hours `hours`, Bank `bank`, Pricing, Conditions, Organisations, Staff); each sub-tab keeps its own `?section=` key, and `AdminNav` highlights Settings for all of them (`SETTINGS_TABS`, `isSettingsSection()`). Each tab is a server component under [app/(protected)/admin/sections/](app/(protected)/admin/sections/):
 - `DaySection` (`section=day`, "Today") — mobile-first counter view for a Melbourne date (`&date=`): pickups, returns, overdue, and cancelled bookings greyed out. Pickup/return forms are client components (`PickupForm`, `ReturnForm`; the return form shrinks damage photos in the browser before uploading to Vercel Blob)
 - `DashboardSection` — stat cards, emails that bounced/failed, recent bookings
 - `NewBookingSection` (`section=book`) — the booking wizard for staff; admins choose "Paper booking" or "Taking a booking now" (`&kind=`)
@@ -115,7 +115,7 @@ Admin mutations live in [app/actions/admin.ts](app/actions/admin.ts) and counter
 - `OrgsSection` — address book CRUD; edit/create state uses `?editId=` / `?create=1` URL params so the form and table coexist on the same server-rendered page
 - `StaffSection` — same URL-param pattern as orgs; toggle active uses a plain form POST; role options: `admin`, `lions_staff`, `bus_coordinator`, `waw_staff`
 - `BusSection` (`section=bus`) — block out the bus for a date range (edit via `&editId=`), past block-outs, and the bus details form. Mutations in [app/actions/bus.ts](app/actions/bus.ts). Block-outs also show on the Today tab and its month calendar
-- `SettingsSection` — org settings, bank details, per-day opening hours (one form per row)
+- `SettingsSection` (`part`: `general` | `hours` | `bank`) — one of: org settings, per-day opening hours (one form per row), bank details
 
 The booking detail (`BookingsSection` → `BookingDetailSection`) takes a `viewer` ({ canManage, showPii, basePath }). Admins get cancel, change dates (`&modify=1`), and resend confirmation (which issues a new manage link); everyone sees the audit history and email log.
 

@@ -4,7 +4,11 @@ import { updateSystemSettingsAction, updateBankAction, updateOpeningHourAction }
 // day_of_week: 0 = Monday … 6 = Sunday (see db/schema.sql)
 const DAYS = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 
-export default async function SettingsSection() {
+export type SettingsPart = "general" | "hours" | "bank";
+
+// One sub-tab of Settings at a time (General, Opening hours, Bank), so admins
+// don't scroll past the other forms to find one.
+export default async function SettingsSection({ part = "general" }: { part?: SettingsPart }) {
   const [settings, bankData] = await Promise.all([
     getSystemSettings(),
     getActiveBankWithHours(),
@@ -21,6 +25,7 @@ export default async function SettingsSection() {
   return (
     <div className="space-y-6 max-w-2xl">
       {/* System Settings */}
+      {part === "general" && (
       <div className="card">
         <h2 className="text-base font-bold text-brand-blue mb-4">Organisation Settings</h2>
         <form action={updateSystemSettingsAction} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -93,7 +98,7 @@ export default async function SettingsSection() {
               <input type="time" step={900} name="return_latest" aria-label="Latest return time"
                 defaultValue={String(settings?.return_latest ?? "23:00").slice(0, 5)} className="form-input" />
             </div>
-            <p className="text-xs text-[#5E6470] mt-1">Return times hirers can choose (key goes in the lockbox). Pick-up times follow the opening hours below.</p>
+            <p className="text-xs text-[#5E6470] mt-1">Return times hirers can choose (key goes in the lockbox). Pick-up times follow Settings → Opening hours.</p>
           </div>
           <div>
             <label className="form-label">Online cancel cutoff (hours before pickup)</label>
@@ -122,9 +127,10 @@ export default async function SettingsSection() {
           </div>
         </form>
       </div>
+      )}
 
       {/* Bank Details */}
-      {bank ? (
+      {part === "bank" && (bank ? (
         <div className="card">
           <h2 className="text-base font-bold text-brand-blue mb-4">Bank Details</h2>
           <form action={updateBankAction} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -178,10 +184,15 @@ export default async function SettingsSection() {
         <div className="card">
           <p className="text-[#5E6470]">No active bank record found.</p>
         </div>
-      )}
+      ))}
 
       {/* Opening Hours */}
-      {bank && (
+      {part === "hours" && !bank && (
+        <div className="card">
+          <p className="text-[#5E6470]">Add bank details first. Opening hours belong to the bank record (the WAW office).</p>
+        </div>
+      )}
+      {part === "hours" && bank && (
         <div className="card">
           <h2 className="text-base font-bold text-brand-blue mb-1">Opening hours (pick-up times)</h2>
           <p className="text-xs text-[#5E6470] mb-3">Hirers can only pick up on open days, between these times. Save each day you change.</p>
