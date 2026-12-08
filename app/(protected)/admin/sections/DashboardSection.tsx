@@ -73,7 +73,7 @@ export default async function DashboardSection({ basePath }: { basePath: string 
       <div className="card p-0 overflow-hidden">
         <div className="flex items-center justify-between px-5 py-4 border-b border-[#DDE1EA]">
           <h2 className="text-base font-bold text-brand-blue">Recent Bookings</h2>
-          <Link href={`${basePath}?section=bookings`} className="text-sm text-brand-blue hover:underline font-semibold">
+          <Link href={`${basePath}?section=bookings&status=`} className="text-sm text-brand-blue hover:underline font-semibold">
             View all →
           </Link>
         </div>

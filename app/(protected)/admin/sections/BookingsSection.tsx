@@ -26,7 +26,10 @@ function fmtAUD(n: number) {
   return new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(n);
 }
 
+// "current" is the default when the page opens (no status in the URL); "" (All) is what the
+// form submits when someone picks All statuses.
 const STATUS_OPTIONS = [
+  { value: "current", label: "Upcoming & active" },
   { value: "", label: "All statuses" },
   { value: "confirmed", label: "Confirmed" },
   { value: "picked_up", label: "Picked up" },
@@ -62,7 +65,7 @@ type Props = {
 
 export default async function BookingsSection({
   source,
-  status,
+  status = "current",
   category,
   search,
   dateFrom,
@@ -77,6 +80,14 @@ export default async function BookingsSection({
   }
 
   const bookings = await getBookingsList({ status, category, search, dateFrom, dateTo, source });
+  // Same filters, every status: so a search for an old reference is one click away.
+  const allStatusesHref = `?${new URLSearchParams({
+    section: "bookings",
+    status: "",
+    ...Object.fromEntries(
+      Object.entries({ search, category, source, dateFrom, dateTo }).filter(([, v]) => v),
+    ),
+  })}`;
 
   return (
     <div className="space-y-4">
@@ -138,14 +149,22 @@ export default async function BookingsSection({
         </div>
         <div className="flex gap-2 mt-3">
           <button type="submit" className="btn-primary">Filter</button>
-          <a href="?section=bookings" className="btn-secondary">Clear</a>
+          <a href="?section=bookings" className="btn-secondary">Reset</a>
         </div>
       </form>
 
       {/* Results count */}
       <p className="text-sm text-[#5E6470] font-medium">
-        {bookings.length} booking{bookings.length !== 1 ? "s" : ""} found
+        {bookings.length} {status === "current" && "upcoming or active "}booking{bookings.length !== 1 ? "s" : ""} found
         {bookings.length === 200 && " (showing first 200)"}
+        {status === "current" && (
+          <>
+            {" · "}
+            <a href={allStatusesHref} className="text-brand-blue font-semibold hover:underline">
+              Include returned and cancelled
+            </a>
+          </>
+        )}
       </p>
 
       {/* Table */}
@@ -170,6 +189,14 @@ export default async function BookingsSection({
                 <tr>
                   <td colSpan={canCancel ? 9 : 8} className="px-4 py-10 text-center text-[#5E6470]">
                     No bookings match the current filters.
+                    {status === "current" && (
+                      <>
+                        {" "}
+                        <a href={allStatusesHref} className="text-brand-blue font-semibold hover:underline">
+                          Search returned and cancelled bookings too
+                        </a>
+                      </>
+                    )}
                   </td>
                 </tr>
               )}
