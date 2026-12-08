@@ -72,7 +72,9 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
           />
         )}
         {section === "bus" && <BusSection editId={params.editId} />}
-        {section === "settings" && <SettingsSection />}
+        {section === "settings" && <SettingsSection part="general" />}
+        {section === "hours" && <SettingsSection part="hours" />}
+        {section === "bank" && <SettingsSection part="bank" />}
       </div>
     </>
   );
