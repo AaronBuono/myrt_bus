@@ -88,7 +88,7 @@ export async function modifyBookingAction(_prev: ActionState, formData: FormData
   try {
     result = await modifyBookingDates(id, parsed.data, user);
   } catch (err) {
-    if (isOverlapViolation(err)) return { error: "Those dates overlap another booking." };
+    if (isOverlapViolation(err)) return { error: "Those dates overlap another booking or a bus block-out." };
     throw err;
   }
   if (!result.ok) return { error: "Only confirmed bookings can have their dates changed." };
