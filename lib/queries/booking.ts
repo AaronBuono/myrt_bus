@@ -12,7 +12,7 @@ type Row = Record<string, unknown>;
 
 const MAX_REFERENCE_ATTEMPTS = 5;
 
-/** Melbourne dates touched by an active booking, as "YYYY-MM-DD". Optionally ignores one booking (when changing its dates). */
+/** Melbourne dates touched by an active booking or a bus block-out, as "YYYY-MM-DD". Optionally ignores one booking (when changing its dates). */
 export async function getUnavailableDates(excludeBookingId: string | null = null): Promise<string[]> {
   const rows = (await sql`
     SELECT DISTINCT to_char(d, 'YYYY-MM-DD') AS d
@@ -25,6 +25,11 @@ export async function getUnavailableDates(excludeBookingId: string | null = null
     WHERE b.status IN ('confirmed', 'picked_up')
       AND b.return_at > NOW() - INTERVAL '1 day'
       AND (${excludeBookingId}::uuid IS NULL OR b.id <> ${excludeBookingId}::uuid)
+    UNION
+    SELECT to_char(d, 'YYYY-MM-DD')
+    FROM bus_blockouts bo,
+         generate_series(bo.start_date, bo.end_date, INTERVAL '1 day') AS d
+    WHERE bo.end_date >= (NOW() AT TIME ZONE 'Australia/Melbourne')::date - 1
     ORDER BY 1
   `) as Row[];
   return rows.map((r) => r.d as string);

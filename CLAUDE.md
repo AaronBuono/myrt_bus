@@ -70,6 +70,7 @@ Public bookers have **no accounts**. Their reference (`ACB-` + 6 chars from an a
 - `booking.ts` — booking lifecycle shared by public and admin code: create, manage-link lookup, cancel, change dates, rotate token, email data, unavailable dates
 - `admin.ts` — staff-facing reads and writes (bookings list/detail, day view, pickup/return, audit + email logs, pricing, conditions, settings, bank, organisations, users)
 - `home.ts` — homepage data (pricing zones, active bank + opening hours, contact email)
+- `bus.ts` — the bus details row and block-outs (reasons/types for client code are in [lib/bus.ts](lib/bus.ts))
 
 The full schema is in [db/schema.sql](db/schema.sql) (fresh installs); existing databases get [db/migrations/](db/migrations/) applied in order. Test data: [db/seed.sql](db/seed.sql). Key design points:
 - Pricing rates are **snapshotted into each booking row** at confirmation time — existing bookings are never affected by rate changes.
@@ -78,6 +79,7 @@ The full schema is in [db/schema.sql](db/schema.sql) (fresh installs); existing 
 - Booking status lifecycle: `confirmed → picked_up → returned` (or `cancelled`). Only `confirmed` and `picked_up` block the calendar.
 - **Times:** `pickup_at` / `return_at` (timestamptz, UTC) are the source of truth; `start_date`/`end_date`/`pickup_time`/`dropoff_time` are Melbourne-local copies. Convert with `melbourneToUtc()` and display with the helpers in [lib/time.ts](lib/time.ts), which always use `Australia/Melbourne`.
 - **Double-booking prevention** is in the database: the `bookings_no_overlap` exclusion constraint (btree_gist, `tstzrange(pickup_at, return_at, '[)')`, active statuses only). It's `DEFERRABLE` so a date change can cancel + re-insert in one statement. Catch it with `isOverlapViolation()` (SQLSTATE 23P01).
+- **Bus block-outs** (`bus_blockouts`, migration 005): whole Melbourne days the bus is off the road (reason `maintenance`/`tyres`/`repair`/`other`). Two triggers keep bookings and block-outs apart, both raising 23P01 so `isOverlapViolation()` covers them: a booking that moves onto a blocked day fails, and a block-out over an active booking fails (cancel or move the booking first). They share an advisory lock. `getUnavailableDates()` includes block-out days. `bus_details` is a single row (id = 1) with make/model/rego and the last service and tyre change; the PRD's `assets` / `maintenance_logs` tables are unused.
 - **Date changes** cancel the old row (reason "Dates changed; replaced by …") and insert a replacement with `replaces_booking_id`, a new reference and a new token, so staff can recognise an old confirmation.
 - `audit_log` records every booking status change and admin edit (`logAudit()` in [lib/audit.ts](lib/audit.ts), or an audit CTE inside the booking statement). `email_log` records every send; the Resend webhook updates its status.
 - **Hire windows** ([lib/hours.ts](lib/hours.ts) `hireWindowError`): pick-up must be on an open day within that day's `opening_hours`; return within `system_settings.return_earliest`–`return_latest` (lockbox). Checked in the wizard, `submitBooking` and the manage route; admin date changes may override. No opening-hours rows at all = pick-up unrestricted.
@@ -103,7 +105,7 @@ Rate limiting ([lib/rate-limit.ts](lib/rate-limit.ts)) is a fixed-window counter
 
 Admin mutations live in [app/actions/admin.ts](app/actions/admin.ts) and counter (pickup/return) mutations in [app/actions/counter.ts](app/actions/counter.ts), as Next.js Server Actions — they call `requireRole()` internally, then the relevant query, then `logAudit()` and `revalidatePath`.
 
-**`/admin`** (`admin`) — 9-tab portal. Each tab is a server component under [app/(protected)/admin/sections/](app/(protected)/admin/sections/):
+**`/admin`** (`admin`) — 10-tab portal. Each tab is a server component under [app/(protected)/admin/sections/](app/(protected)/admin/sections/):
 - `DaySection` (`section=day`, "Today") — mobile-first counter view for a Melbourne date (`&date=`): pickups, returns, overdue, and cancelled bookings greyed out. Pickup/return forms are client components (`PickupForm`, `ReturnForm`; the return form shrinks damage photos in the browser before uploading to Vercel Blob)
 - `DashboardSection` — stat cards, emails that bounced/failed, recent bookings
 - `NewBookingSection` (`section=book`) — the booking wizard for staff; admins choose "Paper booking" or "Taking a booking now" (`&kind=`)
@@ -112,6 +114,7 @@ Admin mutations live in [app/actions/admin.ts](app/actions/admin.ts) and counter
 - `ConditionsSection` — publish new version (textarea → server action), collapsible version history via `<details>`
 - `OrgsSection` — address book CRUD; edit/create state uses `?editId=` / `?create=1` URL params so the form and table coexist on the same server-rendered page
 - `StaffSection` — same URL-param pattern as orgs; toggle active uses a plain form POST; role options: `admin`, `lions_staff`, `bus_coordinator`, `waw_staff`
+- `BusSection` (`section=bus`) — block out the bus for a date range (edit via `&editId=`), past block-outs, and the bus details form. Mutations in [app/actions/bus.ts](app/actions/bus.ts). Block-outs also show on the Today tab and its month calendar
 - `SettingsSection` — org settings, bank details, per-day opening hours (one form per row)
 
 The booking detail (`BookingsSection` → `BookingDetailSection`) takes a `viewer` ({ canManage, showPii, basePath }). Admins get cancel, change dates (`&modify=1`), and resend confirmation (which issues a new manage link); everyone sees the audit history and email log.
