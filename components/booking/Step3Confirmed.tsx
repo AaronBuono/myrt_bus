@@ -8,20 +8,21 @@ export default function Step3Confirmed({ result, staffSource }: { result: Bookin
   const staffMode = !!staffSource;
   const backHref = staffSource === "waw" ? "/coordinator?section=bookings&source=waw"
     : staffSource ? `/admin?section=bookings&source=${staffSource}` : "/";
-  const { reference, amountDue, category, isInvoicedOrg, startDate, endDate, pickupTime, returnTime, destination, zoneName, contactEmail } = result;
+  const { reference, amountDue, category, isInvoicedOrg, startDate, endDate, pickupTime, returnTime, destination, zoneName, contactEmail, pickupPlace } = result;
 
   const paymentMessage = (() => {
     if (category === "c") return { text: "No payment required.", color: "#166534", bg: "#F0FDF4", border: "#BBF7D0" };
     if (isInvoicedOrg) return { text: "Your organisation will be invoiced. No payment is needed at pickup.", color: "var(--navy)", bg: "var(--navy-tint)", border: "#C0CFE8" };
-    return { text: `Amount due at pickup: $${amountDue}. Bring your confirmation email and the driver's licence.`, color: "var(--navy)", bg: "var(--navy-tint)", border: "#C0CFE8" };
+    return { text: `Amount due at pickup: $${amountDue}, paid at WAW.`, color: "var(--navy)", bg: "var(--navy-tint)", border: "#C0CFE8" };
   })();
 
-  const nextSteps = [
+  const place = pickupPlace ? `${pickupPlace.name}, ${pickupPlace.address}` : "WAW Credit Union, Myrtleford";
+  const nextSteps: React.ReactNode[] = [
     staffMode
       ? `The confirmation went to ${contactEmail}, with a private link to change or cancel. Give the hirer the reference above.`
-      : `Check your email. We've sent your confirmation to ${contactEmail}. It has a private link to change or cancel.`,
-    "Pick up the key at WAW Credit Union, Myrtleford. Bring the driver's licence.",
-    "Return the bus and key to WAW with a full tank and a clean bus.",
+      : `A confirmation email has been sent to ${contactEmail}. It has your booking details and a link to change or cancel.`,
+    <>Pick up the keys on <strong>{fmtIsoDateLong(startDate)}</strong> at <strong>{fmtWallTime(pickupTime)}</strong> from {place}. Please bring the driver&apos;s licence.</>,
+    "Return the bus with a full tank and clean inside, and put the key in the lockbox.",
   ];
 
   return (

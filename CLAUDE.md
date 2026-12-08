@@ -136,7 +136,7 @@ Every non-production deployment (`IS_TEST_SITE` in [lib/site.ts](lib/site.ts), i
 The multi-step booking form is in [components/booking/](components/booking/):
 - `BookingWizard.tsx` — top-level client component, owns step state and collected form data
 - `Step1Dates.tsx` — `DateRangePicker` (also used by the manage page) + zone choice
-- `Step2Details.tsx` — contact, driver (licence state, "same as contact address"), trip, conditions checkbox; validates with the shared zod schema and shows per-field errors
+- `Step2Details.tsx` — contact, driver (licence state, "I am the driver" copies name + mobile only; the address is typed as printed on the licence, autofill off), trip, conditions checkbox; validates with the shared zod schema and shows per-field errors
 - `Step3Confirmed.tsx` — confirmation screen shown after successful `POST /api/bookings`
 - `Calendar.tsx` — month grid + date helpers. `toISO()` uses **local** date parts (UTC would shift Melbourne mornings back a day)
 

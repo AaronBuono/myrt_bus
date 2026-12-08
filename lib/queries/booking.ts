@@ -487,3 +487,9 @@ export async function getHireWindows(): Promise<HireWindows> {
     returnTo: (settings[0]?.return_to as string) ?? "23:00",
   };
 }
+
+/** The active pick-up location (the bank record), for the booking finish screen. */
+export async function getPickupPlace(): Promise<{ name: string; address: string } | null> {
+  const rows = (await sql`SELECT bank_name, street_address FROM bank_records WHERE is_active = TRUE LIMIT 1`) as Row[];
+  return rows[0] ? { name: rows[0].bank_name as string, address: rows[0].street_address as string } : null;
+}
