@@ -1,7 +1,7 @@
 import "server-only";
 import { Resend } from "resend";
 import { sql } from "@/lib/db";
-import { SITE_NAME, SITE_URL, OPERATOR_NAME } from "@/lib/site";
+import { SITE_NAME, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION } from "@/lib/site";
 import type { StaffSource } from "@/lib/validation/booking";
 
 // Lazily initialised so build-time static analysis doesn't fail without env vars.
@@ -265,10 +265,13 @@ function locationBlock(d: BookingEmailData): { html: string; text: string } {
   const loc = d.pickupLocation;
   if (!loc) return { html: "", text: "" };
   const lines = [loc.name, loc.address, loc.phone ? `Phone ${loc.phone}` : "", `Hours: ${loc.hoursText}`].filter(Boolean);
+  const bus = [`${BUS_PARKING.name}, ${BUS_PARKING.address}`];
   return {
     html: `${h2("Where to pick up the key")}
-      <p style="margin:8px 0 0;">${lines.map(esc).join("<br>")}</p>`,
-    text: `WHERE TO PICK UP THE KEY\n${lines.join("\n")}`,
+      <p style="margin:8px 0 0;">${lines.map(esc).join("<br>")}</p>
+      ${h2("Where the bus is")}
+      <p style="margin:8px 0 0;">${esc(bus[0])}<br>${esc(RETURN_INSTRUCTION)}</p>`,
+    text: `WHERE TO PICK UP THE KEY\n${lines.join("\n")}\n\nWHERE THE BUS IS\n${bus[0]}\n${RETURN_INSTRUCTION}`,
   };
 }
 

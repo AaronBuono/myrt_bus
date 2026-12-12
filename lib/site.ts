@@ -19,3 +19,18 @@ export const BOOKINGS_OPEN = process.env.BOOKINGS_OPEN === "true";
  * staging, and local dev): shows the "test site" banner and tells search engines not to index.
  */
 export const IS_TEST_SITE = process.env.VERCEL_ENV !== "production";
+
+/**
+ * Where the bus lives (confirmed by AJ, 12 Dec 2026). Keys are handed over by WAW staff at WAW;
+ * the bus is collected from and returned to Alpine Health; keys go back in the WAW lockbox.
+ */
+export const BUS_PARKING = {
+  name: "Alpine Health Myrtleford",
+  address: "30 O'Donnell Ave, Myrtleford VIC 3737",
+} as const;
+
+/** Photo of the wrapped bus at its sign, once it exists (put the file in /public). null = placeholder. */
+export const BUS_PARKING_PHOTO: string | null = null;
+
+export const RETURN_INSTRUCTION =
+  `Park the bus back at ${BUS_PARKING.name}, then put the key in the lockbox at WAW.`;

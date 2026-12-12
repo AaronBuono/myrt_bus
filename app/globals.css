@@ -222,7 +222,7 @@
     padding: 72px 24px 80px;
   }
   .home-steps {
-    grid-template-columns: repeat(3, 1fr);
+    grid-template-columns: repeat(2, 1fr);
   }
   .home-contact {
     grid-template-columns: 1fr 1fr;
