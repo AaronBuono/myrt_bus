@@ -8,6 +8,7 @@ import { saveStaffDamagePhoto } from "@/lib/queries/trip";
 import { readUploadedPhoto } from "@/lib/trip-photo";
 import { sendTripLinkFor } from "@/lib/notifications";
 import { isPaymentMethod } from "@/lib/payment";
+import { setNoSmartphone } from "@/lib/queries/no-smartphone";
 
 export type CounterState = { ok?: boolean; error?: string } | null;
 
