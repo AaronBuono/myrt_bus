@@ -1,5 +1,7 @@
 import React from "react";
 import { getBookingDetail, getBookingAudit, getBookingEmails } from "@/lib/queries/admin";
+import { getTripForStaff, PHOTO_RETENTION_DAYS, type StaffTripView, type TripCheck } from "@/lib/queries/trip";
+import { PHOTO_LABELS } from "@/lib/trip-messages";
 import StatusBadge from "@/components/admin/StatusBadge";
 import CancelBookingBtn from "@/components/admin/CancelBookingBtn";
 import ResendConfirmationBtn from "@/components/admin/ResendConfirmationBtn";
@@ -44,6 +46,8 @@ const AUDIT_LABELS: Record<string, string> = {
   picked_up: "Picked up",
   returned: "Returned",
   confirmation_resent: "Confirmation resent",
+  hirer_check_in: "Hirer checked in",
+  hirer_check_out: "Hirer checked out",
 };
 
 const EMAIL_STATUS_CLS: Record<string, string> = {
@@ -68,9 +72,9 @@ type Props = {
 export default async function BookingDetailSection({ bookingId, viewer, modify = false }: Props) {
   const back = `${viewer.basePath}?section=bookings`;
   const isUuid = /^[0-9a-f-]{36}$/i.test(bookingId);
-  const [b, audit, emails] = isUuid
-    ? await Promise.all([getBookingDetail(bookingId), getBookingAudit(bookingId), getBookingEmails(bookingId)])
-    : [null, [], []];
+  const [b, audit, emails, trip] = isUuid
+    ? await Promise.all([getBookingDetail(bookingId), getBookingAudit(bookingId), getBookingEmails(bookingId), getTripForStaff(bookingId)])
+    : [null, [], [], null];
 
   if (!b) {
     return (
@@ -222,6 +226,9 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
         </SectionCard>
       )}
 
+      {/* Hirer check-in / check-out */}
+      {trip && (status === "picked_up" || status === "returned" || trip.checks.check_in || trip.checks.check_out) && <TripCard trip={trip} />}
+
       {/* Timeline */}
       <SectionCard title="Timeline">
         <Row label="Booking created" value={fmtDateTime(b.created_at)} />
@@ -258,5 +265,48 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
         ))}
       </SectionCard>
     </div>
+  );
+}
+
+function CheckRows({ c, label }: { c: TripCheck | undefined; label: string }) {
+  if (!c) return <Row label={label} value={<span className="text-[#B42318] font-semibold">Not done</span>} />;
+  return (
+    <>
+      <Row label={label} value={`${fmtDateTime(c.createdAt)}${c.source === "hirer" ? "" : ` (${c.source})`}`} />
+      <Row label="Odometer" value={c.odometer !== null ? `${c.odometer.toLocaleString("en-AU")} km` : "—"} />
+      {c.kind === "check_out" && <Row label="Fuel full" value={yesNo(c.fuelFull)} />}
+      {c.kind === "check_out" && <Row label="Clean" value={yesNo(c.busCleaned)} />}
+      <Row label="Damage" value={c.damageReported ? <span className="text-[#B42318] font-semibold">Yes: {c.damageNotes}</span> : "None reported"} />
+    </>
+  );
+}
+
+function TripCard({ trip }: { trip: StaffTripView }) {
+  const groups = (["check_in", "check_out"] as const).map((k) => ({ k, photos: trip.photos.filter((p) => p.kind === k) }));
+  return (
+    <SectionCard title="Hirer check-in and check-out">
+      <CheckRows c={trip.checks.check_in} label="Checked in" />
+      <CheckRows c={trip.checks.check_out} label="Checked out" />
+      <Row label="Km used" value={trip.kmUsed !== null ? `${trip.kmUsed.toLocaleString("en-AU")} km` : "—"} />
+      {groups.map(({ k, photos }) =>
+        photos.length === 0 ? null : (
+          <div key={k} className="py-3 border-b border-[#F0F1F4] last:border-0">
+            <p className="text-xs font-semibold text-[#5E6470] uppercase tracking-wide mb-2">{k === "check_in" ? "Check-in photos" : "Check-out photos"}</p>
+            <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
+              {photos.map((p) => (
+                <a key={p.id} href={`/api/staff/trip-photo/${p.id}`} target="_blank" rel="noreferrer" className="block">
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src={`/api/staff/trip-photo/${p.id}`} alt={`${PHOTO_LABELS[p.slot]?.title} (${k === "check_in" ? "check-in" : "check-out"})`} loading="lazy"
+                    className="w-full aspect-square object-cover rounded-lg border border-[#DDE1EA]" />
+                  <span className="text-xs text-[#5E6470]">{PHOTO_LABELS[p.slot]?.title}</span>
+                </a>
+              ))}
+            </div>
+          </div>
+        ),
+      )}
+      {trip.photosExpired && <p className="py-3 text-sm text-[#5E6470]">Photos were deleted {PHOTO_RETENTION_DAYS} days after the return (no damage reported).</p>}
+      {trip.photos.length > 0 && <p className="py-3 text-xs text-[#5E6470]">Photos are deleted {PHOTO_RETENTION_DAYS} days after the return unless damage was reported. Click a photo to open it full size.</p>}
+    </SectionCard>
   );
 }

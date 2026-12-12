@@ -222,6 +222,10 @@ export default async function BookingsSection({
                   </td>
                   <td className="px-4 py-3 hidden md:table-cell text-[#5E6470]">
                     {b.zone_name as string}
+                    {b.km_used !== null && b.km_used !== undefined && (
+                      <p className="text-xs font-semibold text-[#1A1D23]">{Number(b.km_used).toLocaleString("en-AU")} km</p>
+                    )}
+                    {(b.status === "picked_up" || b.status === "returned") && <TripBadge checkedIn={!!b.checked_in} checkedOut={!!b.checked_out} />}
                   </td>
                   <td className="px-4 py-3 hidden md:table-cell">
                     {b.driver_name ? (
@@ -257,4 +261,11 @@ export default async function BookingsSection({
       </div>
     </div>
   );
+}
+
+/** Whether the hirer sent their before / after photos. */
+function TripBadge({ checkedIn, checkedOut }: { checkedIn: boolean; checkedOut: boolean }) {
+  const label = checkedIn && checkedOut ? "Photos: before + after" : checkedIn ? "Photos: before only" : checkedOut ? "Photos: after only" : "No photos";
+  const cls = checkedIn && checkedOut ? "text-[#1B4332]" : "text-[#B42318]";
+  return <p className={`text-xs ${cls}`}>{label}</p>;
 }

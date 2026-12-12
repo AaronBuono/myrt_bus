@@ -21,6 +21,7 @@ import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDa
 import { rateLimit } from "@/lib/rate-limit";
 import { createBlockout, updateBlockout, deleteBlockout, getBlockoutsBetween, getBookingsClashingWith, getBusDetails, updateBusDetails } from "@/lib/queries/bus";
 import { getUserByAuthId } from "@/lib/auth";
+import { createTripLink, getTripByTokenHash, findBookingForQr, saveTripPhoto, submitTripCheck, getTripForStaff, purgeOldTripPhotos, wantsTripLinkEmail, PHOTO_SLOTS } from "@/lib/queries/trip";
 import { hashToken } from "@/lib/tokens";
 import { isOverlapViolation, isReferenceCollision } from "@/lib/reference";
 import { bookingSchema, staffBookingSchema, type BookingData, type StaffSource } from "@/lib/validation/booking";
@@ -597,4 +598,83 @@ test("bus details: one row, saved and read back", async () => {
   assert.equal(bus.updatedBy, staff.displayName);
   const [{ n }] = await sql`SELECT COUNT(*)::int AS n FROM bus_details`;
   assert.equal(n, 1);
+});
+
+test("trip link: photos, check-in, check-out closes the booking and stores km", async () => {
+  const b = await makeBooking({ startDate: "2032-10-01", endDate: "2032-10-02" });
+  assert.equal(await recordPickup(b.id, { userId: staff.id, userLabel: staff.displayName, odometerOut: 500, licenceSighted: true, keyHandedOver: true }), true);
+  assert.equal(await wantsTripLinkEmail(b.id), true);
+
+  const token = await createTripLink(b.id, "email");
+  assert.ok(token);
+  const trip = await getTripByTokenHash(hashToken(token!));
+  assert.equal(trip?.reference, b.reference);
+  assert.equal(await getTripByTokenHash(hashToken("x".repeat(43))), null);
+
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  // Check-in refuses until all five photos are in.
+  for (const slot of PHOTO_SLOTS.slice(0, 4)) assert.equal(await saveTripPhoto(b.id, "check_in", slot, "image/jpeg", jpeg), true);
+  const missing = await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: false, damageNotes: null });
+  assert.deepEqual(missing, { ok: false, error: "missing_photos", missing: ["dash"] });
+  assert.equal(await saveTripPhoto(b.id, "check_in", "dash", "image/jpeg", jpeg), true);
+  assert.equal(await saveTripPhoto(b.id, "check_in", "dash", "image/jpeg", jpeg), true, "a retake replaces the photo");
+
+  const cin = await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: true, damageNotes: "Dent on rear bumper" });
+  assert.deepEqual(cin, { ok: true, closed: false, kmUsed: null });
+  assert.deepEqual(await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: false, damageNotes: null }), { ok: false, error: "already_done" });
+  assert.equal(await saveTripPhoto(b.id, "check_in", "front", "image/jpeg", jpeg), false, "photos lock once the check is sent");
+
+  for (const slot of PHOTO_SLOTS) await saveTripPhoto(b.id, "check_out", slot, "image/jpeg", jpeg);
+  assert.deepEqual(await submitTripCheck(b.id, { kind: "check_out", odometer: 999, damageReported: false, damageNotes: null, fuelFull: true, busCleaned: true }),
+    { ok: false, error: "odometer_lower", odometerOut: 1000 });
+  const cout = await submitTripCheck(b.id, { kind: "check_out", odometer: 1180, damageReported: false, damageNotes: null, fuelFull: false, busCleaned: true });
+  assert.deepEqual(cout, { ok: true, closed: true, kmUsed: 180 });
+
+  const [row] = await sql`SELECT status, odometer_out, odometer_in, km_used, fuel_full, bus_cleaned, damage_notes FROM bookings WHERE id = ${b.id}`;
+  assert.deepEqual(row, { status: "returned", odometer_out: 1000, odometer_in: 1180, km_used: 180, fuel_full: false, bus_cleaned: true, damage_notes: "Check-in: Dent on rear bumper" });
+  const audit = await sql`SELECT action FROM audit_log WHERE booking_id = ${b.id} ORDER BY created_at, action`;
+  assert.deepEqual(audit.map((a) => a.action).sort(), ["created", "hirer_check_in", "hirer_check_out", "picked_up", "returned"]);
+
+  const view = await getTripForStaff(b.id);
+  assert.equal(view.photos.length, 10);
+  assert.equal(view.kmUsed, 180);
+  assert.equal(view.checks.check_in?.damageReported, true);
+
+  // 90-day clean-up keeps photos on a booking with damage reported, deletes the rest.
+  await sql`UPDATE bookings SET pickup_at = NOW() - INTERVAL '400 days', return_at = NOW() - INTERVAL '91 days' WHERE id = ${b.id}`;
+  assert.equal(await purgeOldTripPhotos(), 0, "damage reported: kept");
+  await sql`UPDATE trip_checks SET damage_reported = FALSE WHERE booking_id = ${b.id}`;
+  await sql`UPDATE bookings SET damage_notes = NULL WHERE id = ${b.id}`;
+  assert.equal(await purgeOldTripPhotos() >= 10, true);
+  assert.equal((await getTripForStaff(b.id)).photosExpired, true);
+});
+
+test("trip link: check-out on a booking WAW never picked up records it but doesn't close it", async () => {
+  const b = await makeBooking({ startDate: "2032-10-05", endDate: "2032-10-05", returnTime: "16:00" });
+  const jpeg = Buffer.from([0xff, 0xd8]);
+  for (const slot of PHOTO_SLOTS) await saveTripPhoto(b.id, "check_out", slot, "image/jpeg", jpeg);
+  const r = await submitTripCheck(b.id, { kind: "check_out", odometer: 2000, damageReported: false, damageNotes: null, fuelFull: true, busCleaned: true });
+  assert.deepEqual(r, { ok: true, closed: false, kmUsed: null });
+  const [row] = await sql`SELECT status, odometer_in FROM bookings WHERE id = ${b.id}`;
+  assert.deepEqual(row, { status: "confirmed", odometer_in: 2000 });
+});
+
+test("QR page: a reference opens a trip only around its hire window", async () => {
+  const b = await makeBooking({ startDate: "2032-10-08", endDate: "2032-10-08", returnTime: "16:00" });
+  assert.deepEqual(await findBookingForQr("ACB-ZZZZZZ"), { ok: false, reason: "not_found" });
+  assert.deepEqual(await findBookingForQr(b.reference), { ok: false, reason: "too_early" });
+  const during = new Date(new Date((await sql`SELECT pickup_at FROM bookings WHERE id = ${b.id}`)[0].pickup_at as string).getTime() + 3600_000);
+  const after3Days = new Date(during.getTime() + 4 * 86400_000);
+  assert.deepEqual(await findBookingForQr(b.reference.toLowerCase(), after3Days), { ok: false, reason: "too_late" });
+  assert.deepEqual(await findBookingForQr(b.reference, during), { ok: false, reason: "not_picked_up" }, "WAW hasn't handed over the keys");
+  await sql`UPDATE bookings SET status = 'picked_up' WHERE id = ${b.id}`;
+  assert.deepEqual(await findBookingForQr(" " + b.reference.slice(4).toLowerCase() + " ", during), { ok: true, bookingId: b.id }, "typed without ACB- and in lower case");
+  await sql`UPDATE bookings SET status = 'cancelled' WHERE id = ${b.id}`;
+  assert.deepEqual(await findBookingForQr(b.reference, during), { ok: false, reason: "cancelled" });
+
+  // An old reference after a date change points the hirer at their latest email.
+  const old = await makeBooking({ startDate: "2032-10-12", endDate: "2032-10-12", returnTime: "16:00" });
+  const moved = await modifyBookingDates(old.id, { startDate: "2032-10-14", endDate: "2032-10-14", pickupTime: "09:00", returnTime: "16:00" }, "customer");
+  assert.ok(moved);
+  assert.deepEqual(await findBookingForQr(old.reference), { ok: false, reason: "replaced" });
 });

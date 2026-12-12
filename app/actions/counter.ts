@@ -1,9 +1,12 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { put } from "@vercel/blob";
+import { after } from "next/server";
 import { requireRole, COUNTER_ROLES } from "@/lib/auth";
 import { recordPickup, recordReturn } from "@/lib/queries/admin";
+import { saveStaffDamagePhoto } from "@/lib/queries/trip";
+import { readUploadedPhoto } from "@/lib/trip-photo";
+import { sendTripLinkFor } from "@/lib/notifications";
 
 export type CounterState = { ok?: boolean; error?: string } | null;
 
@@ -36,6 +39,8 @@ export async function recordPickupAction(_prev: CounterState, formData: FormData
   });
   if (!ok) return { error: "This booking can't be picked up. It may be cancelled or already out." };
 
+  // The hirer gets their check-in link now they have the keys (not for no-smartphone bookings).
+  after(() => sendTripLinkFor(bookingId));
   revalidateCounter();
   return { ok: true };
 }
@@ -54,21 +59,18 @@ export async function recordReturnAction(_prev: CounterState, formData: FormData
   if (fuel !== "yes" && fuel !== "no") return { error: "Is the fuel tank full? Choose yes or no." };
   if (cleaned !== "yes" && cleaned !== "no") return { error: "Was the bus cleaned? Choose yes or no." };
 
+  // Damage photos are staff-only: stored in the database and served to signed-in staff.
   let damagePhotoUrl: string | null = null;
   if (photo instanceof File && photo.size > 0) {
-    if (!photo.type.startsWith("image/")) return { error: "The photo must be an image." };
     if (photo.size > MAX_PHOTO_BYTES) return { error: "That photo is too large. Try again; it should shrink automatically." };
-    if (!process.env.BLOB_READ_WRITE_TOKEN) return { error: "Photo uploads aren't set up yet. Describe the damage in the notes instead." };
+    const checked = await readUploadedPhoto(photo);
+    if (!checked.ok) return { error: checked.error };
     try {
-      const blob = await put(`damage/${bookingId}/${Date.now()}.jpg`, photo, {
-        access: "public",
-        addRandomSuffix: true,
-        contentType: photo.type,
-      });
-      damagePhotoUrl = blob.url;
+      const id = await saveStaffDamagePhoto(bookingId, checked.contentType, checked.data);
+      damagePhotoUrl = `/api/staff/trip-photo/${id}`;
     } catch (err) {
-      console.error("Damage photo upload failed:", err);
-      return { error: "The photo didn't upload. Try again, or save without it and describe the damage in the notes." };
+      console.error("Damage photo save failed:", err);
+      return { error: "The photo didn't save. Try again, or save without it and describe the damage in the notes." };
     }
   }
 
