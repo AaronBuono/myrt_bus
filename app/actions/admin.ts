@@ -21,7 +21,10 @@ import {
   renewStaffInvite,
   revokeStaffInvite,
   deleteStaffUser,
+  markPaid,
+  clearPaid,
 } from "@/lib/queries/admin";
+import { isPaymentMethod } from "@/lib/payment";
 import { cancelBooking, modifyBookingDates, rotateManageToken } from "@/lib/queries/booking";
 import { periodSchema, fieldErrors } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
@@ -53,6 +56,28 @@ export async function cancelBookingAction(formData: FormData) {
 }
 
 export type ActionState = { ok?: boolean; error?: string; message?: string } | null;
+
+export async function markPaidAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await requireRole("admin");
+  const id = formData.get("bookingId") as string;
+  const method = formData.get("payment_method");
+  if (!id) return { error: "Missing booking" };
+  if (!isPaymentMethod(method)) return { error: "Choose how they paid." };
+  const ok = await markPaid(id, { userId: user.id, userLabel: user.displayName, method });
+  revalidateBookings();
+  if (!ok) return { error: "Not saved: this booking is already paid or cancelled." };
+  return { ok: true };
+}
+
+export async function clearPaidAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await requireRole("admin");
+  const id = formData.get("bookingId") as string;
+  if (!id) return { error: "Missing booking" };
+  const ok = await clearPaid(id, { userId: user.id, userLabel: user.displayName });
+  revalidateBookings();
+  if (!ok) return { error: "This booking isn't marked as paid." };
+  return { ok: true };
+}
 
 export async function resendConfirmationAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireRole("admin");

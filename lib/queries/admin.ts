@@ -1,4 +1,5 @@
 import { sql } from "@/lib/db";
+import type { PaymentMethod } from "@/lib/payment";
 
 type Row = Record<string, unknown>;
 
@@ -66,7 +67,7 @@ export async function getBookingsList(filters: {
       b.id, b.reference, b.booker_name, b.contact_phone, b.booker_email,
       b.category, b.is_invoiced_org, b.status, b.zone_name,
       b.start_date, b.end_date, b.pickup_time, b.dropoff_time,
-      b.destination, b.amount_due, b.created_at, b.source,
+      b.destination, b.amount_due, b.paid_at, b.created_at, b.source,
       cb.display_name AS created_by,
       d.full_name  AS driver_name,
       d.mobile     AS driver_mobile,
@@ -105,7 +106,7 @@ export async function getBookingDetail(id: string) {
       to_char(b.pickup_time, 'HH24:MI') AS pickup_time, to_char(b.dropoff_time, 'HH24:MI') AS dropoff_time,
       b.pickup_at, b.return_at,
       b.destination, b.purpose, b.passenger_count,
-      b.amount_due, b.payment_method, b.paid_at,
+      b.amount_due, b.payment_method::text AS payment_method, b.paid_at, pd.display_name AS paid_recorded_by,
       b.conditions_accepted_at, c.version AS conditions_version,
       b.keys_collected_at, b.licence_sighted, b.key_handed_over, b.odometer_out, pu.display_name AS picked_up_by,
       b.keys_returned_at, b.odometer_in, b.fuel_full, b.bus_cleaned, b.damage_notes, b.damage_photo_url,
@@ -130,6 +131,7 @@ export async function getBookingDetail(id: string) {
     LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     LEFT JOIN conditions_of_use c ON c.id = b.conditions_version_id
     LEFT JOIN users pu ON pu.id = b.picked_up_by_user_id
+    LEFT JOIN users pd ON pd.id = b.paid_recorded_by_user_id
     LEFT JOIN users rt ON rt.id = b.returned_by_user_id
     LEFT JOIN users cu ON cu.id = b.cancelled_by_user_id
     LEFT JOIN users cb ON cb.id = b.created_by_user_id
@@ -188,6 +190,7 @@ export async function getDayView(date: string) {
       b.pickup_at, b.return_at, b.cancelled_at, b.cancellation_reason,
       b.keys_collected_at, b.odometer_out, b.keys_returned_at, b.odometer_in,
       b.fuel_full, b.bus_cleaned, b.damage_notes, b.damage_photo_url,
+      b.paid_at, b.payment_method::text AS payment_method,
       nxt.reference AS replaced_by_reference,
       d.full_name AS driver_name, d.mobile AS driver_mobile,
       d.licence_number, d.licence_state, d.licence_expiry::text AS licence_expiry, d.home_address,
@@ -217,24 +220,76 @@ export async function getCalendarBookings(from: string, to: string) {
   `) as Row[];
 }
 
-/** Returns false if the booking wasn't in a state that allows pickup. */
+/**
+ * Returns "ok", "not_confirmed" (cancelled or already out) or "unpaid" (the hirer pays at pickup
+ * and no payment was recorded, before or with this pickup).
+ */
 export async function recordPickup(bookingId: string, data: {
   userId: string; userLabel: string; odometerOut: number; licenceSighted: boolean; keyHandedOver: boolean;
-}): Promise<boolean> {
+  paymentMethod: PaymentMethod | null;
+}): Promise<"ok" | "not_confirmed" | "unpaid"> {
   const rows = (await sql`
     WITH u AS (
       UPDATE bookings SET
         status = 'picked_up', keys_collected_at = NOW(), picked_up_by_user_id = ${data.userId}::uuid,
         odometer_out = ${data.odometerOut}, licence_sighted = ${data.licenceSighted}, key_handed_over = ${data.keyHandedOver},
-        manage_token_hash = NULL
+        manage_token_hash = NULL,
+        paid_at = CASE WHEN paid_at IS NULL AND ${data.paymentMethod}::text IS NOT NULL THEN NOW() ELSE paid_at END,
+        payment_method = CASE WHEN paid_at IS NULL AND ${data.paymentMethod}::text IS NOT NULL
+                              THEN ${data.paymentMethod}::text::payment_method ELSE payment_method END,
+        paid_recorded_by_user_id = CASE WHEN paid_at IS NULL AND ${data.paymentMethod}::text IS NOT NULL
+                                        THEN ${data.userId}::uuid ELSE paid_recorded_by_user_id END
       WHERE id = ${bookingId}::uuid AND status = 'confirmed'
+        AND (paid_at IS NOT NULL OR ${data.paymentMethod}::text IS NOT NULL
+             OR category <> 'a' OR is_invoiced_org OR amount_due <= 0)
       RETURNING id
     ), log AS (
       INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
       SELECT 'booking', id::text, id, 'picked_up', ${data.userId}::uuid, ${data.userLabel},
              jsonb_build_object('odometer_out', ${data.odometerOut}::int, 'licence_sighted', ${data.licenceSighted}::boolean,
-                                'key_handed_over', ${data.keyHandedOver}::boolean)
+                                'key_handed_over', ${data.keyHandedOver}::boolean, 'payment_method', ${data.paymentMethod}::text)
       FROM u
+    )
+    SELECT id FROM u
+  `) as Row[];
+  if (rows.length > 0) return "ok";
+  const cur = (await sql`SELECT status FROM bookings WHERE id = ${bookingId}::uuid`) as Row[];
+  return cur[0]?.status === "confirmed" ? "unpaid" : "not_confirmed";
+}
+
+/** Ticks a booking as paid. False if it was already paid or is cancelled. */
+export async function markPaid(bookingId: string, data: { userId: string; userLabel: string; method: PaymentMethod }): Promise<boolean> {
+  const rows = (await sql`
+    WITH u AS (
+      UPDATE bookings SET paid_at = NOW(), payment_method = ${data.method}::text::payment_method,
+                          paid_recorded_by_user_id = ${data.userId}::uuid
+      WHERE id = ${bookingId}::uuid AND paid_at IS NULL AND status <> 'cancelled'
+      RETURNING id, amount_due
+    ), log AS (
+      INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
+      SELECT 'booking', id::text, id, 'paid', ${data.userId}::uuid, ${data.userLabel},
+             jsonb_build_object('payment_method', ${data.method}::text, 'amount', amount_due)
+      FROM u
+    )
+    SELECT id FROM u
+  `) as Row[];
+  return rows.length > 0;
+}
+
+/** Admin undo of a paid tick made by mistake. */
+export async function clearPaid(bookingId: string, data: { userId: string; userLabel: string }): Promise<boolean> {
+  const rows = (await sql`
+    WITH old AS (
+      SELECT id, payment_method::text AS method, paid_at FROM bookings WHERE id = ${bookingId}::uuid AND paid_at IS NOT NULL
+    ), u AS (
+      UPDATE bookings b SET paid_at = NULL, payment_method = NULL, paid_recorded_by_user_id = NULL
+      FROM old WHERE b.id = old.id
+      RETURNING b.id
+    ), log AS (
+      INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
+      SELECT 'booking', old.id::text, old.id, 'payment_cleared', ${data.userId}::uuid, ${data.userLabel},
+             jsonb_build_object('payment_method', old.method, 'paid_at', old.paid_at)
+      FROM old JOIN u ON u.id = old.id
     )
     SELECT id FROM u
   `) as Row[];
