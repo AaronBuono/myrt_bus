@@ -5,6 +5,7 @@ import CancelBookingBtn from "@/components/admin/CancelBookingBtn";
 import ResendConfirmationBtn from "@/components/admin/ResendConfirmationBtn";
 import ModifyDatesForm from "@/components/admin/ModifyDatesForm";
 import PaymentForm from "@/components/admin/PaymentForm";
+import UndoHandoverBtn from "@/components/admin/UndoHandoverBtn";
 import { isPaymentMethod, PAYMENT_METHOD_LABELS } from "@/lib/payment";
 import { fmtDateTime, fmtIsoDateLong, daysInclusive, isoDate } from "@/lib/time";
 import { formatAuMobile } from "@/lib/validation/booking";
@@ -47,6 +48,8 @@ const AUDIT_LABELS: Record<string, string> = {
   returned: "Returned",
   paid: "Marked paid",
   payment_cleared: "Paid tick undone",
+  pickup_undone: "Pickup undone",
+  return_undone: "Return undone",
   confirmation_resent: "Confirmation resent",
 };
 
@@ -120,6 +123,13 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
         <div className="card flex flex-wrap items-center gap-3 py-3">
           {!modify && <a href={`${self}&modify=1`} className="btn-secondary text-sm">Change dates</a>}
           <ResendConfirmationBtn bookingId={b.id as string} />
+        </div>
+      )}
+
+      {viewer.canManage && (status === "picked_up" || status === "returned") && (
+        <div className="card flex flex-wrap items-center gap-3 py-3">
+          <UndoHandoverBtn bookingId={b.id as string} which={status === "picked_up" ? "pickup" : "return"} />
+          <span className="text-sm text-[#5E6470]">If it was recorded by mistake.</span>
         </div>
       )}
 
