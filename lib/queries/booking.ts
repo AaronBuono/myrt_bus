@@ -108,7 +108,7 @@ export async function createBooking(
     additionalDayRate: number;
     org: { id: string; category: "a" | "c"; isInvoicedOrg: boolean } | null;
     conditionsId: string;
-    staff?: { userId: string; label: string; source: StaffSource };
+    staff?: { userId: string; label: string; source: StaffSource; noSmartphone?: boolean };
   },
 ): Promise<CreatedBooking> {
   const category = ctx.org?.category ?? "a";
@@ -134,7 +134,7 @@ export async function createBooking(
             zone_id, zone_name, rate_per_day, additional_day_rate,
             start_date, end_date, pickup_time, dropoff_time, pickup_at, return_at,
             destination, amount_due, conditions_version_id, conditions_accepted_at, manage_token_hash,
-            source, created_by_user_id, on_behalf
+            source, created_by_user_id, on_behalf, no_smartphone
           ) VALUES (
             ${reference}, ${ctx.org?.id ?? null}::uuid, ${d.organisation}::text, ${bookerName}, ${d.contactName}, ${d.contactMobile},
             ${d.contactEmail}, ${d.contactAddress}, ${category}::booking_category, ${isInvoicedOrg}, 'confirmed',
@@ -142,7 +142,7 @@ export async function createBooking(
             ${d.startDate}::date, ${d.endDate}::date, ${d.pickupTime}::time, ${d.returnTime}::time,
             ${pickupAt}::timestamptz, ${returnAt}::timestamptz,
             ${d.destination}, ${amountDue}, ${ctx.conditionsId}::uuid, NOW(), ${hash},
-            ${source}, ${ctx.staff?.userId ?? null}::uuid, ${!!ctx.staff}
+            ${source}, ${ctx.staff?.userId ?? null}::uuid, ${!!ctx.staff}, ${!!ctx.staff?.noSmartphone}
           )
           RETURNING id
         ), drv AS (
@@ -159,7 +159,8 @@ export async function createBooking(
           INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
           SELECT 'booking', id::text, id, 'created', ${ctx.staff?.userId ?? null}::uuid, ${actorLabel},
                  jsonb_build_object('reference', ${reference}::text, 'pickup_at', ${pickupAt}::text, 'return_at', ${returnAt}::text,
-                                    'conditions_version_id', ${ctx.conditionsId}::text, 'source', ${source}::text)
+                                    'conditions_version_id', ${ctx.conditionsId}::text, 'source', ${source}::text,
+                                    'no_smartphone', ${!!ctx.staff?.noSmartphone}::boolean)
           FROM b
         )
         SELECT id FROM b
@@ -317,7 +318,7 @@ export async function modifyBookingDates(
             destination, purpose, passenger_count, amount_due,
             conditions_version_id, conditions_accepted_at, manage_token_hash, replaces_booking_id,
             payment_method, paid_at, paid_recorded_by_user_id,
-            source, created_by_user_id, on_behalf
+            source, created_by_user_id, on_behalf, no_smartphone
           )
           SELECT
             ${reference}, organisation_id, organisation_name, booker_name, contact_person, contact_phone,
@@ -329,7 +330,7 @@ export async function modifyBookingDates(
             CASE WHEN category = 'c' THEN 0 ELSE rate_per_day * ${days} END,
             conditions_version_id, conditions_accepted_at, ${hash}, id,
             payment_method, paid_at, paid_recorded_by_user_id,
-            source, created_by_user_id, on_behalf
+            source, created_by_user_id, on_behalf, no_smartphone
           FROM old
           RETURNING id, reference, replaces_booking_id
         ), drv AS (

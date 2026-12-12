@@ -126,7 +126,8 @@ export async function getBookingDetail(id: string) {
                 'licence_state', x.licence_state, 'licence_expiry', x.licence_expiry::text,
                 'home_address', x.home_address, 'age_confirmed', x.age_confirmed) ORDER BY x.position)
          FROM booking_drivers x WHERE x.booking_id = b.id AND x.position > 0) AS additional_drivers,
-      b.source, b.on_behalf, cb.display_name AS created_by
+      b.source, b.on_behalf, cb.display_name AS created_by,
+      b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at
     FROM bookings b
     LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     LEFT JOIN conditions_of_use c ON c.id = b.conditions_version_id
@@ -191,6 +192,7 @@ export async function getDayView(date: string) {
       b.keys_collected_at, b.odometer_out, b.keys_returned_at, b.odometer_in,
       b.fuel_full, b.bus_cleaned, b.damage_notes, b.damage_photo_url,
       b.paid_at, b.payment_method::text AS payment_method,
+      b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at,
       nxt.reference AS replaced_by_reference,
       d.full_name AS driver_name, d.mobile AS driver_mobile,
       d.licence_number, d.licence_state, d.licence_expiry::text AS licence_expiry, d.home_address,
@@ -239,7 +241,9 @@ export async function recordPickup(bookingId: string, data: {
                               THEN ${data.paymentMethod}::text::payment_method ELSE payment_method END,
         paid_recorded_by_user_id = CASE WHEN paid_at IS NULL AND ${data.paymentMethod}::text IS NOT NULL
                                         THEN ${data.userId}::uuid ELSE paid_recorded_by_user_id END
-      WHERE id = ${bookingId}::uuid AND status = 'confirmed'
+      -- A no-smartphone booking the portal already moved to picked_up can still have its handover recorded.
+      WHERE id = ${bookingId}::uuid
+        AND (status = 'confirmed' OR (status = 'picked_up' AND auto_picked_up_at IS NOT NULL AND keys_collected_at IS NULL))
         AND (paid_at IS NOT NULL OR ${data.paymentMethod}::text IS NOT NULL
              OR category <> 'a' OR is_invoiced_org OR amount_due <= 0)
       RETURNING id
@@ -253,8 +257,11 @@ export async function recordPickup(bookingId: string, data: {
     SELECT id FROM u
   `) as Row[];
   if (rows.length > 0) return "ok";
-  const cur = (await sql`SELECT status FROM bookings WHERE id = ${bookingId}::uuid`) as Row[];
-  return cur[0]?.status === "confirmed" ? "unpaid" : "not_confirmed";
+  const cur = (await sql`
+    SELECT status = 'confirmed' OR (status = 'picked_up' AND auto_picked_up_at IS NOT NULL AND keys_collected_at IS NULL) AS can_pick_up
+    FROM bookings WHERE id = ${bookingId}::uuid
+  `) as Row[];
+  return cur[0]?.can_pick_up === true ? "unpaid" : "not_confirmed";
 }
 
 /** Ticks a booking as paid. False if it was already paid or is cancelled. */

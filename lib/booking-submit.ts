@@ -12,7 +12,7 @@ import { sendConfirmationFor, notifyStaff } from "@/lib/notifications";
  * time checks, zone, conditions version, insert, overlap, and the confirmation email.
  * A paper booking skips the opening-hours check: its times were agreed before the portal existed.
  */
-export async function submitBooking(d: BookingData, staff?: { userId: string; label: string; source: StaffSource }) {
+export async function submitBooking(d: BookingData, staff?: { userId: string; label: string; source: StaffSource; noSmartphone?: boolean }) {
   if (melbourneToUtc(d.startDate, d.pickupTime).getTime() <= Date.now()) {
     return NextResponse.json(
       { error: "The pick-up time has already passed.", fieldErrors: { pickupTime: "Choose a pick-up time in the future" } },

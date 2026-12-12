@@ -43,6 +43,8 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
   const method = isPaymentMethod(b.payment_method) ? PAYMENT_METHOD_LABELS[b.payment_method].toLowerCase() : null;
   const phone = b.contact_phone as string;
   const driverMobile = b.driver_mobile as string | null;
+  // The portal moved it to picked_up at the booked time (no smartphone); WAW can still record the handover.
+  const autoOutNoHandover = status === "picked_up" && !!b.auto_picked_up_at && !b.keys_collected_at;
 
   return (
     <article className={`card space-y-3 ${cancelled ? "opacity-60 bg-[#F8F9FC]" : ""} ${overdue ? "border-red-300" : ""}`}>
@@ -56,8 +58,17 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
             {overdue && <span className="ml-2 text-base text-red-700">overdue since {fmtDateTime(b.return_at)}</span>}
           </p>
         </div>
-        <StatusBadge status={status} />
+        <div className="flex flex-wrap items-center gap-2">
+          {!!b.no_smartphone && !cancelled && <span className="badge-amber">No smartphone</span>}
+          <StatusBadge status={status} />
+        </div>
       </header>
+
+      {!!b.no_smartphone && !cancelled && (
+        <p className="text-[15px] text-[#5E6470]">
+          No smartphone: the portal marks the bus out at {fmtInstantTime(b.pickup_at)} and back at {fmtInstantTime(b.return_at)}. No photo check-in or check-out.
+        </p>
+      )}
 
       {cancelled && (
         <div className="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-[15px] text-red-800">
@@ -98,7 +109,10 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
               : "Nothing to pay"}
           </Detail>
         )}
-        {status === "returned" && mode === "return" && (
+        {status === "returned" && mode === "return" && !!b.auto_returned_at && !b.keys_returned_at && (
+          <Detail label="Returned">Marked back automatically at {fmtDateTime(b.auto_returned_at)} (no smartphone)</Detail>
+        )}
+        {status === "returned" && mode === "return" && !!b.keys_returned_at && (
           <Detail label="Returned">
             {fmtDateTime(b.keys_returned_at)} · {Number(b.odometer_in) - Number(b.odometer_out)} km ·
             fuel {b.fuel_full ? "full" : "NOT full"} · {b.bus_cleaned ? "cleaned" : "NOT cleaned"}
@@ -107,7 +121,7 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
         )}
       </div>
 
-      {canAct && mode === "pickup" && status === "confirmed" && b.is_pickup_day === true && (
+      {canAct && mode === "pickup" && (status === "confirmed" || autoOutNoHandover) && b.is_pickup_day === true && (
         <details className="rounded-lg border border-[#DDE1EA] p-3 open:bg-[#F8F9FC]">
           <summary className="cursor-pointer text-base font-bold text-brand-blue">
             Record pickup{owing !== null ? `: collect ${fmtAUD(owing)}` : ""}
@@ -121,8 +135,11 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
           <div className="mt-3"><ReturnForm bookingId={b.id as string} /></div>
         </details>
       )}
-      {mode === "pickup" && status !== "confirmed" && !cancelled && (
+      {mode === "pickup" && status !== "confirmed" && !cancelled && !autoOutNoHandover && !!b.keys_collected_at && (
         <p className="text-[15px] text-[#5E6470]">Picked up {fmtDateTime(b.keys_collected_at)}, odometer {String(b.odometer_out ?? "—")} km</p>
+      )}
+      {mode === "pickup" && !!b.auto_picked_up_at && !cancelled && (
+        <p className="text-[15px] text-[#5E6470]">Marked out automatically at {fmtDateTime(b.auto_picked_up_at)} (no smartphone).</p>
       )}
     </article>
   );

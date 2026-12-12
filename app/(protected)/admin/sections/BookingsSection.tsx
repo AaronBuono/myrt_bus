@@ -11,6 +11,8 @@ export type BookingViewer = {
   /** Licence numbers and addresses */
   showPii: boolean;
   basePath: string;
+  /** Admin and WAW: turn "No smartphone" on or off */
+  canFlag?: boolean;
 };
 
 function fmtDate(d: unknown) {

@@ -5,6 +5,7 @@ import { put } from "@vercel/blob";
 import { requireRole, COUNTER_ROLES } from "@/lib/auth";
 import { recordPickup, recordReturn } from "@/lib/queries/admin";
 import { isPaymentMethod } from "@/lib/payment";
+import { setNoSmartphone } from "@/lib/queries/no-smartphone";
 
 export type CounterState = { ok?: boolean; error?: string } | null;
 
@@ -94,4 +95,13 @@ export async function recordReturnAction(_prev: CounterState, formData: FormData
 
   revalidateCounter();
   return { ok: true };
+}
+
+/** Admin and WAW: turn "No smartphone" on or off while the booking is still confirmed. Plain form POST. */
+export async function setNoSmartphoneAction(formData: FormData) {
+  const user = await requireRole(...COUNTER_ROLES);
+  const bookingId = formData.get("bookingId") as string;
+  if (!bookingId) return;
+  await setNoSmartphone(bookingId, formData.get("value") === "on", { userId: user.id, label: user.displayName });
+  revalidateCounter();
 }

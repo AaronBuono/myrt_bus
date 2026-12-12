@@ -9,6 +9,7 @@ import { isPaymentMethod, PAYMENT_METHOD_LABELS } from "@/lib/payment";
 import { fmtDateTime, fmtIsoDateLong, daysInclusive, isoDate } from "@/lib/time";
 import { formatAuMobile } from "@/lib/validation/booking";
 import type { BookingViewer } from "./BookingsSection";
+import { setNoSmartphoneAction } from "@/app/actions/counter";
 
 type AdditionalDriverRow = {
   name: string; mobile: string; licence_number: string; licence_state: string | null;
@@ -47,6 +48,7 @@ const AUDIT_LABELS: Record<string, string> = {
   returned: "Returned",
   paid: "Marked paid",
   payment_cleared: "Paid tick undone",
+  updated: "Updated",
   confirmation_resent: "Confirmation resent",
 };
 
@@ -149,6 +151,24 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
                 ? `Taken by ${(b.created_by as string | null) ?? "an admin"} (admin) on the hirer's behalf`
                 : "Online by the hirer"
         } />
+        <Row label="No smartphone" value={
+          <span className="flex flex-wrap items-center gap-3">
+            <span>
+              {b.no_smartphone
+                ? "Yes: the portal marks the bus out at the pick-up time and back at the return time"
+                : "No: the hirer checks in and out with their phone"}
+            </span>
+            {viewer.canFlag && status === "confirmed" && (
+              <form action={setNoSmartphoneAction}>
+                <input type="hidden" name="bookingId" value={b.id as string} />
+                {!b.no_smartphone && <input type="hidden" name="value" value="on" />}
+                <button type="submit" className="btn-secondary text-sm">
+                  {b.no_smartphone ? "Turn off" : "Mark as no smartphone"}
+                </button>
+              </form>
+            )}
+          </span>
+        } />
         {!!b.purpose && <Row label="Purpose (legacy)" value={b.purpose as string} />}
         {!!b.passenger_count && <Row label="Passengers (legacy)" value={String(b.passenger_count)} />}
       </SectionCard>
@@ -223,10 +243,16 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
       {/* Handover */}
       {(status === "picked_up" || status === "returned" || !!b.keys_collected_at) && (
         <SectionCard title="Pickup and return">
+          {!!b.auto_picked_up_at && (
+            <Row label="Out (automatic)" value={`${fmtDateTime(b.auto_picked_up_at)}, marked by the portal (no smartphone)`} />
+          )}
           <Row label="Picked up" value={b.keys_collected_at ? `${fmtDateTime(b.keys_collected_at)} by ${(b.picked_up_by as string) ?? "—"}` : "—"} />
           <Row label="Licence sighted" value={yesNo(b.licence_sighted)} />
           <Row label="Key handed over" value={yesNo(b.key_handed_over)} />
           <Row label="Odometer out" value={b.odometer_out !== null ? `${b.odometer_out} km` : "—"} />
+          {!!b.auto_returned_at && (
+            <Row label="Back (automatic)" value={`${fmtDateTime(b.auto_returned_at)}, marked by the portal (no smartphone)`} />
+          )}
           <Row label="Returned" value={b.keys_returned_at ? `${fmtDateTime(b.keys_returned_at)} by ${(b.returned_by as string) ?? "—"}` : "—"} />
           <Row label="Odometer in" value={b.odometer_in !== null ? `${b.odometer_in} km (${Number(b.odometer_in) - Number(b.odometer_out)} km travelled)` : "—"} />
           <Row label="Fuel full" value={yesNo(b.fuel_full)} />

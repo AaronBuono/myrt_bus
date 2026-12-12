@@ -94,6 +94,7 @@ export default function Step2Details({
   const zone = zones.find((z) => z.id === zoneId);
 
   const [conditions, setConditions] = useState(initialConditions);
+  const [noSmartphone, setNoSmartphone] = useState(false);
 
   // Section A — you
   const [organisation, setOrganisation] = useState("");
@@ -201,7 +202,7 @@ export default function Step2Details({
       const res = await fetch(staffMode ? "/api/staff/bookings" : "/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(staffSource ? { ...payload, source: staffSource } : payload),
+        body: JSON.stringify(staffSource ? { ...payload, source: staffSource, noSmartphone } : payload),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -428,6 +429,22 @@ export default function Step2Details({
           </Field>
         </div>
       </div>
+
+      {/* No smartphone (staff bookings only) */}
+      {staffMode && (
+        <div className="card" id="field-noSmartphone">
+          <label className="checkbox-label" style={{ fontSize: 16 }}>
+            <input type="checkbox" checked={noSmartphone} onChange={(e) => setNoSmartphone(e.target.checked)} className="form-checkbox" />
+            <span>
+              <span style={{ fontWeight: 700 }}>No smartphone</span>
+              <span style={{ display: "block", fontSize: 15, color: "var(--text-muted, #5E6470)", marginTop: 4 }}>
+                Tick if the hirer can&apos;t do the photo check-in and check-out at the bus. The portal will mark the bus
+                out at the pick-up time and back at the return time by itself.
+              </span>
+            </span>
+          </label>
+        </div>
+      )}
 
       {/* Conditions of Use */}
       <div className="card">

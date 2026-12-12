@@ -43,5 +43,7 @@ export async function POST(req: NextRequest) {
 
   // No hirer email: the confirmation (with the manage link) goes to the staff member instead.
   const d = { ...parsed.data, contactEmail: parsed.data.contactEmail || user.email.toLowerCase() };
-  return submitBooking(d, { userId: user.id, label: user.displayName, source });
+  // No smartphone: the portal marks the bus out and back at the booked times (lib/queries/no-smartphone.ts).
+  const noSmartphone = (body as { noSmartphone?: unknown }).noSmartphone === true;
+  return submitBooking(d, { userId: user.id, label: user.displayName, source, noSmartphone });
 }
