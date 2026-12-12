@@ -17,7 +17,7 @@ import {
   getHireWindows,
 } from "@/lib/queries/booking";
 import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, getCalendarBookings, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
-  markPaid, clearPaid, getDashboardStats,
+  markPaid, clearPaid, getDashboardStats, undoPickup, undoReturn,
   createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
 import { rateLimit } from "@/lib/rate-limit";
 import { createBlockout, updateBlockout, deleteBlockout, getBlockoutsBetween, getBookingsClashingWith, getBusDetails, updateBusDetails } from "@/lib/queries/bus";
@@ -320,6 +320,11 @@ test("pickup and return at the counter", async () => {
 
   assert.equal(await recordPickup(b.id, { userId: user.id, userLabel: user.displayName, odometerOut: 1000, licenceSighted: true, keyHandedOver: true, paymentMethod: "card" }), "ok");
   assert.equal(await recordPickup(b.id, { userId: user.id, userLabel: user.displayName, odometerOut: 1000, licenceSighted: true, keyHandedOver: true, paymentMethod: "card" }), "not_confirmed", "can't pick up twice");
+  // Out on its pickup day (returns tomorrow, in the future): not a return today, not overdue.
+  const out = (await getDayView("2031-11-01")).find((r) => r.id === b.id)!;
+  assert.deepEqual([out.is_return_day, out.is_after_return_day, out.return_time_passed], [false, false, false]);
+  const later = (await getDayView("2031-11-03")).find((r) => r.id === b.id)!;
+  assert.equal(later.is_after_return_day, true, "still out after its return day shows on later days");
   assert.equal(await getManageableBooking(hashToken(b.token)), null, "manage link stops working once picked up");
   assert.equal(await cancelBooking(b.id, "customer"), false, "customer can't cancel once out");
 
@@ -386,6 +391,27 @@ test("paid tick: a paying hirer can't get the key unpaid; admin can mark and und
   const x = await makeBooking({ startDate: "2032-10-09", endDate: "2032-10-09" });
   assert.equal(await cancelBooking(x.id, "customer"), true);
   assert.equal(await markPaid(x.id, { userId: staff.id, userLabel: "Admin", method: "cash" }), false);
+});
+
+test("admin can undo a pickup or return recorded by mistake; payment stays", async () => {
+  const b = await makeBooking({ startDate: "2032-12-01", endDate: "2032-12-02" });
+  const actor = { userId: staff.id, userLabel: "Admin" };
+  assert.equal(await undoPickup(b.id, actor), false, "not picked up yet");
+  assert.equal(await recordPickup(b.id, { userId: staff.id, userLabel: "W", odometerOut: 100, licenceSighted: true, keyHandedOver: true, paymentMethod: "card" }), "ok");
+  assert.equal(await undoPickup(b.id, actor), true);
+  const [r1] = await sql`SELECT status, keys_collected_at, key_handed_over, paid_at IS NOT NULL AS paid FROM bookings WHERE id = ${b.id}`;
+  assert.deepEqual(r1, { status: "confirmed", keys_collected_at: null, key_handed_over: null, paid: true });
+
+  // Picked up again without paying again, then returned and that undone.
+  assert.equal(await recordPickup(b.id, { userId: staff.id, userLabel: "W", odometerOut: 100, licenceSighted: true, keyHandedOver: true, paymentMethod: null }), "ok");
+  const base = { userId: staff.id, userLabel: "W", fuelFull: true, busCleaned: true, damageNotes: "Scuff", damagePhotoUrl: null };
+  assert.equal(await recordReturn(b.id, { ...base, odometerIn: 150 }), "ok");
+  assert.equal(await undoReturn(b.id, actor), true);
+  assert.equal(await undoReturn(b.id, actor), false);
+  const [r2] = await sql`SELECT status, keys_returned_at, odometer_in, fuel_full, damage_notes FROM bookings WHERE id = ${b.id}`;
+  assert.deepEqual(r2, { status: "picked_up", keys_returned_at: null, odometer_in: null, fuel_full: null, damage_notes: "Scuff" });
+  const actions = (await sql`SELECT action FROM audit_log WHERE booking_id = ${b.id}`).map((r) => r.action);
+  assert.ok(actions.includes("pickup_undone") && actions.includes("return_undone"));
 });
 
 test("email data has Melbourne times, pickup hours and the accepted conditions", async () => {
