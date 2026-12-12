@@ -5,18 +5,20 @@ type Row = Record<string, unknown>;
 // ── Dashboard ────────────────────────────────────────────────
 
 export async function getDashboardStats() {
+  // Months are Melbourne months, not UTC ones (UTC would count the first ~11 hours
+  // of a Melbourne month in the month before).
   const rows = (await sql`
     SELECT
       COUNT(*)                                                                      AS total_bookings,
-      COUNT(*) FILTER (WHERE DATE_TRUNC('month', created_at) = DATE_TRUNC('month', NOW()))
-                                                                                   AS bookings_this_month,
+      COUNT(*) FILTER (
+        WHERE DATE_TRUNC('month', created_at AT TIME ZONE 'Australia/Melbourne')
+            = DATE_TRUNC('month', NOW() AT TIME ZONE 'Australia/Melbourne')
+      )                                                                             AS bookings_this_month,
       COALESCE(SUM(amount_due) FILTER (
         WHERE paid_at IS NOT NULL
-          AND DATE_TRUNC('month', paid_at) = DATE_TRUNC('month', NOW())
-      ), 0)                                                                         AS revenue_this_month,
-      COUNT(*) FILTER (WHERE status = 'picked_up')                                AS currently_out,
-      COUNT(*) FILTER (WHERE status = 'picked_up' AND return_at < NOW())          AS overdue,
-      COUNT(*) FILTER (WHERE status = 'confirmed')                                AS confirmed
+          AND DATE_TRUNC('month', paid_at AT TIME ZONE 'Australia/Melbourne')
+            = DATE_TRUNC('month', NOW() AT TIME ZONE 'Australia/Melbourne')
+      ), 0)                                                                         AS revenue_this_month
     FROM bookings
     WHERE status != 'cancelled'
   `) as Row[];
@@ -25,9 +27,6 @@ export async function getDashboardStats() {
     totalBookings:      Number(r.total_bookings),
     bookingsThisMonth:  Number(r.bookings_this_month),
     revenueThisMonth:   Number(r.revenue_this_month),
-    currentlyOut:       Number(r.currently_out),
-    overdue:            Number(r.overdue),
-    confirmed:          Number(r.confirmed),
   };
 }
 
