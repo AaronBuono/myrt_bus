@@ -36,7 +36,8 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
 }) {
   const status = b.status as string;
   const cancelled = status === "cancelled";
-  const overdue = mode === "return" && status === "picked_up" && !b.is_return_day;
+  // Overdue only once the booked return time has actually passed (not just "out on a day that isn't its return day").
+  const overdue = mode === "return" && status === "picked_up" && b.return_time_passed === true;
   const payable = isPayable(b);
   const paid = !!b.paid_at;
   const owing = payable && !paid ? Number(b.amount_due) : null;
@@ -156,7 +157,9 @@ export default async function DaySection({ date, month, showPii, canAct, basePat
   const pickups = rows.filter((b) => b.is_pickup_day === true);
   const returns = rows.filter(
     (b) =>
-      (b.is_return_day === true || b.status === "picked_up") &&
+      // Due back today, or still out after its return day. A booking picked up today that
+      // returns on a later day is not a return today.
+      (b.is_return_day === true || (b.status === "picked_up" && b.is_after_return_day === true)) &&
       !(b.is_pickup_day === true && b.status === "confirmed") &&
       !(b.is_pickup_day === true && b.status === "cancelled"),
   );

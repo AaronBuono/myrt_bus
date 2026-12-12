@@ -199,7 +199,9 @@ export async function getDayView(date: string) {
       d.full_name AS driver_name, d.mobile AS driver_mobile,
       d.licence_number, d.licence_state, d.licence_expiry::text AS licence_expiry, d.home_address,
       (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date AS is_pickup_day,
-      (b.return_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date AS is_return_day
+      (b.return_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date AS is_return_day,
+      (b.return_at AT TIME ZONE 'Australia/Melbourne')::date < ${date}::date AS is_after_return_day,
+      b.return_at < NOW() AS return_time_passed
     FROM bookings b
     LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     LEFT JOIN bookings nxt ON nxt.replaces_booking_id = b.id
