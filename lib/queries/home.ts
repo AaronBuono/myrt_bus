@@ -61,3 +61,13 @@ export async function getHomePageData() {
     contactEmail: (settings[0]?.email_reply_to as string | null) ?? null,
   };
 }
+
+/** The address hirers email for help: Settings → "Hirer contact & reply email", else HELP_EMAIL. */
+export async function getHelpEmail(): Promise<string | null> {
+  try {
+    const rows = (await sql`SELECT email_reply_to FROM system_settings LIMIT 1`) as Row[];
+    return (rows[0]?.email_reply_to as string | null)?.trim() || process.env.HELP_EMAIL?.trim() || null;
+  } catch {
+    return process.env.HELP_EMAIL?.trim() || null;
+  }
+}
