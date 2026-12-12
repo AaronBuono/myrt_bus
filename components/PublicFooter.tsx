@@ -1,25 +1,24 @@
 import Link from "next/link";
+import { OPERATOR_NAME } from "@/lib/site";
 
-/** Every public page: where to get help, plus the conditions and privacy links. */
-export default function PublicFooter({ helpEmail }: { helpEmail: string | null }) {
+const linkStyle = { color: "inherit", textDecoration: "none" } as const;
+
+/** Every public page: one slim row. Left: club, privacy, conditions. Right: the help email (our only contact). */
+export default function PublicFooter({ helpEmail }: { helpEmail: string }) {
   return (
-    <footer className="bg-white border-t border-[#DDE1EA]" style={{ marginTop: 32 }}>
-      <div style={{ maxWidth: 960, margin: "0 auto", padding: "24px 20px", fontSize: 16, lineHeight: 1.6, color: "var(--text)" }}>
-        <p style={{ fontWeight: 700, color: "var(--navy)" }}>Need help or have a problem with a booking?</p>
-        {helpEmail ? (
-          <p>
-            Email{" "}
-            <a href={`mailto:${helpEmail}`} style={{ color: "var(--navy)", textDecoration: "underline", wordBreak: "break-all" }}>{helpEmail}</a>
-            . We check it every day.
-          </p>
-        ) : (
-          <p>Ask at WAW Credit Union in Myrtleford when you collect the key.</p>
-        )}
-        <nav aria-label="Site information" style={{ display: "flex", flexWrap: "wrap", gap: "8px 20px", marginTop: 12 }}>
-          <Link href="/conditions" style={{ color: "var(--navy)", textDecoration: "underline" }}>Conditions of use</Link>
-          <Link href="/privacy" style={{ color: "var(--navy)", textDecoration: "underline" }}>Privacy</Link>
-        </nav>
-        <p style={{ marginTop: 12, fontSize: 14, color: "#5E6470" }}>Alpine Community Bus is run by the Lions Club of Myrtleford.</p>
+    <footer style={{ background: "#F7F7F7", borderTop: "1px solid #DDE1EA" }}>
+      <div className="public-footer" style={{ maxWidth: 1200, margin: "0 auto", padding: "22px 24px", fontSize: 16, color: "#222" }}>
+        <p>
+          © {new Date().getFullYear()} {OPERATOR_NAME}
+          <span aria-hidden style={{ margin: "0 10px" }}>·</span>
+          <Link href="/privacy" style={linkStyle} className="footer-link">Privacy</Link>
+          <span aria-hidden style={{ margin: "0 10px" }}>·</span>
+          <Link href="/conditions" style={linkStyle} className="footer-link">Conditions</Link>
+        </p>
+        <a href={`mailto:${helpEmail}`} style={{ ...linkStyle, fontWeight: 600, wordBreak: "break-all" }} className="footer-link"
+           aria-label={`Email the Alpine Community Bus team at ${helpEmail}`}>
+          {helpEmail}
+        </a>
       </div>
     </footer>
   );
