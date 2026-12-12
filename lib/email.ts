@@ -21,7 +21,7 @@ function fromAddress(): string {
 }
 
 // admin_cancel_notice: older rows only (now staff_notice).
-export type EmailKind = "booking_confirmation" | "booking_cancelled" | "staff_notice" | "staff_invite";
+export type EmailKind = "booking_confirmation" | "booking_cancelled" | "staff_notice" | "staff_invite" | "trip_link";
 
 // ── Templating ──────────────────────────────────────────────
 
@@ -415,13 +415,59 @@ export async function sendBookingCancelled(d: BookingEmailData, by: "customer" |
   });
 }
 
+// ── Trip link (sent when WAW hands over the key) ────────────
+
+/** "You have the keys: check in before you drive." Built without sending, for tests and previews. */
+export function renderTripLink(d: BookingEmailData, tripUrl: string): { subject: string; html: string; text: string } {
+  const subject = `Check in before you drive: ${d.reference}`;
+  const steps = [
+    "At the bus, open the link below on your phone.",
+    "Type the odometer reading and take 5 photos: front, back, left side, right side and the dashboard.",
+    "When you bring the bus back, open the same link again and check out the same way, before you drop the keys at WAW.",
+  ];
+  const note = "Your photos are the record of the bus's condition and fuel when you took it and when you returned it. Please photograph the bus, not people.";
+  const help = d.replyTo ? `Problem checking in? Email ${d.replyTo}.` : "";
+  const html = layout(
+    subject,
+    `<h1 style="font-size:22px;margin:0 0 8px;color:${NAVY};">You have the keys</h1>
+     <p style="margin:0 0 8px;">Hi ${esc(d.contactName)},</p>
+     <p style="margin:0;">Before you drive off, please check the bus in. It takes about 3 minutes.</p>
+     <ol style="margin:12px 0;padding-left:22px;">${steps.map((s) => `<li style="margin:4px 0;">${esc(s)}</li>`).join("")}</ol>
+     ${button(tripUrl, "Check in now", AMBER)}
+     <p style="margin:0 0 8px;font-size:15px;">${esc(note)}</p>
+     <p style="margin:0 0 8px;font-size:15px;">No email to hand? Scan the QR code inside the bus and enter your reference <strong>${esc(d.reference)}</strong>.</p>
+     ${help ? `<p style="margin:0;font-size:15px;">Problem checking in? Email <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
+  );
+  const text = [
+    "YOU HAVE THE KEYS",
+    "",
+    `Hi ${d.contactName},`,
+    "Before you drive off, please check the bus in. It takes about 3 minutes.",
+    "",
+    ...steps.map((s, i) => `${i + 1}. ${s}`),
+    "",
+    `Check in: ${tripUrl}`,
+    "",
+    note,
+    `No email to hand? Scan the QR code inside the bus and enter your reference ${d.reference}.`,
+    help,
+  ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+  return { subject, html, text };
+}
+
+export async function sendTripLink(d: BookingEmailData, tripUrl: string) {
+  const { subject, html, text } = renderTripLink(d, tripUrl);
+  await sendEmail({ kind: "trip_link", to: d.contactEmail, subject, html, text, bookingId: d.bookingId, replyTo: d.replyTo });
+}
+
 // ── Staff notices (shared inbox) ────────────────────────────
 
 export type StaffNoticeEvent =
   | { type: "new" }
   | { type: "changed"; by: "customer" | "staff" }
   | { type: "cancelled"; by: "customer" | "staff" }
-  | { type: "bounced"; to: string; error: string | null };
+  | { type: "bounced"; to: string; error: string | null }
+  | { type: "damage"; at: "check_in" | "check_out"; notes: string | null; odometer: number; photoCount: number };
 
 export const SOURCE_LABELS: Record<BookingEmailData["source"], string> = {
   online: "Online (public)",
@@ -461,6 +507,14 @@ export function renderStaffNotice(
           heading: "The hirer didn't get their confirmation",
           note: `The confirmation email to ${e.to} bounced${e.error ? ` (${e.error})` : ""}. Please phone the hirer to check their email address, then resend the confirmation from admin.`,
         };
+      case "damage": {
+        const at = e.at === "check_in" ? "check-in (before the trip)" : "check-out (after the trip)";
+        return {
+          subject: `Damage reported ${d.reference} at ${e.at === "check_in" ? "check-in" : "check-out"}`,
+          heading: `Damage reported at ${at}`,
+          note: `The hirer said: "${e.notes || "(no description)"}". Odometer ${e.odometer} km. ${e.photoCount ? `Their ${e.photoCount} photos are attached.` : "No photos were attached."}${e.at === "check_in" ? " This may be damage from the previous hire: compare with the previous booking's check-out photos." : ""}`,
+        };
+      }
     }
   })();
   const rows: Rows = [

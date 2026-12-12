@@ -23,6 +23,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { createBlockout, updateBlockout, deleteBlockout, getBlockoutsBetween, getBookingsClashingWith, getBusDetails, updateBusDetails } from "@/lib/queries/bus";
 import { getUserByAuthId } from "@/lib/auth";
 import { applyNoSmartphoneTransitions, setNoSmartphone } from "@/lib/queries/no-smartphone";
+import { createTripLink, getTripByTokenHash, findBookingForQr, saveTripPhoto, submitTripCheck, getTripForStaff, purgeOldTripPhotos, wantsTripLinkEmail, PHOTO_SLOTS } from "@/lib/queries/trip";
 import { hashToken } from "@/lib/tokens";
 import { isOverlapViolation, isReferenceCollision } from "@/lib/reference";
 import { bookingSchema, staffBookingSchema, type BookingData, type StaffSource } from "@/lib/validation/booking";
@@ -343,7 +344,7 @@ test("paid tick: a paying hirer can't get the key unpaid; admin can mark and und
   const before = await revenue();
 
   // Normal hirer: refused without payment, then picked up with it.
-  const a = await makeBooking({ startDate: "2032-10-01", endDate: "2032-10-01" });
+  const a = await makeBooking({ startDate: "2032-11-01", endDate: "2032-11-01" });
   const [ar] = await sql`SELECT category, is_invoiced_org, amount_due FROM bookings WHERE id = ${a.id}`;
   assert.equal(ar.category, "a");
   assert.ok(Number(ar.amount_due) > 0);
@@ -356,7 +357,7 @@ test("paid tick: a paying hirer can't get the key unpaid; admin can mark and und
   assert.equal(await revenue(), before + Number(ar.amount_due), "revenue counts it this month");
 
   // Paid in advance by admin: pickup needs no payment, and keeps the original payment.
-  const b = await makeBooking({ startDate: "2032-10-03", endDate: "2032-10-03" });
+  const b = await makeBooking({ startDate: "2032-11-03", endDate: "2032-11-03" });
   assert.equal(await markPaid(b.id, { userId: staff.id, userLabel: "Admin", method: "eft" }), true);
   assert.equal(await markPaid(b.id, { userId: staff.id, userLabel: "Admin", method: "cash" }), false, "already paid");
   assert.equal(await recordPickup(b.id, { ...pickup, paymentMethod: null }), "ok");
@@ -373,17 +374,17 @@ test("paid tick: a paying hirer can't get the key unpaid; admin can mark and und
   assert.equal(await revenue(), before + Number(ar.amount_due));
 
   // Cat C (no charge) and invoiced organisations get the key without payment.
-  const c = await makeBooking({ startDate: "2032-10-05", endDate: "2032-10-05" });
+  const c = await makeBooking({ startDate: "2032-11-05", endDate: "2032-11-05" });
   await sql`UPDATE bookings SET category = 'c', amount_due = 0 WHERE id = ${c.id}`;
   assert.equal(await recordPickup(c.id, { ...pickup, paymentMethod: null }), "ok");
-  const inv = await makeBooking({ startDate: "2032-10-07", endDate: "2032-10-07" });
+  const inv = await makeBooking({ startDate: "2032-11-07", endDate: "2032-11-07" });
   await sql`UPDATE bookings SET is_invoiced_org = TRUE WHERE id = ${inv.id}`;
   assert.equal(await recordPickup(inv.id, { ...pickup, paymentMethod: null }), "ok");
   const [invRow] = await sql`SELECT paid_at FROM bookings WHERE id = ${inv.id}`;
   assert.equal(invRow.paid_at, null, "invoice still outstanding");
 
   // A cancelled booking can't be marked paid.
-  const x = await makeBooking({ startDate: "2032-10-09", endDate: "2032-10-09" });
+  const x = await makeBooking({ startDate: "2032-11-09", endDate: "2032-11-09" });
   assert.equal(await cancelBooking(x.id, "customer"), true);
   assert.equal(await markPaid(x.id, { userId: staff.id, userLabel: "Admin", method: "cash" }), false);
 });
@@ -728,4 +729,83 @@ test("migration 006 applies to an existing database and can run twice", async ()
   const m = readFileSync("db/migrations/006_no_smartphone.sql", "utf8");
   await (pg as PgHandle).exec(m);
   await (pg as PgHandle).exec(m);
+});
+
+test("trip link: photos, check-in, check-out closes the booking and stores km", async () => {
+  const b = await makeBooking({ startDate: "2032-10-01", endDate: "2032-10-02" });
+  assert.equal(await recordPickup(b.id, { userId: staff.id, userLabel: staff.displayName, odometerOut: 500, licenceSighted: true, keyHandedOver: true, paymentMethod: "card" }), "ok");
+  assert.equal(await wantsTripLinkEmail(b.id), true);
+
+  const token = await createTripLink(b.id, "email");
+  assert.ok(token);
+  const trip = await getTripByTokenHash(hashToken(token!));
+  assert.equal(trip?.reference, b.reference);
+  assert.equal(await getTripByTokenHash(hashToken("x".repeat(43))), null);
+
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
+  // Check-in refuses until all five photos are in.
+  for (const slot of PHOTO_SLOTS.slice(0, 4)) assert.equal(await saveTripPhoto(b.id, "check_in", slot, "image/jpeg", jpeg), true);
+  const missing = await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: false, damageNotes: null });
+  assert.deepEqual(missing, { ok: false, error: "missing_photos", missing: ["dash"] });
+  assert.equal(await saveTripPhoto(b.id, "check_in", "dash", "image/jpeg", jpeg), true);
+  assert.equal(await saveTripPhoto(b.id, "check_in", "dash", "image/jpeg", jpeg), true, "a retake replaces the photo");
+
+  const cin = await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: true, damageNotes: "Dent on rear bumper" });
+  assert.deepEqual(cin, { ok: true, closed: false, kmUsed: null });
+  assert.deepEqual(await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: false, damageNotes: null }), { ok: false, error: "already_done" });
+  assert.equal(await saveTripPhoto(b.id, "check_in", "front", "image/jpeg", jpeg), false, "photos lock once the check is sent");
+
+  for (const slot of PHOTO_SLOTS) await saveTripPhoto(b.id, "check_out", slot, "image/jpeg", jpeg);
+  assert.deepEqual(await submitTripCheck(b.id, { kind: "check_out", odometer: 999, damageReported: false, damageNotes: null, fuelFull: true, busCleaned: true }),
+    { ok: false, error: "odometer_lower", odometerOut: 1000 });
+  const cout = await submitTripCheck(b.id, { kind: "check_out", odometer: 1180, damageReported: false, damageNotes: null, fuelFull: false, busCleaned: true });
+  assert.deepEqual(cout, { ok: true, closed: true, kmUsed: 180 });
+
+  const [row] = await sql`SELECT status, odometer_out, odometer_in, km_used, fuel_full, bus_cleaned, damage_notes FROM bookings WHERE id = ${b.id}`;
+  assert.deepEqual(row, { status: "returned", odometer_out: 1000, odometer_in: 1180, km_used: 180, fuel_full: false, bus_cleaned: true, damage_notes: "Check-in: Dent on rear bumper" });
+  const audit = await sql`SELECT action FROM audit_log WHERE booking_id = ${b.id} ORDER BY created_at, action`;
+  assert.deepEqual(audit.map((a) => a.action).sort(), ["created", "hirer_check_in", "hirer_check_out", "picked_up", "returned"]);
+
+  const view = await getTripForStaff(b.id);
+  assert.equal(view.photos.length, 10);
+  assert.equal(view.kmUsed, 180);
+  assert.equal(view.checks.check_in?.damageReported, true);
+
+  // 90-day clean-up keeps photos on a booking with damage reported, deletes the rest.
+  await sql`UPDATE bookings SET pickup_at = NOW() - INTERVAL '400 days', return_at = NOW() - INTERVAL '91 days' WHERE id = ${b.id}`;
+  assert.equal(await purgeOldTripPhotos(), 0, "damage reported: kept");
+  await sql`UPDATE trip_checks SET damage_reported = FALSE WHERE booking_id = ${b.id}`;
+  await sql`UPDATE bookings SET damage_notes = NULL WHERE id = ${b.id}`;
+  assert.equal(await purgeOldTripPhotos() >= 10, true);
+  assert.equal((await getTripForStaff(b.id)).photosExpired, true);
+});
+
+test("trip link: check-out on a booking WAW never picked up records it but doesn't close it", async () => {
+  const b = await makeBooking({ startDate: "2032-10-05", endDate: "2032-10-05", returnTime: "16:00" });
+  const jpeg = Buffer.from([0xff, 0xd8]);
+  for (const slot of PHOTO_SLOTS) await saveTripPhoto(b.id, "check_out", slot, "image/jpeg", jpeg);
+  const r = await submitTripCheck(b.id, { kind: "check_out", odometer: 2000, damageReported: false, damageNotes: null, fuelFull: true, busCleaned: true });
+  assert.deepEqual(r, { ok: true, closed: false, kmUsed: null });
+  const [row] = await sql`SELECT status, odometer_in FROM bookings WHERE id = ${b.id}`;
+  assert.deepEqual(row, { status: "confirmed", odometer_in: 2000 });
+});
+
+test("QR page: a reference opens a trip only around its hire window", async () => {
+  const b = await makeBooking({ startDate: "2032-10-08", endDate: "2032-10-08", returnTime: "16:00" });
+  assert.deepEqual(await findBookingForQr("ACB-ZZZZZZ"), { ok: false, reason: "not_found" });
+  assert.deepEqual(await findBookingForQr(b.reference), { ok: false, reason: "too_early" });
+  const during = new Date(new Date((await sql`SELECT pickup_at FROM bookings WHERE id = ${b.id}`)[0].pickup_at as string).getTime() + 3600_000);
+  const after3Days = new Date(during.getTime() + 4 * 86400_000);
+  assert.deepEqual(await findBookingForQr(b.reference.toLowerCase(), after3Days), { ok: false, reason: "too_late" });
+  assert.deepEqual(await findBookingForQr(b.reference, during), { ok: false, reason: "not_picked_up" }, "WAW hasn't handed over the keys");
+  await sql`UPDATE bookings SET status = 'picked_up' WHERE id = ${b.id}`;
+  assert.deepEqual(await findBookingForQr(" " + b.reference.slice(4).toLowerCase() + " ", during), { ok: true, bookingId: b.id }, "typed without ACB- and in lower case");
+  await sql`UPDATE bookings SET status = 'cancelled' WHERE id = ${b.id}`;
+  assert.deepEqual(await findBookingForQr(b.reference, during), { ok: false, reason: "cancelled" });
+
+  // An old reference after a date change points the hirer at their latest email.
+  const old = await makeBooking({ startDate: "2032-10-12", endDate: "2032-10-12", returnTime: "16:00" });
+  const moved = await modifyBookingDates(old.id, { startDate: "2032-10-14", endDate: "2032-10-14", pickupTime: "09:00", returnTime: "16:00" }, "customer");
+  assert.ok(moved);
+  assert.deepEqual(await findBookingForQr(old.reference), { ok: false, reason: "replaced" });
 });
