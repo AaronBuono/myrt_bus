@@ -23,6 +23,8 @@ import {
   deleteStaffUser,
   markPaid,
   clearPaid,
+  undoPickup,
+  undoReturn,
 } from "@/lib/queries/admin";
 import { isPaymentMethod } from "@/lib/payment";
 import { cancelBooking, modifyBookingDates, rotateManageToken } from "@/lib/queries/booking";
@@ -77,6 +79,23 @@ export async function clearPaidAction(_prev: ActionState, formData: FormData): P
   revalidateBookings();
   if (!ok) return { error: "This booking isn't marked as paid." };
   return { ok: true };
+}
+
+export async function undoHandoverAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
+  const user = await requireRole("admin");
+  const id = formData.get("bookingId") as string;
+  const which = formData.get("which");
+  if (!id || (which !== "pickup" && which !== "return")) return { error: "Missing booking" };
+  const actor = { userId: user.id, userLabel: user.displayName };
+  try {
+    const ok = which === "pickup" ? await undoPickup(id, actor) : await undoReturn(id, actor);
+    revalidateBookings();
+    if (!ok) return { error: which === "pickup" ? "This booking isn't picked up." : "This booking isn't returned." };
+    return { ok: true };
+  } catch (err) {
+    if (isOverlapViolation(err)) return { error: "Can't undo: another booking now has these dates. Move or cancel it first." };
+    throw err;
+  }
 }
 
 export async function resendConfirmationAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
