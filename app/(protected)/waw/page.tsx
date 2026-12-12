@@ -30,11 +30,13 @@ function fmtTime(t: unknown) {
 export default async function WAWPage() {
   await requireRole("admin");
 
-  const [bankData, upcoming] = await Promise.all([
+  const [bankData, confirmed] = await Promise.all([
     getActiveBankWithHours(),
     getBookingsList({ status: "confirmed" }),
   ]);
 
+  // Awaiting payment = not ticked paid and something owed (Cat C owes nothing).
+  const upcoming = confirmed.filter((b) => !b.paid_at && Number(b.amount_due) > 0);
   const inUse = await getBookingsList({ status: "picked_up" });
   const bank = bankData?.bank;
   const hours = bankData?.hours ?? [];
@@ -164,7 +166,7 @@ export default async function WAWPage() {
               {upcoming.length === 0 && (
                 <tr>
                   <td colSpan={5} className="px-4 py-10 text-center text-[#5E6470]">
-                    No upcoming bookings.
+                    No upcoming bookings awaiting payment.
                   </td>
                 </tr>
               )}
