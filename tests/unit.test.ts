@@ -396,3 +396,41 @@ test("month calendar marks every day a booking has the bus out", () => {
   assert.deepEqual(map.get("2026-12-08")?.map((x) => x.id), ["late"], "overdue stays out until today");
   assert.equal(map.get("2026-12-09"), undefined);
 });
+
+test("trip link email: one link, the reference for the QR, help by email, no phone number", async () => {
+  const { renderTripLink } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const url = "https://example.test/trip/abc";
+  const e = renderTripLink({ ...sampleBooking, replyTo: "help@example.test" }, url);
+  assert.match(e.subject, new RegExp(sampleBooking.reference));
+  assert.ok(e.html.includes(url) && e.text.includes(url));
+  assert.ok(e.text.includes(sampleBooking.reference), "reference given for the QR sticker");
+  assert.ok(e.text.includes("Please contact the Alpine Community Bus team at help@example.test"));
+  assert.ok(!/phone number|call us|\b0[2-9]\d{2} ?\d{3} ?\d{3}\b/i.test(e.text), "email only, no phone number");
+});
+
+test("damage notice names when it was reported and that photos are attached", async () => {
+  const { renderStaffNotice } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const n = renderStaffNotice(sampleBooking, { type: "damage", at: "check_in", notes: "Dent <rear>", odometer: 1234, photoCount: 5 }, "https://x/admin");
+  assert.match(n.subject, /Damage reported .* at check-in/);
+  assert.ok(n.text.includes("Dent <rear>") && n.html.includes("Dent &lt;rear&gt;"), "escaped in HTML");
+  assert.ok(n.text.includes("5 photos are attached"));
+  assert.ok(n.text.includes("previous hire"));
+});
+
+test("trip photos: only real JPEG/PNG/WebP bytes are accepted", async () => {
+  const { sniffImageType } = await import("@/lib/trip-photo");
+  assert.equal(sniffImageType(Buffer.from([0xff, 0xd8, 0xff, 0xe0])), "image/jpeg");
+  assert.equal(sniffImageType(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])), "image/png");
+  assert.equal(sniffImageType(Buffer.from("RIFF0000WEBPVP8 ")), "image/webp");
+  assert.equal(sniffImageType(Buffer.from("<svg onload=alert(1)>")), null);
+});
+
+test("QR messages give the help address and say a finished trip is checked out", async () => {
+  const { qrMessage } = await import("@/lib/trip-messages");
+  const m = qrMessage("checked_out", "help@example.test");
+  assert.match(m, /^This trip has been checked out/);
+  assert.ok(m.includes("Any queries, please contact the Alpine Community Bus team at help@example.test."));
+  assert.match(qrMessage("replaced", "x@y"), /reference in your latest email/);
+});

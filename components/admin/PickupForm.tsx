@@ -46,10 +46,6 @@ export default function PickupForm({ bookingId, owing }: { bookingId: string; ow
           {!paid && <p className="text-[15px] text-[#5E6470]">The key can&apos;t be handed over until this is paid.</p>}
         </fieldset>
       )}
-      <div>
-        <label htmlFor={`odo-out-${bookingId}`} className="field-label">Odometer out (km)</label>
-        <input id={`odo-out-${bookingId}`} name="odometer_out" inputMode="numeric" pattern="[0-9 ,]*" autoComplete="off" className="form-input form-input-lg" />
-      </div>
       <label className="counter-check">
         <input type="checkbox" name="key_handed_over" className="form-checkbox" disabled={owing !== null && !paid} />
         <span>Key handed over</span>

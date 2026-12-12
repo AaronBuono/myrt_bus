@@ -67,7 +67,9 @@ export async function getBookingsList(filters: {
       b.id, b.reference, b.booker_name, b.contact_phone, b.booker_email,
       b.category, b.is_invoiced_org, b.status, b.zone_name,
       b.start_date, b.end_date, b.pickup_time, b.dropoff_time,
-      b.destination, b.amount_due, b.paid_at, b.created_at, b.source,
+      b.destination, b.amount_due, b.created_at, b.source, b.km_used, b.paid_at,
+      EXISTS (SELECT 1 FROM trip_checks tc WHERE tc.booking_id = b.id AND tc.kind = 'check_in')  AS checked_in,
+      EXISTS (SELECT 1 FROM trip_checks tc WHERE tc.booking_id = b.id AND tc.kind = 'check_out') AS checked_out,
       cb.display_name AS created_by,
       d.full_name  AS driver_name,
       d.mobile     AS driver_mobile,
@@ -229,14 +231,16 @@ export async function getCalendarBookings(from: string, to: string) {
  * and no payment was recorded, before or with this pickup).
  */
 export async function recordPickup(bookingId: string, data: {
-  userId: string; userLabel: string; odometerOut: number; licenceSighted: boolean; keyHandedOver: boolean;
+  userId: string; userLabel: string; licenceSighted: boolean; keyHandedOver: boolean;
   paymentMethod: PaymentMethod | null;
+  /** The driver now types the reading at check-in; WAW no longer does. Kept for admin corrections and tests. */
+  odometerOut?: number | null;
 }): Promise<"ok" | "not_confirmed" | "unpaid"> {
   const rows = (await sql`
     WITH u AS (
       UPDATE bookings SET
         status = 'picked_up', keys_collected_at = NOW(), picked_up_by_user_id = ${data.userId}::uuid,
-        odometer_out = ${data.odometerOut}, licence_sighted = ${data.licenceSighted}, key_handed_over = ${data.keyHandedOver},
+        odometer_out = COALESCE(${data.odometerOut ?? null}::int, odometer_out), licence_sighted = ${data.licenceSighted}, key_handed_over = ${data.keyHandedOver},
         manage_token_hash = NULL,
         paid_at = CASE WHEN paid_at IS NULL AND ${data.paymentMethod}::text IS NOT NULL THEN NOW() ELSE paid_at END,
         payment_method = CASE WHEN paid_at IS NULL AND ${data.paymentMethod}::text IS NOT NULL
@@ -252,7 +256,7 @@ export async function recordPickup(bookingId: string, data: {
     ), log AS (
       INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
       SELECT 'booking', id::text, id, 'picked_up', ${data.userId}::uuid, ${data.userLabel},
-             jsonb_build_object('odometer_out', ${data.odometerOut}::int, 'licence_sighted', ${data.licenceSighted}::boolean,
+             jsonb_build_object('odometer_out', ${data.odometerOut ?? null}::int, 'licence_sighted', ${data.licenceSighted}::boolean,
                                 'key_handed_over', ${data.keyHandedOver}::boolean, 'payment_method', ${data.paymentMethod}::text)
       FROM u
     )

@@ -1,11 +1,26 @@
-export const dynamic = "force-dynamic";
+import type { Metadata } from "next";
+import QrEntry from "@/components/trip/QrEntry";
 
-// QR photo submission — public, no login required
-// Accessed by scanning the QR code sticker inside the bus
-export default function QRPage() {
+// Reached by scanning the QR sticker inside the bus. Public, no login.
+export const dynamic = "force-dynamic";
+export const metadata: Metadata = { title: "Check in or out", robots: { index: false, follow: false } };
+
+export default async function QRPage() {
   return (
     <div>
-      <p className="p-8 text-brand-blue font-bold">QR Check-In — coming soon</p>
+      <div className="bg-brand-blue px-6 py-8 text-center">
+        <h1 className="text-3xl font-bold text-white mb-1">Check in or out</h1>
+        <p className="text-white/80 text-base">Before you drive, and again when you bring the bus back.</p>
+      </div>
+      <div style={{ maxWidth: 520, margin: "0 auto", padding: "28px 20px 64px" }}>
+        <div className="card space-y-4">
+          <p className="text-[16px] leading-relaxed">
+            Enter the booking reference from your confirmation email. You&apos;ll then type the odometer reading and take
+            five photos of the bus.
+          </p>
+          <QrEntry />
+        </div>
+      </div>
     </div>
   );
 }
