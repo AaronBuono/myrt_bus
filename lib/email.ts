@@ -1,7 +1,7 @@
 import "server-only";
 import { Resend } from "resend";
 import { sql } from "@/lib/db";
-import { SITE_NAME, SITE_URL, OPERATOR_NAME } from "@/lib/site";
+import { SITE_NAME, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION, DEFAULT_HELP_EMAIL, HELP_TEAM } from "@/lib/site";
 import type { StaffSource } from "@/lib/validation/booking";
 
 // Lazily initialised so build-time static analysis doesn't fail without env vars.
@@ -101,8 +101,8 @@ export function routeEmail(
  * The help address hirers are told to email, and where Reply goes (bookings@ has no inbox):
  * Settings → "Hirer contact & reply email", else the HELP_EMAIL env var.
  */
-export function helpAddress(setting: string | null | undefined, env: Record<string, string | undefined> = process.env): string | null {
-  return setting?.trim() || env.HELP_EMAIL?.trim() || null;
+export function helpAddress(setting: string | null | undefined, env: Record<string, string | undefined> = process.env): string {
+  return setting?.trim() || env.HELP_EMAIL?.trim() || DEFAULT_HELP_EMAIL;
 }
 
 async function settingsReplyTo(): Promise<string | null> {
@@ -265,10 +265,13 @@ function locationBlock(d: BookingEmailData): { html: string; text: string } {
   const loc = d.pickupLocation;
   if (!loc) return { html: "", text: "" };
   const lines = [loc.name, loc.address, loc.phone ? `Phone ${loc.phone}` : "", `Hours: ${loc.hoursText}`].filter(Boolean);
+  const bus = [`${BUS_PARKING.name}, ${BUS_PARKING.address}`];
   return {
     html: `${h2("Where to pick up the key")}
-      <p style="margin:8px 0 0;">${lines.map(esc).join("<br>")}</p>`,
-    text: `WHERE TO PICK UP THE KEY\n${lines.join("\n")}`,
+      <p style="margin:8px 0 0;">${lines.map(esc).join("<br>")}</p>
+      ${h2("Where the bus is")}
+      <p style="margin:8px 0 0;">${esc(bus[0])}<br>${esc(RETURN_INSTRUCTION)}</p>`,
+    text: `WHERE TO PICK UP THE KEY\n${lines.join("\n")}\n\nWHERE THE BUS IS\n${bus[0]}\n${RETURN_INSTRUCTION}`,
   };
 }
 
@@ -325,7 +328,7 @@ export function renderBookingConfirmation(
   const attached = opts.hasPdf === false
     ? ""
     : "Your full booking details, drivers and the conditions you agreed to are in the attached PDF.";
-  const help = d.replyTo ? `Questions about your booking? Email ${d.replyTo}.` : "";
+  const help = d.replyTo ? `Questions about your booking? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
   const loc = locationBlock(d);
 
   const html = layout(
@@ -340,7 +343,7 @@ export function renderBookingConfirmation(
      <p style="margin:8px 0 0;">Use your private link below. Don't share it; anyone with it can change this booking.</p>
      ${button(manageUrl, "Manage my booking", AMBER)}
      ${attached ? `<p style="margin:0 0 8px;font-size:15px;">${esc(attached)}</p>` : ""}
-     ${help ? `<p style="margin:0;font-size:15px;">Questions about your booking? Email <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
+     ${help ? `<p style="margin:0;font-size:15px;">Questions about your booking? Please contact ${HELP_TEAM} at <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
   );
 
   const text = [
@@ -420,10 +423,10 @@ export function renderTripLink(d: BookingEmailData, tripUrl: string): { subject:
   const steps = [
     "At the bus, open the link below on your phone.",
     "Type the odometer reading and take 5 photos: front, back, left side, right side and the dashboard.",
-    "When you bring the bus back, open the same link again and check out the same way, before you drop the keys at WAW.",
+    `When you bring the bus back, open the same link again and check out the same way. ${RETURN_INSTRUCTION}`,
   ];
   const note = "Your photos are the record of the bus's condition and fuel when you took it and when you returned it. Please photograph the bus, not people.";
-  const help = d.replyTo ? `Problem checking in? Email ${d.replyTo}.` : "";
+  const help = d.replyTo ? `Problem checking in? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
   const html = layout(
     subject,
     `<h1 style="font-size:22px;margin:0 0 8px;color:${NAVY};">You have the keys</h1>
@@ -433,7 +436,7 @@ export function renderTripLink(d: BookingEmailData, tripUrl: string): { subject:
      ${button(tripUrl, "Check in now", AMBER)}
      <p style="margin:0 0 8px;font-size:15px;">${esc(note)}</p>
      <p style="margin:0 0 8px;font-size:15px;">No email to hand? Scan the QR code inside the bus and enter your reference <strong>${esc(d.reference)}</strong>.</p>
-     ${help ? `<p style="margin:0;font-size:15px;">Problem checking in? Email <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
+     ${help ? `<p style="margin:0;font-size:15px;">Problem checking in? Please contact ${HELP_TEAM} at <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
   );
   const text = [
     "YOU HAVE THE KEYS",

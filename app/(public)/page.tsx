@@ -5,7 +5,7 @@ import { getHomePageData } from "@/lib/queries/home";
 import { summariseHours } from "@/lib/hours";
 import { HeroReveal, StaggerList, StaggerItem } from "@/components/home/Motion";
 import BusIllustration from "@/components/home/BusIllustration";
-import { OPERATOR_NAME } from "@/lib/site";
+import { OPERATOR_NAME, HELP_TEAM, BUS_PARKING, BUS_PARKING_PHOTO, RETURN_INSTRUCTION } from "@/lib/site";
 
 const STEPS = [
   {
@@ -13,12 +13,16 @@ const STEPS = [
     body: "Pick your dates, tell us where you're going, and you'll get a booking reference by email straight away.",
   },
   {
-    title: "Pick up the key at WAW",
-    body: "Collect the key from WAW Credit Union in Myrtleford. Bring the driver's licence.",
+    title: "Get the key at WAW",
+    body: "WAW Credit Union staff hand over the key at WAW in Myrtleford. Bring the driver's licence, and pay there if your booking has a cost.",
   },
   {
-    title: "Return and refuel",
-    body: "Bring the bus back clean with a full tank, and drop the key back at WAW.",
+    title: "Collect the bus",
+    body: `The bus is parked at ${BUS_PARKING.name}, ${BUS_PARKING.address}. Look for the Alpine Community Bus sign.`,
+  },
+  {
+    title: "Return it",
+    body: `Bring the bus back clean with a full tank. ${RETURN_INSTRUCTION}`,
   },
 ];
 
@@ -150,14 +154,24 @@ export default async function HomePage() {
               </div>
             )}
             <div className="card">
-              <h3 style={{ fontSize: 18, fontWeight: 700, color: "var(--navy)", marginBottom: 6 }}>Booking questions</h3>
-              {contactEmail ? (
-                <p style={{ fontSize: 16, lineHeight: 1.6 }}>
-                  Email <a href={`mailto:${contactEmail}`} style={{ color: "var(--navy)", textDecoration: "underline", wordBreak: "break-all" }}>{contactEmail}</a>
-                </p>
+              <h3 style={{ fontSize: 18, fontWeight: 700, color: "var(--navy)", marginBottom: 6 }}>Where the bus is parked</h3>
+              <p style={{ fontSize: 16, lineHeight: 1.6 }}>{BUS_PARKING.name}<br />{BUS_PARKING.address}</p>
+              <p style={{ fontSize: 15, color: "var(--muted)", marginTop: 10, lineHeight: 1.6 }}>{RETURN_INSTRUCTION}</p>
+              {BUS_PARKING_PHOTO ? (
+                // eslint-disable-next-line @next/next/no-img-element
+                <img src={BUS_PARKING_PHOTO} alt={`The Alpine Community Bus parked at ${BUS_PARKING.name}`} style={{ marginTop: 14, width: "100%", borderRadius: 10 }} />
               ) : (
-                <p style={{ fontSize: 16, lineHeight: 1.6 }}>Ask at WAW Credit Union when you visit.</p>
+                <div style={{ marginTop: 14, border: "2px dashed var(--border)", borderRadius: 10, padding: "28px 16px", textAlign: "center", fontSize: 15, color: "var(--muted)" }}>
+                  Photo of the bus and its parking sign coming soon
+                </div>
               )}
+            </div>
+            <div className="card">
+              <h3 style={{ fontSize: 18, fontWeight: 700, color: "var(--navy)", marginBottom: 6 }}>Booking questions</h3>
+              <p style={{ fontSize: 16, lineHeight: 1.6 }}>
+                Please contact {HELP_TEAM} at{" "}
+                <a href={`mailto:${contactEmail}`} style={{ color: "var(--navy)", textDecoration: "underline", wordBreak: "break-all" }}>{contactEmail}</a>
+              </p>
               <p style={{ fontSize: 15, color: "var(--muted)", marginTop: 10, lineHeight: 1.6 }}>
                 To change or cancel, use the link in your confirmation email.
               </p>

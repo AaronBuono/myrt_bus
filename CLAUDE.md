@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-This is the **Alpine Community Bus** booking portal (alpinecommunitybus.com.au), operated by the Lions Club of Myrtleford — a Next.js 16 app that replaces a manual paper-based bus booking process for a 12-seater community bus in the Alpine Shire region of Victoria, Australia. The full product spec is in [PRD.md](PRD.md); launch tasks outside the code are in [docs/LAUNCH.md](docs/LAUNCH.md).
+This is the **Alpine Community Bus** booking portal (alpinecommunitybus.com.au), operated by the Myrtleford Lions Club — a Next.js 16 app that replaces a manual paper-based bus booking process for a 12-seater community bus in the Alpine Shire region of Victoria, Australia. The full product spec is in [PRD.md](PRD.md); launch tasks outside the code are in [docs/LAUNCH.md](docs/LAUNCH.md).
 
 **Deployed stack:** Vercel (hosting + Blob for damage photos) + Neon (serverless Postgres + auth) + Resend (transactional email + delivery webhooks)
 

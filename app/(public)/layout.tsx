@@ -1,11 +1,14 @@
 import PublicHeader from "@/components/PublicHeader";
+import PublicFooter from "@/components/PublicFooter";
 import { BOOKINGS_OPEN } from "@/lib/site";
+import { getHelpEmail } from "@/lib/queries/home";
 
-export default function PublicLayout({
+export default async function PublicLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
+  const helpEmail = await getHelpEmail();
   return (
     <>
       {!BOOKINGS_OPEN && (
@@ -15,6 +18,7 @@ export default function PublicLayout({
       )}
       <PublicHeader />
       <main>{children}</main>
+      <PublicFooter helpEmail={helpEmail} />
     </>
   );
 }

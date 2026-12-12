@@ -9,7 +9,11 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL ?? `https://${SITE_DOMA
 export const SITE_DESCRIPTION =
   "Book the Alpine Community Bus, a 12-seater available to community groups and residents across the Alpine Shire.";
 
-export const OPERATOR_NAME = "Lions Club of Myrtleford";
+export const OPERATOR_NAME = "Myrtleford Lions Club";
+
+/** The team hirers contact. The address comes from Settings, else HELP_EMAIL, else DEFAULT_HELP_EMAIL. */
+export const HELP_TEAM = "the Alpine Community Bus team";
+export const DEFAULT_HELP_EMAIL = "alpinecommunitybus@gmail.com";
 
 /** Server-side only. Online booking is closed unless BOOKINGS_OPEN=true (set per Vercel environment). */
 export const BOOKINGS_OPEN = process.env.BOOKINGS_OPEN === "true";
@@ -19,3 +23,18 @@ export const BOOKINGS_OPEN = process.env.BOOKINGS_OPEN === "true";
  * staging, and local dev): shows the "test site" banner and tells search engines not to index.
  */
 export const IS_TEST_SITE = process.env.VERCEL_ENV !== "production";
+
+/**
+ * Where the bus lives (confirmed by AJ, 12 Dec 2026). Keys are handed over by WAW staff at WAW;
+ * the bus is collected from and returned to Alpine Health; keys go back in the WAW lockbox.
+ */
+export const BUS_PARKING = {
+  name: "Alpine Health Myrtleford",
+  address: "30 O'Donnell Ave, Myrtleford VIC 3737",
+} as const;
+
+/** Photo of the wrapped bus at its sign, once it exists (put the file in /public). null = placeholder. */
+export const BUS_PARKING_PHOTO: string | null = null;
+
+export const RETURN_INSTRUCTION =
+  `Park the bus back at ${BUS_PARKING.name}, then put the key in the lockbox at WAW.`;

@@ -10,6 +10,7 @@ import { getBookingSettings } from "@/lib/queries/booking";
 import { helpAddress } from "@/lib/email";
 import { fmtDateTime } from "@/lib/time";
 import { TRIP_LINK_EXPIRED } from "@/lib/trip-messages";
+import { HELP_TEAM, RETURN_INSTRUCTION } from "@/lib/site";
 import TripFlow from "@/components/trip/TripFlow";
 
 // The URL holds a secret token: keep it out of search engines and Referer headers.
@@ -19,7 +20,7 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
-function Shell({ title, sub, help, children }: { title: string; sub?: string; help: string | null; children: React.ReactNode }) {
+function Shell({ title, sub, help, children }: { title: string; sub?: string; help: string; children: React.ReactNode }) {
   return (
     <div>
       <div className="bg-brand-blue px-6 py-8 text-center">
@@ -30,7 +31,7 @@ function Shell({ title, sub, help, children }: { title: string; sub?: string; he
         {children}
         {help && (
           <p className="text-center text-[15px] text-[#5E6470] mt-6">
-            Need help or something not working? Email <a href={`mailto:${help}`} className="font-bold text-brand-blue underline">{help}</a>.
+            Something not working? Please contact {HELP_TEAM} at <a href={`mailto:${help}`} className="font-bold text-brand-blue underline">{help}</a>.
           </p>
         )}
       </div>
@@ -74,7 +75,7 @@ export default async function TripPage({ params, searchParams }: { params: Promi
             </p>
           )}
           <p className="text-[16px] leading-relaxed">
-            Lock the bus, leave it at Alpine Health, and drop the keys in the WAW lockbox. Thanks for using the Alpine Community Bus.
+            Lock the bus. {RETURN_INSTRUCTION} Thanks for using the Alpine Community Bus.
           </p>
         </div>
       </Shell>

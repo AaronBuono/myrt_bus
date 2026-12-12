@@ -1,3 +1,4 @@
+import { helpAddress } from "@/lib/email";
 import { sql } from "@/lib/db";
 
 export interface PricingZone {
@@ -58,6 +59,16 @@ export async function getHomePageData() {
       openingTime: r.opening_time as string | null,
       closingTime: r.closing_time as string | null,
     })) as OpeningHour[],
-    contactEmail: (settings[0]?.email_reply_to as string | null) ?? null,
+    contactEmail: helpAddress(settings[0]?.email_reply_to as string | null),
   };
+}
+
+/** The address hirers email for help: Settings → "Hirer contact & reply email", else HELP_EMAIL. */
+export async function getHelpEmail(): Promise<string> {
+  try {
+    const rows = (await sql`SELECT email_reply_to FROM system_settings LIMIT 1`) as Row[];
+    return helpAddress(rows[0]?.email_reply_to as string | null);
+  } catch {
+    return helpAddress(null);
+  }
 }
