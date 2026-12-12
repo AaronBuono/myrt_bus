@@ -1,25 +1,25 @@
 export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
-import Link from "next/link";
 import { getCurrentConditions } from "@/lib/queries/booking";
+import { getHelpEmail } from "@/lib/queries/home";
+import { OPERATOR_NAME } from "@/lib/site";
+import LegalPage from "@/components/LegalPage";
 
 export const metadata: Metadata = { title: "Conditions of use" };
 
 export default async function ConditionsPage() {
-  const conditions = await getCurrentConditions();
+  const [conditions, email] = await Promise.all([getCurrentConditions(), getHelpEmail()]);
 
   return (
-    <div style={{ maxWidth: 760, margin: "0 auto", padding: "40px 20px 72px" }}>
-      <h1 style={{ fontFamily: "var(--font-heading)", fontSize: 32, fontWeight: 700, color: "var(--text)", marginBottom: 24 }}>
-        Conditions of use
-      </h1>
-      <div className="card" style={{ fontSize: 17, lineHeight: 1.8, whiteSpace: "pre-line", padding: "24px 28px" }}>
+    <LegalPage
+      title="Conditions of use"
+      helpEmail={email}
+      intro={<p>Every hirer of the Alpine Community Bus agrees to these conditions, set by the {OPERATOR_NAME}, when they book.</p>}
+    >
+      <p className="legal-text" style={{ marginTop: 24 }}>
         {conditions?.content ?? "The conditions of use are shown when you make a booking."}
-      </div>
-      <div style={{ marginTop: 28, textAlign: "center" }}>
-        <Link href="/book" className="btn-cta btn-lg" style={{ display: "inline-block", textDecoration: "none" }}>Book the bus</Link>
-      </div>
-    </div>
+      </p>
+    </LegalPage>
   );
 }

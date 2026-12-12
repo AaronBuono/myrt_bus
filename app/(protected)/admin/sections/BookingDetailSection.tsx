@@ -4,6 +4,9 @@ import StatusBadge from "@/components/admin/StatusBadge";
 import CancelBookingBtn from "@/components/admin/CancelBookingBtn";
 import ResendConfirmationBtn from "@/components/admin/ResendConfirmationBtn";
 import ModifyDatesForm from "@/components/admin/ModifyDatesForm";
+import PaymentForm from "@/components/admin/PaymentForm";
+import UndoHandoverBtn from "@/components/admin/UndoHandoverBtn";
+import { isPaymentMethod, PAYMENT_METHOD_LABELS } from "@/lib/payment";
 import { fmtDateTime, fmtIsoDateLong, daysInclusive, isoDate } from "@/lib/time";
 import { formatAuMobile } from "@/lib/validation/booking";
 import type { BookingViewer } from "./BookingsSection";
@@ -45,6 +48,10 @@ const AUDIT_LABELS: Record<string, string> = {
   picked_up: "Picked up",
   returned: "Returned",
   updated: "Updated",
+  paid: "Marked paid",
+  payment_cleared: "Paid tick undone",
+  pickup_undone: "Pickup undone",
+  return_undone: "Return undone",
   confirmation_resent: "Confirmation resent",
 };
 
@@ -121,6 +128,13 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
         </div>
       )}
 
+      {viewer.canManage && (status === "picked_up" || status === "returned") && (
+        <div className="card flex flex-wrap items-center gap-3 py-3">
+          <UndoHandoverBtn bookingId={b.id as string} which={status === "picked_up" ? "pickup" : "return"} />
+          <span className="text-sm text-[#5E6470]">If it was recorded by mistake.</span>
+        </div>
+      )}
+
       {canChangeThis && modify && (
         <ModifyDatesForm
           bookingId={b.id as string}
@@ -178,8 +192,20 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
         } />
         <Row label="Rate (snapshotted)" value={`${fmtAUD(Number(b.rate_per_day))}/day`} />
         <Row label="Amount due" value={<span className="font-semibold">{fmtAUD(Number(b.amount_due))}</span>} />
-        <Row label="Payment method" value={b.payment_method ? String(b.payment_method) : "—"} />
-        <Row label="Paid at" value={fmtDateTime(b.paid_at)} />
+        <Row label="Paid" value={
+          b.paid_at
+            ? <span className="font-semibold text-green-800">
+                ✓ {fmtDateTime(b.paid_at)}
+                {isPaymentMethod(b.payment_method) ? ` by ${PAYMENT_METHOD_LABELS[b.payment_method].toLowerCase()}` : ""}
+                {b.paid_recorded_by ? `, ticked by ${b.paid_recorded_by as string}` : ""}
+              </span>
+            : Number(b.amount_due) > 0
+              ? <span className="font-semibold text-red-700">Not paid: {fmtAUD(Number(b.amount_due))} outstanding</span>
+              : "Nothing to pay"
+        } />
+        {viewer.canManage && status !== "cancelled" && (!!b.paid_at || Number(b.amount_due) > 0) && (
+          <PaymentForm bookingId={b.id as string} paid={!!b.paid_at} />
+        )}
       </SectionCard>
 
       {/* Booker */}

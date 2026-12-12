@@ -4,7 +4,7 @@
 
 import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf-lib";
 import type { BookingEmailData } from "@/lib/email";
-import { SITE_NAME, SITE_URL, OPERATOR_NAME } from "@/lib/site";
+import { SITE_NAME, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION } from "@/lib/site";
 
 const NAVY = rgb(0, 0x28 / 255, 0x68 / 255);
 const GREY = rgb(0x5e / 255, 0x64 / 255, 0x70 / 255);
@@ -196,6 +196,8 @@ export async function renderBookingPdf(
       ["Where", `${loc.name}\n${loc.address}`],
       ...(loc.phone ? [["Phone", loc.phone] as [string, string]] : []),
       ["Opening hours", loc.hoursText.replace(/ · /g, "\n")],
+      ["Bus parked at", `${BUS_PARKING.name}\n${BUS_PARKING.address}`],
+      ["Return", RETURN_INSTRUCTION],
     ]);
   }
 

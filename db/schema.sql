@@ -613,5 +613,5 @@ INSERT INTO conditions_of_use (version, content, is_current) VALUES (1,
 15. The hirer accepts liability for any damage caused to the vehicle during the hire period.
 16. To change dates or cancel, use the private link in your confirmation email.
 17. Late cancellations and policy breaches are recorded against the hirer''s booking history.
-18. Lions Club of Myrtleford reserves the right to refuse future bookings based on hire history.',
+18. Myrtleford Lions Club reserves the right to refuse future bookings based on hire history.',
 TRUE);

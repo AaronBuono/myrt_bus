@@ -237,6 +237,11 @@ export default async function BookingsSection({
                   </td>
                   <td className="px-4 py-3 font-semibold whitespace-nowrap">
                     {fmtAUD(Number(b.amount_due))}
+                    {b.status !== "cancelled" && Number(b.amount_due) > 0 && (
+                      b.paid_at
+                        ? <p className="text-xs font-semibold text-green-800">Paid</p>
+                        : <p className="text-xs font-semibold text-red-700">Not paid</p>
+                    )}
                   </td>
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1">
