@@ -11,9 +11,7 @@ export const CHECK_KINDS: readonly CheckKind[] = ["check_in", "check_out"];
 /** Photos are kept this long unless damage was reported on the booking. */
 export const PHOTO_RETENTION_DAYS = 90;
 
-// A trip link opens from 3 hours before pick-up and keeps working for 2 days after the
-// booked return, so a late check-out still lands.
-const OPENS_BEFORE_PICKUP = "3 hours";
+// A trip link keeps working for 2 days after the booked return, so a late check-out still lands.
 const STAYS_OPEN_AFTER_RETURN = "2 days";
 
 export function isPhotoSlot(v: unknown): v is PhotoSlot {
@@ -110,13 +108,16 @@ export async function createTripLink(bookingId: string, via: "email" | "qr"): Pr
 
 export type QrLookup =
   | { ok: true; bookingId: string }
-  | { ok: false; reason: "not_found" | "replaced" | "cancelled" | "not_picked_up" | "too_early" | "too_late" };
+  | { ok: false; reason: "not_found" | "replaced" | "cancelled" | "checked_out" | "not_picked_up" | "too_late" };
 
 /**
- * QR sticker entry: a reference opens a trip only once the keys have been handed over
- * (status picked_up, or returned to see it's done) and from 3 hours before pick-up to 2 days
- * after the booked return. References are printed in emails and
- * PDFs, so this window (plus rate limiting) is the gate.
+ * QR sticker entry. The booking's state decides first, then the clock:
+ *   cancelled (or replaced by a date change) → refused;
+ *   returned, or already checked out         → "this trip has been checked out";
+ *   not yet picked up (incl. an undone pickup) → "collect the keys first";
+ *   picked up                                → opens, from the moment WAW records the handover
+ *                                              (even early) until 2 days after the booked return.
+ * References are printed in emails and PDFs, so the state gate plus rate limiting is the protection.
  */
 export async function findBookingForQr(reference: string, now: Date = new Date()): Promise<QrLookup> {
   const ref = reference.trim().toUpperCase().replace(/\s+/g, "");
@@ -124,17 +125,16 @@ export async function findBookingForQr(reference: string, now: Date = new Date()
   const rows = (await sql`
     SELECT id, status,
            EXISTS (SELECT 1 FROM bookings n WHERE n.replaces_booking_id = bookings.id) AS replaced,
-           ${now.toISOString()}::timestamptz < pickup_at - ${OPENS_BEFORE_PICKUP}::interval AS too_early,
+           EXISTS (SELECT 1 FROM trip_checks c WHERE c.booking_id = bookings.id AND c.kind = 'check_out') AS checked_out,
            ${now.toISOString()}::timestamptz > return_at + ${STAYS_OPEN_AFTER_RETURN}::interval AS too_late
     FROM bookings WHERE UPPER(reference) = ${withPrefix}
   `) as Row[];
   const r = rows[0];
   if (!r) return { ok: false, reason: "not_found" };
   if (r.status === "cancelled") return { ok: false, reason: r.replaced ? "replaced" : "cancelled" };
-  if (r.too_late) return { ok: false, reason: "too_late" };
+  if (r.status === "returned" || r.checked_out) return { ok: false, reason: "checked_out" };
   // WAW records the key handover first (or the portal does it itself for no-smartphone bookings).
-  if (r.status === "confirmed") return { ok: false, reason: r.too_early ? "too_early" : "not_picked_up" };
-  if (r.too_early) return { ok: false, reason: "too_early" };
+  if (r.status !== "picked_up") return { ok: false, reason: "not_picked_up" };
   if (r.too_late) return { ok: false, reason: "too_late" };
   return { ok: true, bookingId: r.id as string };
 }
