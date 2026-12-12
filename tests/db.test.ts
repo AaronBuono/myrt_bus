@@ -319,6 +319,11 @@ test("pickup and return at the counter", async () => {
 
   assert.equal(await recordPickup(b.id, { userId: user.id, userLabel: user.displayName, odometerOut: 1000, licenceSighted: true, keyHandedOver: true, paymentMethod: "card" }), "ok");
   assert.equal(await recordPickup(b.id, { userId: user.id, userLabel: user.displayName, odometerOut: 1000, licenceSighted: true, keyHandedOver: true, paymentMethod: "card" }), "not_confirmed", "can't pick up twice");
+  // Out on its pickup day (returns tomorrow, in the future): not a return today, not overdue.
+  const out = (await getDayView("2031-11-01")).find((r) => r.id === b.id)!;
+  assert.deepEqual([out.is_return_day, out.is_after_return_day, out.return_time_passed], [false, false, false]);
+  const later = (await getDayView("2031-11-03")).find((r) => r.id === b.id)!;
+  assert.equal(later.is_after_return_day, true, "still out after its return day shows on later days");
   assert.equal(await getManageableBooking(hashToken(b.token)), null, "manage link stops working once picked up");
   assert.equal(await cancelBooking(b.id, "customer"), false, "customer can't cancel once out");
 
