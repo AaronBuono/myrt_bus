@@ -128,7 +128,8 @@ export async function getBookingDetail(id: string) {
                 'licence_state', x.licence_state, 'licence_expiry', x.licence_expiry::text,
                 'home_address', x.home_address, 'age_confirmed', x.age_confirmed) ORDER BY x.position)
          FROM booking_drivers x WHERE x.booking_id = b.id AND x.position > 0) AS additional_drivers,
-      b.source, b.on_behalf, cb.display_name AS created_by
+      b.source, b.on_behalf, cb.display_name AS created_by,
+      b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at
     FROM bookings b
     LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     LEFT JOIN conditions_of_use c ON c.id = b.conditions_version_id
@@ -193,6 +194,7 @@ export async function getDayView(date: string) {
       b.keys_collected_at, b.odometer_out, b.keys_returned_at, b.odometer_in,
       b.fuel_full, b.bus_cleaned, b.damage_notes, b.damage_photo_url,
       b.paid_at, b.payment_method::text AS payment_method,
+      b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at,
       nxt.reference AS replaced_by_reference,
       d.full_name AS driver_name, d.mobile AS driver_mobile,
       d.licence_number, d.licence_state, d.licence_expiry::text AS licence_expiry, d.home_address,
@@ -245,7 +247,9 @@ export async function recordPickup(bookingId: string, data: {
                               THEN ${data.paymentMethod}::text::payment_method ELSE payment_method END,
         paid_recorded_by_user_id = CASE WHEN paid_at IS NULL AND ${data.paymentMethod}::text IS NOT NULL
                                         THEN ${data.userId}::uuid ELSE paid_recorded_by_user_id END
-      WHERE id = ${bookingId}::uuid AND status = 'confirmed'
+      -- A no-smartphone booking the portal already moved to picked_up can still have its handover recorded.
+      WHERE id = ${bookingId}::uuid
+        AND (status = 'confirmed' OR (status = 'picked_up' AND auto_picked_up_at IS NOT NULL AND keys_collected_at IS NULL))
         AND (paid_at IS NOT NULL OR ${data.paymentMethod}::text IS NOT NULL
              OR category <> 'a' OR is_invoiced_org OR amount_due <= 0)
       RETURNING id
@@ -259,8 +263,11 @@ export async function recordPickup(bookingId: string, data: {
     SELECT id FROM u
   `) as Row[];
   if (rows.length > 0) return "ok";
-  const cur = (await sql`SELECT status FROM bookings WHERE id = ${bookingId}::uuid`) as Row[];
-  return cur[0]?.status === "confirmed" ? "unpaid" : "not_confirmed";
+  const cur = (await sql`
+    SELECT status = 'confirmed' OR (status = 'picked_up' AND auto_picked_up_at IS NOT NULL AND keys_collected_at IS NULL) AS open
+    FROM bookings WHERE id = ${bookingId}::uuid
+  `) as Row[];
+  return cur[0]?.open === true ? "unpaid" : "not_confirmed";
 }
 
 /** Ticks a booking as paid. False if it was already paid or is cancelled. */
@@ -304,25 +311,29 @@ export async function clearPaid(bookingId: string, data: { userId: string; userL
 
 /**
  * Admin fallback for a pickup recorded by mistake: back to confirmed, handover fields cleared.
+ * Also turns off "No smartphone", so an automatic pickup that's undone stays undone.
  * Payment is left alone (undo it separately). The old manage link was cleared at pickup, so
  * the hirer needs "Resend confirmation" for a new one. Old values are kept in the audit log.
  */
 export async function undoPickup(bookingId: string, data: { userId: string; userLabel: string }): Promise<boolean> {
   const rows = (await sql`
     WITH old AS (
-      SELECT id, keys_collected_at, picked_up_by_user_id, licence_sighted, key_handed_over
+      SELECT id, keys_collected_at, picked_up_by_user_id, licence_sighted, key_handed_over, no_smartphone, auto_picked_up_at
       FROM bookings WHERE id = ${bookingId}::uuid AND status = 'picked_up'
       FOR UPDATE
     ), u AS (
       UPDATE bookings b SET status = 'confirmed', keys_collected_at = NULL, picked_up_by_user_id = NULL,
-                            licence_sighted = NULL, key_handed_over = NULL
+                            licence_sighted = NULL, key_handed_over = NULL,
+                            -- Otherwise the no-smartphone sweep would move it straight back out.
+                            no_smartphone = FALSE, auto_picked_up_at = NULL
       FROM old WHERE b.id = old.id
       RETURNING b.id
     ), log AS (
       INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
       SELECT 'booking', old.id::text, old.id, 'pickup_undone', ${data.userId}::uuid, ${data.userLabel},
              jsonb_build_object('keys_collected_at', old.keys_collected_at, 'picked_up_by_user_id', old.picked_up_by_user_id,
-                                'licence_sighted', old.licence_sighted, 'key_handed_over', old.key_handed_over)
+                                'licence_sighted', old.licence_sighted, 'key_handed_over', old.key_handed_over,
+                                'no_smartphone', old.no_smartphone, 'auto_picked_up_at', old.auto_picked_up_at)
       FROM old JOIN u ON u.id = old.id
     )
     SELECT id FROM u
@@ -331,26 +342,30 @@ export async function undoPickup(bookingId: string, data: { userId: string; user
 }
 
 /**
- * Admin fallback for a return recorded by mistake: back to picked_up, return readings cleared
+ * Admin fallback for a return recorded by mistake: back to picked_up, return readings cleared.
+ * Also turns off "No smartphone", so an automatic return that's undone stays undone
  * (damage notes and photos are kept). Throws an overlap violation (23P01) if another booking
  * now holds those dates.
  */
 export async function undoReturn(bookingId: string, data: { userId: string; userLabel: string }): Promise<boolean> {
   const rows = (await sql`
     WITH old AS (
-      SELECT id, keys_returned_at, returned_by_user_id, odometer_in, fuel_full, bus_cleaned
+      SELECT id, keys_returned_at, returned_by_user_id, odometer_in, fuel_full, bus_cleaned, no_smartphone, auto_returned_at
       FROM bookings WHERE id = ${bookingId}::uuid AND status = 'returned'
       FOR UPDATE
     ), u AS (
       UPDATE bookings b SET status = 'picked_up', keys_returned_at = NULL, returned_by_user_id = NULL,
-                            odometer_in = NULL, fuel_full = NULL, bus_cleaned = NULL
+                            odometer_in = NULL, fuel_full = NULL, bus_cleaned = NULL,
+                            -- Otherwise the no-smartphone sweep would mark it back again.
+                            no_smartphone = FALSE, auto_returned_at = NULL
       FROM old WHERE b.id = old.id
       RETURNING b.id
     ), log AS (
       INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
       SELECT 'booking', old.id::text, old.id, 'return_undone', ${data.userId}::uuid, ${data.userLabel},
              jsonb_build_object('keys_returned_at', old.keys_returned_at, 'returned_by_user_id', old.returned_by_user_id,
-                                'odometer_in', old.odometer_in, 'fuel_full', old.fuel_full, 'bus_cleaned', old.bus_cleaned)
+                                'odometer_in', old.odometer_in, 'fuel_full', old.fuel_full, 'bus_cleaned', old.bus_cleaned,
+                                'no_smartphone', old.no_smartphone, 'auto_returned_at', old.auto_returned_at)
       FROM old JOIN u ON u.id = old.id
     )
     SELECT id FROM u

@@ -23,6 +23,7 @@ import { rateLimit } from "@/lib/rate-limit";
 import { createBlockout, updateBlockout, deleteBlockout, getBlockoutsBetween, getBookingsClashingWith, getBusDetails, updateBusDetails } from "@/lib/queries/bus";
 import { getUserByAuthId } from "@/lib/auth";
 import { createTripLink, getTripByTokenHash, findBookingForQr, saveTripPhoto, submitTripCheck, getTripForStaff, purgeOldTripPhotos, wantsTripLinkEmail, PHOTO_SLOTS } from "@/lib/queries/trip";
+import { applyNoSmartphoneTransitions, setNoSmartphone } from "@/lib/queries/no-smartphone";
 import { hashToken } from "@/lib/tokens";
 import { isOverlapViolation, isReferenceCollision } from "@/lib/reference";
 import { bookingSchema, staffBookingSchema, type BookingData, type StaffSource } from "@/lib/validation/booking";
@@ -31,7 +32,7 @@ type PgHandle = { exec: (s: string) => Promise<unknown> };
 
 const staff = { id: "", displayName: "Wendy (WAW)", email: "wendy@example.com", role: "waw_staff" as const };
 
-async function makeBooking(overrides: Partial<Record<string, unknown>> = {}, staffCtx?: { userId: string; label: string; source: StaffSource }) {
+async function makeBooking(overrides: Partial<Record<string, unknown>> = {}, staffCtx?: { userId: string; label: string; source: StaffSource; noSmartphone?: boolean }) {
   const { zones, additionalDayRate } = await getPricingSnapshot();
   const conditions = await getCurrentConditions();
   const input = {
@@ -770,4 +771,100 @@ test("QR page: the booking's state decides first, then the clock", async () => {
   const moved = await modifyBookingDates(old.id, { startDate: "2032-11-14", endDate: "2032-11-14", pickupTime: "09:00", returnTime: "16:00" }, "customer");
   assert.ok(moved);
   assert.deepEqual(await findBookingForQr(old.reference), { ok: false, reason: "replaced" });
+});
+
+test("no smartphone: the portal marks the bus out and back at the booked times", async () => {
+  const waw = { userId: staff.id, label: staff.displayName, source: "waw" as const };
+  const b = await makeBooking({ startDate: "2033-02-01", endDate: "2033-02-02", licenceExpiry: "2035-01-01" }, { ...waw, noSmartphone: true });
+  const other = await makeBooking({ startDate: "2033-02-05", endDate: "2033-02-05", licenceExpiry: "2035-01-01" }, waw);
+  const flagged = async (id: string) => (await sql`SELECT no_smartphone FROM bookings WHERE id = ${id}`)[0].no_smartphone;
+  assert.equal(await flagged(b.id), true);
+  assert.equal(await flagged(other.id), false);
+
+  // Kept on a date change.
+  const moved = await modifyBookingDates(b.id, { startDate: "2033-02-02", endDate: "2033-02-03", pickupTime: "09:00", returnTime: "17:00" }, "customer");
+  assert.ok(moved.ok);
+  const id = moved.bookingId;
+  assert.equal(await flagged(id), true, "kept on a date change");
+
+  const state = async () => (await sql`SELECT status, auto_picked_up_at, auto_returned_at, keys_collected_at, manage_token_hash FROM bookings WHERE id = ${id}`)[0];
+  const pickupAt = new Date((await sql`SELECT pickup_at FROM bookings WHERE id = ${id}`)[0].pickup_at as string);
+
+  // Before pick-up time: nothing happens.
+  await applyNoSmartphoneTransitions(new Date(pickupAt.getTime() - 60_000));
+  assert.equal((await state()).status, "confirmed");
+
+  // At pick-up time: out, manage link gone. Running twice changes nothing more.
+  const first = await applyNoSmartphoneTransitions(new Date(pickupAt.getTime() + 60_000));
+  assert.ok(first.pickedUp >= 1);
+  await applyNoSmartphoneTransitions(new Date(pickupAt.getTime() + 120_000));
+  let s = await state();
+  assert.equal(s.status, "picked_up");
+  assert.equal(new Date(s.auto_picked_up_at as string).getTime(), pickupAt.getTime());
+  assert.equal(s.keys_collected_at, null);
+  assert.equal(s.manage_token_hash, null);
+  assert.equal(await setNoSmartphone(id, false, { userId: staff.id, label: staff.displayName }), false, "can't change once out");
+
+  // WAW can still record the key handover afterwards, once.
+  const pickup = { userId: staff.id, userLabel: staff.displayName, odometerOut: 5000, licenceSighted: true, keyHandedOver: true, paymentMethod: null };
+  assert.equal(await recordPickup(id, pickup), "unpaid", "still has to be paid first");
+  assert.equal(await recordPickup(id, { ...pickup, paymentMethod: "cash" as const }), "ok");
+  assert.equal(await recordPickup(id, { ...pickup, paymentMethod: "cash" as const }), "not_confirmed");
+
+  // After the return time: back.
+  await applyNoSmartphoneTransitions(new Date("2033-02-04T00:00:00Z"));
+  s = await state();
+  assert.equal(s.status, "returned");
+  assert.ok(s.auto_returned_at);
+  assert.equal((await sql`SELECT status FROM bookings WHERE id = ${other.id}`)[0].status, "confirmed", "unflagged bookings are left alone");
+
+  const audit = await sql`SELECT action, actor_label FROM audit_log WHERE booking_id = ${id} ORDER BY created_at, action`;
+  assert.deepEqual(audit.filter((a) => a.actor_label === "Automatic (no smartphone)").map((a) => a.action), ["picked_up", "returned"]);
+  assert.equal(audit.filter((a) => a.action === "picked_up").length, 2, "auto + WAW handover");
+});
+
+test("no smartphone: a hire that passed unseen goes straight to returned; the flag can be toggled while confirmed", async () => {
+  const b = await makeBooking({ startDate: "2033-03-01", endDate: "2033-03-01", returnTime: "12:00", licenceExpiry: "2035-01-01" }, { userId: staff.id, label: staff.displayName, source: "admin" });
+  assert.equal(await setNoSmartphone(b.id, true, { userId: staff.id, label: staff.displayName }), true);
+  assert.equal(await setNoSmartphone(b.id, true, { userId: staff.id, label: staff.displayName }), false, "no-op when unchanged");
+  const r = await applyNoSmartphoneTransitions(new Date("2033-03-02T00:00:00Z"));
+  assert.ok(r.pickedUp >= 1 && r.returned >= 1);
+  const [row] = await sql`SELECT status, auto_picked_up_at IS NOT NULL AS out, auto_returned_at IS NOT NULL AS back FROM bookings WHERE id = ${b.id}`;
+  assert.deepEqual(row, { status: "returned", out: true, back: true });
+  const audit = await sql`SELECT action FROM audit_log WHERE booking_id = ${b.id} AND actor_label = 'Automatic (no smartphone)' ORDER BY created_at`;
+  assert.deepEqual(audit.map((a) => a.action), ["picked_up", "returned"]);
+});
+
+test("no smartphone: a booking cancelled before its pick-up time is never moved", async () => {
+  const b = await makeBooking({ startDate: "2033-04-01", endDate: "2033-04-01", returnTime: "12:00", licenceExpiry: "2035-01-01" },
+    { userId: staff.id, label: staff.displayName, source: "waw", noSmartphone: true });
+  assert.equal(await cancelBooking(b.id, "customer"), true);
+  await applyNoSmartphoneTransitions(new Date("2033-04-02T00:00:00Z"));
+  const [row] = await sql`SELECT status, auto_picked_up_at, auto_returned_at FROM bookings WHERE id = ${b.id}`;
+  assert.deepEqual(row, { status: "cancelled", auto_picked_up_at: null, auto_returned_at: null });
+});
+
+test("no smartphone: undoing an automatic pickup or return turns the flag off so it stays undone", async () => {
+  const actor = { userId: staff.id, userLabel: staff.displayName };
+  const a = await makeBooking({ startDate: "2033-05-01", endDate: "2033-05-01", returnTime: "12:00", licenceExpiry: "2035-01-01" },
+    { userId: staff.id, label: staff.displayName, source: "waw", noSmartphone: true });
+  await applyNoSmartphoneTransitions(new Date("2033-05-01T00:30:00Z")); // 10:30 Melbourne: out, not back
+  assert.equal(await undoPickup(a.id, actor), true);
+  await applyNoSmartphoneTransitions(new Date("2033-05-01T00:40:00Z"));
+  const [ra] = await sql`SELECT status, no_smartphone, auto_picked_up_at FROM bookings WHERE id = ${a.id}`;
+  assert.deepEqual(ra, { status: "confirmed", no_smartphone: false, auto_picked_up_at: null });
+
+  const b = await makeBooking({ startDate: "2033-05-03", endDate: "2033-05-03", returnTime: "12:00", licenceExpiry: "2035-01-01" },
+    { userId: staff.id, label: staff.displayName, source: "waw", noSmartphone: true });
+  await applyNoSmartphoneTransitions(new Date("2033-05-04T00:00:00Z"));
+  assert.equal(await undoReturn(b.id, actor), true);
+  await applyNoSmartphoneTransitions(new Date("2033-05-04T01:00:00Z"));
+  const [rb] = await sql`SELECT status, no_smartphone, auto_returned_at FROM bookings WHERE id = ${b.id}`;
+  assert.deepEqual(rb, { status: "picked_up", no_smartphone: false, auto_returned_at: null });
+});
+
+test("migration 006 applies to an existing database and can run twice", async () => {
+  const m = readFileSync("db/migrations/006_no_smartphone.sql", "utf8");
+  await (pg as PgHandle).exec(m);
+  await (pg as PgHandle).exec(m);
 });
