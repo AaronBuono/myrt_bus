@@ -426,3 +426,11 @@ test("trip photos: only real JPEG/PNG/WebP bytes are accepted", async () => {
   assert.equal(sniffImageType(Buffer.from("RIFF0000WEBPVP8 ")), "image/webp");
   assert.equal(sniffImageType(Buffer.from("<svg onload=alert(1)>")), null);
 });
+
+test("QR messages give the help address and say a finished trip is checked out", async () => {
+  const { qrMessage } = await import("@/lib/trip-messages");
+  const m = qrMessage("checked_out", "help@example.test");
+  assert.match(m, /^This trip has been checked out/);
+  assert.ok(m.includes("Any queries, please contact the Alpine Community Bus team at help@example.test."));
+  assert.match(qrMessage("replaced", "x@y"), /reference in your latest email/);
+});

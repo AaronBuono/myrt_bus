@@ -817,16 +817,30 @@ test("trip link: check-out on a booking WAW never picked up records it but doesn
   assert.deepEqual(row, { status: "confirmed", odometer_in: 2000 });
 });
 
-test("QR page: a reference opens a trip only around its hire window", async () => {
+test("QR page: the booking's state decides first, then the clock", async () => {
   const b = await makeBooking({ startDate: "2032-11-08", endDate: "2032-11-08", returnTime: "16:00" });
+  const pickupAt = new Date((await sql`SELECT pickup_at FROM bookings WHERE id = ${b.id}`)[0].pickup_at as string).getTime();
+  const during = new Date(pickupAt + 3600_000);
+  const after3Days = new Date(pickupAt + 4 * 86400_000);
   assert.deepEqual(await findBookingForQr("ACB-ZZZZZZ"), { ok: false, reason: "not_found" });
-  assert.deepEqual(await findBookingForQr(b.reference), { ok: false, reason: "too_early" });
-  const during = new Date(new Date((await sql`SELECT pickup_at FROM bookings WHERE id = ${b.id}`)[0].pickup_at as string).getTime() + 3600_000);
-  const after3Days = new Date(during.getTime() + 4 * 86400_000);
-  assert.deepEqual(await findBookingForQr(b.reference.toLowerCase(), after3Days), { ok: false, reason: "too_late" });
   assert.deepEqual(await findBookingForQr(b.reference, during), { ok: false, reason: "not_picked_up" }, "WAW hasn't handed over the keys");
+
+  // WAW records the pickup early (days before the booked time): the hirer can check in straight away.
   await sql`UPDATE bookings SET status = 'picked_up' WHERE id = ${b.id}`;
+  assert.deepEqual(await findBookingForQr(b.reference), { ok: true, bookingId: b.id }, "early pickup opens it now");
   assert.deepEqual(await findBookingForQr(" " + b.reference.slice(4).toLowerCase() + " ", during), { ok: true, bookingId: b.id }, "typed without ACB- and in lower case");
+  assert.deepEqual(await findBookingForQr(b.reference, after3Days), { ok: false, reason: "too_late" });
+
+  // Checked out (closed), even before the pick-up time: says so, not "too early".
+  await sql`UPDATE bookings SET status = 'returned' WHERE id = ${b.id}`;
+  assert.deepEqual(await findBookingForQr(b.reference), { ok: false, reason: "checked_out" });
+  assert.deepEqual(await findBookingForQr(b.reference, after3Days), { ok: false, reason: "checked_out" });
+
+  // An admin undoes the pickup after the hirer checked out: still "checked out".
+  await sql`INSERT INTO trip_checks (booking_id, kind, odometer) VALUES (${b.id}, 'check_out', 100)`;
+  await sql`UPDATE bookings SET status = 'confirmed' WHERE id = ${b.id}`;
+  assert.deepEqual(await findBookingForQr(b.reference), { ok: false, reason: "checked_out" });
+
   await sql`UPDATE bookings SET status = 'cancelled' WHERE id = ${b.id}`;
   assert.deepEqual(await findBookingForQr(b.reference, during), { ok: false, reason: "cancelled" });
 
