@@ -1,7 +1,7 @@
 import "server-only";
 import { Resend } from "resend";
 import { sql } from "@/lib/db";
-import { SITE_NAME, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION } from "@/lib/site";
+import { SITE_NAME, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION, DEFAULT_HELP_EMAIL, HELP_TEAM } from "@/lib/site";
 import type { StaffSource } from "@/lib/validation/booking";
 
 // Lazily initialised so build-time static analysis doesn't fail without env vars.
@@ -101,8 +101,8 @@ export function routeEmail(
  * The help address hirers are told to email, and where Reply goes (bookings@ has no inbox):
  * Settings → "Hirer contact & reply email", else the HELP_EMAIL env var.
  */
-export function helpAddress(setting: string | null | undefined, env: Record<string, string | undefined> = process.env): string | null {
-  return setting?.trim() || env.HELP_EMAIL?.trim() || null;
+export function helpAddress(setting: string | null | undefined, env: Record<string, string | undefined> = process.env): string {
+  return setting?.trim() || env.HELP_EMAIL?.trim() || DEFAULT_HELP_EMAIL;
 }
 
 async function settingsReplyTo(): Promise<string | null> {
@@ -328,7 +328,7 @@ export function renderBookingConfirmation(
   const attached = opts.hasPdf === false
     ? ""
     : "Your full booking details, drivers and the conditions you agreed to are in the attached PDF.";
-  const help = d.replyTo ? `Questions about your booking? Email ${d.replyTo}.` : "";
+  const help = d.replyTo ? `Questions about your booking? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
   const loc = locationBlock(d);
 
   const html = layout(
@@ -343,7 +343,7 @@ export function renderBookingConfirmation(
      <p style="margin:8px 0 0;">Use your private link below. Don't share it; anyone with it can change this booking.</p>
      ${button(manageUrl, "Manage my booking", AMBER)}
      ${attached ? `<p style="margin:0 0 8px;font-size:15px;">${esc(attached)}</p>` : ""}
-     ${help ? `<p style="margin:0;font-size:15px;">Questions about your booking? Email <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
+     ${help ? `<p style="margin:0;font-size:15px;">Questions about your booking? Please contact ${HELP_TEAM} at <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
   );
 
   const text = [

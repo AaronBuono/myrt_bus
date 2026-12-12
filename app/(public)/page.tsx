@@ -5,7 +5,7 @@ import { getHomePageData } from "@/lib/queries/home";
 import { summariseHours } from "@/lib/hours";
 import { HeroReveal, StaggerList, StaggerItem } from "@/components/home/Motion";
 import BusIllustration from "@/components/home/BusIllustration";
-import { OPERATOR_NAME, BUS_PARKING, BUS_PARKING_PHOTO, RETURN_INSTRUCTION } from "@/lib/site";
+import { OPERATOR_NAME, HELP_TEAM, BUS_PARKING, BUS_PARKING_PHOTO, RETURN_INSTRUCTION } from "@/lib/site";
 
 const STEPS = [
   {
@@ -168,13 +168,10 @@ export default async function HomePage() {
             </div>
             <div className="card">
               <h3 style={{ fontSize: 18, fontWeight: 700, color: "var(--navy)", marginBottom: 6 }}>Booking questions</h3>
-              {contactEmail ? (
-                <p style={{ fontSize: 16, lineHeight: 1.6 }}>
-                  Email <a href={`mailto:${contactEmail}`} style={{ color: "var(--navy)", textDecoration: "underline", wordBreak: "break-all" }}>{contactEmail}</a>
-                </p>
-              ) : (
-                <p style={{ fontSize: 16, lineHeight: 1.6 }}>Ask at WAW Credit Union when you visit.</p>
-              )}
+              <p style={{ fontSize: 16, lineHeight: 1.6 }}>
+                Please contact {HELP_TEAM} at{" "}
+                <a href={`mailto:${contactEmail}`} style={{ color: "var(--navy)", textDecoration: "underline", wordBreak: "break-all" }}>{contactEmail}</a>
+              </p>
               <p style={{ fontSize: 15, color: "var(--muted)", marginTop: 10, lineHeight: 1.6 }}>
                 To change or cancel, use the link in your confirmation email.
               </p>

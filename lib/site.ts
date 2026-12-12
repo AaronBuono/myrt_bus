@@ -9,7 +9,11 @@ export const SITE_URL = (process.env.NEXT_PUBLIC_APP_URL ?? `https://${SITE_DOMA
 export const SITE_DESCRIPTION =
   "Book the Alpine Community Bus, a 12-seater available to community groups and residents across the Alpine Shire.";
 
-export const OPERATOR_NAME = "Lions Club of Myrtleford";
+export const OPERATOR_NAME = "Myrtleford Lions Club";
+
+/** The team hirers contact. The address comes from Settings, else HELP_EMAIL, else DEFAULT_HELP_EMAIL. */
+export const HELP_TEAM = "the Alpine Community Bus team";
+export const DEFAULT_HELP_EMAIL = "alpinecommunitybus@gmail.com";
 
 /** Server-side only. Online booking is closed unless BOOKINGS_OPEN=true (set per Vercel environment). */
 export const BOOKINGS_OPEN = process.env.BOOKINGS_OPEN === "true";

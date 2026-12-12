@@ -343,7 +343,7 @@ test("help address: Settings first, then HELP_EMAIL", async () => {
   const { helpAddress } = await import("@/lib/email");
   assert.equal(helpAddress(" help@x.au ", { HELP_EMAIL: "env@x.au" }), "help@x.au");
   assert.equal(helpAddress(null, { HELP_EMAIL: " env@x.au " }), "env@x.au");
-  assert.equal(helpAddress("", {}), null);
+  assert.equal(helpAddress("", {}), "alpinecommunitybus@gmail.com");
 });
 
 test("staff notices: short, say what happened and how it was booked, link to admin", async () => {
