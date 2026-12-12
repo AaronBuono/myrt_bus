@@ -28,14 +28,11 @@ export default async function DashboardSection({ basePath }: { basePath: string 
     { label: "Total Bookings", value: stats.totalBookings, color: "text-brand-blue" },
     { label: "This Month", value: stats.bookingsThisMonth, color: "text-brand-blue" },
     { label: "Revenue This Month", value: fmtAUD(stats.revenueThisMonth), color: "text-brand-green" },
-    { label: "Confirmed", value: stats.confirmed, color: "text-blue-600" },
-    { label: "Bus Out Now", value: stats.currentlyOut, color: "text-amber-600" },
-    { label: "Overdue", value: stats.overdue, color: stats.overdue > 0 ? "text-red-600" : "text-[#5E6470]" },
   ];
 
   return (
     <div className="space-y-6">
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         {statCards.map((c) => (
           <div key={c.label} className="card text-center">
             <p className={`text-2xl font-black ${c.color}`}>{c.value}</p>
