@@ -3,6 +3,7 @@
 import type { BookingResult } from "./BookingWizard";
 import { fmtIsoDateLong, fmtWallTime } from "@/lib/time";
 import type { StaffSource } from "@/lib/validation/booking";
+import { BUS_PARKING, RETURN_INSTRUCTION } from "@/lib/site";
 
 export default function Step3Confirmed({ result, staffSource }: { result: BookingResult; staffSource?: StaffSource }) {
   const staffMode = !!staffSource;
@@ -21,8 +22,9 @@ export default function Step3Confirmed({ result, staffSource }: { result: Bookin
     staffMode
       ? `The confirmation went to ${contactEmail}, with a private link to change or cancel. Give the hirer the reference above.`
       : `A confirmation email has been sent to ${contactEmail}. It has your booking details and a link to change or cancel.`,
-    <>Pick up the keys on <strong>{fmtIsoDateLong(startDate)}</strong> at <strong>{fmtWallTime(pickupTime)}</strong> from {place}. Please bring the driver&apos;s licence.</>,
-    "Return the bus with a full tank and clean inside, and put the key in the lockbox.",
+    <>Pick up the key on <strong>{fmtIsoDateLong(startDate)}</strong> at <strong>{fmtWallTime(pickupTime)}</strong> from WAW staff at {place}. Please bring the driver&apos;s licence.</>,
+    <>Collect the bus from <strong>{BUS_PARKING.name}, {BUS_PARKING.address}</strong>.</>,
+    `Return the bus with a full tank and clean inside. ${RETURN_INSTRUCTION}`,
   ];
 
   return (
