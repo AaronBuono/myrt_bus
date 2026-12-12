@@ -19,3 +19,4 @@ npm-debug.log*
 
 # vercel
 .vercel
+*.tsbuildinfo
