@@ -1,4 +1,5 @@
 import { requireRole } from "@/lib/auth";
+import { applyNoSmartphoneTransitionsSafely } from "@/lib/queries/no-smartphone";
 import DaySection from "./sections/DaySection";
 import AdminNav, { type AdminSection } from "@/components/admin/AdminNav";
 import DashboardSection from "./sections/DashboardSection";
@@ -31,6 +32,7 @@ type SearchParams = Promise<{
 
 export default async function AdminPage({ searchParams }: { searchParams: SearchParams }) {
   await requireRole("admin");
+  await applyNoSmartphoneTransitionsSafely();
   const params = await searchParams;
   const section = (params.section ?? "dashboard") as AdminSection;
 
@@ -50,7 +52,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
             dateTo={params.dateTo}
             bookingId={params.bookingId}
             modify={params.modify === "1"}
-            viewer={{ canManage: true, showPii: true, basePath: "/admin" }}
+            viewer={{ canManage: true, showPii: true, basePath: "/admin", canFlag: true }}
           />
         )}
         {section === "book" && (

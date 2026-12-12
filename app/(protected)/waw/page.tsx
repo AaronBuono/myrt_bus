@@ -1,4 +1,5 @@
 import { requireRole } from "@/lib/auth";
+import { applyNoSmartphoneTransitionsSafely } from "@/lib/queries/no-smartphone";
 import { getActiveBankWithHours, getBookingsList } from "@/lib/queries/admin";
 import StatusBadge from "@/components/admin/StatusBadge";
 
@@ -29,6 +30,7 @@ function fmtTime(t: unknown) {
 
 export default async function WAWPage() {
   await requireRole("admin");
+  await applyNoSmartphoneTransitionsSafely();
 
   const [bankData, confirmed] = await Promise.all([
     getActiveBankWithHours(),
