@@ -405,7 +405,7 @@ test("trip link email: one link, the reference for the QR, help by email, no pho
   assert.match(e.subject, new RegExp(sampleBooking.reference));
   assert.ok(e.html.includes(url) && e.text.includes(url));
   assert.ok(e.text.includes(sampleBooking.reference), "reference given for the QR sticker");
-  assert.ok(e.text.includes("Email help@example.test"));
+  assert.ok(e.text.includes("Please contact the Alpine Community Bus team at help@example.test"));
   assert.ok(!/phone number|call us|\b0[2-9]\d{2} ?\d{3} ?\d{3}\b/i.test(e.text), "email only, no phone number");
 });
 

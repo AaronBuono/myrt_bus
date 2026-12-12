@@ -344,7 +344,7 @@ test("paid tick: a paying hirer can't get the key unpaid; admin can mark and und
   const before = await revenue();
 
   // Normal hirer: refused without payment, then picked up with it.
-  const a = await makeBooking({ startDate: "2032-11-01", endDate: "2032-11-01" });
+  const a = await makeBooking({ startDate: "2032-10-01", endDate: "2032-10-01" });
   const [ar] = await sql`SELECT category, is_invoiced_org, amount_due FROM bookings WHERE id = ${a.id}`;
   assert.equal(ar.category, "a");
   assert.ok(Number(ar.amount_due) > 0);
@@ -357,7 +357,7 @@ test("paid tick: a paying hirer can't get the key unpaid; admin can mark and und
   assert.equal(await revenue(), before + Number(ar.amount_due), "revenue counts it this month");
 
   // Paid in advance by admin: pickup needs no payment, and keeps the original payment.
-  const b = await makeBooking({ startDate: "2032-11-03", endDate: "2032-11-03" });
+  const b = await makeBooking({ startDate: "2032-10-03", endDate: "2032-10-03" });
   assert.equal(await markPaid(b.id, { userId: staff.id, userLabel: "Admin", method: "eft" }), true);
   assert.equal(await markPaid(b.id, { userId: staff.id, userLabel: "Admin", method: "cash" }), false, "already paid");
   assert.equal(await recordPickup(b.id, { ...pickup, paymentMethod: null }), "ok");
@@ -374,17 +374,17 @@ test("paid tick: a paying hirer can't get the key unpaid; admin can mark and und
   assert.equal(await revenue(), before + Number(ar.amount_due));
 
   // Cat C (no charge) and invoiced organisations get the key without payment.
-  const c = await makeBooking({ startDate: "2032-11-05", endDate: "2032-11-05" });
+  const c = await makeBooking({ startDate: "2032-10-05", endDate: "2032-10-05" });
   await sql`UPDATE bookings SET category = 'c', amount_due = 0 WHERE id = ${c.id}`;
   assert.equal(await recordPickup(c.id, { ...pickup, paymentMethod: null }), "ok");
-  const inv = await makeBooking({ startDate: "2032-11-07", endDate: "2032-11-07" });
+  const inv = await makeBooking({ startDate: "2032-10-07", endDate: "2032-10-07" });
   await sql`UPDATE bookings SET is_invoiced_org = TRUE WHERE id = ${inv.id}`;
   assert.equal(await recordPickup(inv.id, { ...pickup, paymentMethod: null }), "ok");
   const [invRow] = await sql`SELECT paid_at FROM bookings WHERE id = ${inv.id}`;
   assert.equal(invRow.paid_at, null, "invoice still outstanding");
 
   // A cancelled booking can't be marked paid.
-  const x = await makeBooking({ startDate: "2032-11-09", endDate: "2032-11-09" });
+  const x = await makeBooking({ startDate: "2032-10-09", endDate: "2032-10-09" });
   assert.equal(await cancelBooking(x.id, "customer"), true);
   assert.equal(await markPaid(x.id, { userId: staff.id, userLabel: "Admin", method: "cash" }), false);
 });
@@ -732,8 +732,9 @@ test("migration 006 applies to an existing database and can run twice", async ()
 });
 
 test("trip link: photos, check-in, check-out closes the booking and stores km", async () => {
-  const b = await makeBooking({ startDate: "2032-10-01", endDate: "2032-10-02" });
-  assert.equal(await recordPickup(b.id, { userId: staff.id, userLabel: staff.displayName, odometerOut: 500, licenceSighted: true, keyHandedOver: true, paymentMethod: "card" }), "ok");
+  const b = await makeBooking({ startDate: "2032-11-01", endDate: "2032-11-02" });
+  assert.equal(await recordPickup(b.id, { userId: staff.id, userLabel: staff.displayName, licenceSighted: true, keyHandedOver: true, paymentMethod: "cash" }), "ok");
+  assert.equal((await sql`SELECT odometer_out FROM bookings WHERE id = ${b.id}`)[0].odometer_out, null, "WAW no longer types the odometer");
   assert.equal(await wantsTripLinkEmail(b.id), true);
 
   const token = await createTripLink(b.id, "email");
@@ -781,7 +782,7 @@ test("trip link: photos, check-in, check-out closes the booking and stores km", 
 });
 
 test("trip link: check-out on a booking WAW never picked up records it but doesn't close it", async () => {
-  const b = await makeBooking({ startDate: "2032-10-05", endDate: "2032-10-05", returnTime: "16:00" });
+  const b = await makeBooking({ startDate: "2032-11-05", endDate: "2032-11-05", returnTime: "16:00" });
   const jpeg = Buffer.from([0xff, 0xd8]);
   for (const slot of PHOTO_SLOTS) await saveTripPhoto(b.id, "check_out", slot, "image/jpeg", jpeg);
   const r = await submitTripCheck(b.id, { kind: "check_out", odometer: 2000, damageReported: false, damageNotes: null, fuelFull: true, busCleaned: true });
@@ -791,7 +792,7 @@ test("trip link: check-out on a booking WAW never picked up records it but doesn
 });
 
 test("QR page: a reference opens a trip only around its hire window", async () => {
-  const b = await makeBooking({ startDate: "2032-10-08", endDate: "2032-10-08", returnTime: "16:00" });
+  const b = await makeBooking({ startDate: "2032-11-08", endDate: "2032-11-08", returnTime: "16:00" });
   assert.deepEqual(await findBookingForQr("ACB-ZZZZZZ"), { ok: false, reason: "not_found" });
   assert.deepEqual(await findBookingForQr(b.reference), { ok: false, reason: "too_early" });
   const during = new Date(new Date((await sql`SELECT pickup_at FROM bookings WHERE id = ${b.id}`)[0].pickup_at as string).getTime() + 3600_000);
@@ -804,8 +805,8 @@ test("QR page: a reference opens a trip only around its hire window", async () =
   assert.deepEqual(await findBookingForQr(b.reference, during), { ok: false, reason: "cancelled" });
 
   // An old reference after a date change points the hirer at their latest email.
-  const old = await makeBooking({ startDate: "2032-10-12", endDate: "2032-10-12", returnTime: "16:00" });
-  const moved = await modifyBookingDates(old.id, { startDate: "2032-10-14", endDate: "2032-10-14", pickupTime: "09:00", returnTime: "16:00" }, "customer");
+  const old = await makeBooking({ startDate: "2032-11-12", endDate: "2032-11-12", returnTime: "16:00" });
+  const moved = await modifyBookingDates(old.id, { startDate: "2032-11-14", endDate: "2032-11-14", pickupTime: "09:00", returnTime: "16:00" }, "customer");
   assert.ok(moved);
   assert.deepEqual(await findBookingForQr(old.reference), { ok: false, reason: "replaced" });
 });

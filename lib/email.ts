@@ -423,10 +423,10 @@ export function renderTripLink(d: BookingEmailData, tripUrl: string): { subject:
   const steps = [
     "At the bus, open the link below on your phone.",
     "Type the odometer reading and take 5 photos: front, back, left side, right side and the dashboard.",
-    "When you bring the bus back, open the same link again and check out the same way, before you drop the keys at WAW.",
+    `When you bring the bus back, open the same link again and check out the same way. ${RETURN_INSTRUCTION}`,
   ];
   const note = "Your photos are the record of the bus's condition and fuel when you took it and when you returned it. Please photograph the bus, not people.";
-  const help = d.replyTo ? `Problem checking in? Email ${d.replyTo}.` : "";
+  const help = d.replyTo ? `Problem checking in? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
   const html = layout(
     subject,
     `<h1 style="font-size:22px;margin:0 0 8px;color:${NAVY};">You have the keys</h1>
@@ -436,7 +436,7 @@ export function renderTripLink(d: BookingEmailData, tripUrl: string): { subject:
      ${button(tripUrl, "Check in now", AMBER)}
      <p style="margin:0 0 8px;font-size:15px;">${esc(note)}</p>
      <p style="margin:0 0 8px;font-size:15px;">No email to hand? Scan the QR code inside the bus and enter your reference <strong>${esc(d.reference)}</strong>.</p>
-     ${help ? `<p style="margin:0;font-size:15px;">Problem checking in? Email <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
+     ${help ? `<p style="margin:0;font-size:15px;">Problem checking in? Please contact ${HELP_TEAM} at <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
   );
   const text = [
     "YOU HAVE THE KEYS",
