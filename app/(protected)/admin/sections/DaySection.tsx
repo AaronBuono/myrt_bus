@@ -9,6 +9,7 @@ import MonthCalendar from "@/components/admin/MonthCalendar";
 import { isMonth } from "@/lib/month-calendar";
 import { fmtInstantTime, fmtDateTime, fmtIsoDateLong, todayInMelbourne } from "@/lib/time";
 import { formatAuMobile } from "@/lib/validation/booking";
+import { isPayable, isPaymentMethod, PAYMENT_METHOD_LABELS } from "@/lib/payment";
 
 type Row = Record<string, unknown>;
 
@@ -35,8 +36,12 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
 }) {
   const status = b.status as string;
   const cancelled = status === "cancelled";
-  const overdue = mode === "return" && status === "picked_up" && !b.is_return_day;
-  const payable = b.category === "a" && !b.is_invoiced_org && Number(b.amount_due) > 0;
+  // Overdue only once the booked return time has actually passed (not just "out on a day that isn't its return day").
+  const overdue = mode === "return" && status === "picked_up" && b.return_time_passed === true;
+  const payable = isPayable(b);
+  const paid = !!b.paid_at;
+  const owing = payable && !paid ? Number(b.amount_due) : null;
+  const method = isPaymentMethod(b.payment_method) ? PAYMENT_METHOD_LABELS[b.payment_method].toLowerCase() : null;
   const phone = b.contact_phone as string;
   const driverMobile = b.driver_mobile as string | null;
 
@@ -84,9 +89,14 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
         <Detail label={mode === "pickup" ? "Returns" : "Went out"}>
           {mode === "pickup" ? fmtDateTime(b.return_at) : fmtDateTime(b.keys_collected_at ?? b.pickup_at)}
         </Detail>
-        {mode === "pickup" && !cancelled && (
+        {!cancelled && (mode === "pickup" || owing !== null) && (
           <Detail label="Payment">
-            {b.category === "c" ? "No charge" : b.is_invoiced_org ? "Invoiced to organisation" : `${fmtAUD(Number(b.amount_due))} to pay`}
+            {paid
+              ? <span className="text-green-800">✓ Paid {fmtAUD(Number(b.amount_due))}{method ? ` by ${method}` : ""}, {fmtDateTime(b.paid_at)}</span>
+              : b.category === "c" ? "No charge"
+              : b.is_invoiced_org ? "Invoiced to organisation"
+              : owing !== null ? <span className="font-bold text-red-700">{fmtAUD(owing)} to pay, not paid yet</span>
+              : "Nothing to pay"}
           </Detail>
         )}
         {status === "returned" && mode === "return" && (
@@ -101,9 +111,9 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
       {canAct && mode === "pickup" && status === "confirmed" && b.is_pickup_day === true && (
         <details className="rounded-lg border border-[#DDE1EA] p-3 open:bg-[#F8F9FC]">
           <summary className="cursor-pointer text-base font-bold text-brand-blue">
-            Record pickup{payable ? `: collect ${fmtAUD(Number(b.amount_due))}` : ""}
+            Record pickup{owing !== null ? `: collect ${fmtAUD(owing)}` : ""}
           </summary>
-          <div className="mt-3"><PickupForm bookingId={b.id as string} /></div>
+          <div className="mt-3"><PickupForm bookingId={b.id as string} owing={owing} /></div>
         </details>
       )}
       {canAct && mode === "return" && status === "picked_up" && (
@@ -130,7 +140,9 @@ export default async function DaySection({ date, month, showPii, canAct, basePat
   const pickups = rows.filter((b) => b.is_pickup_day === true);
   const returns = rows.filter(
     (b) =>
-      (b.is_return_day === true || b.status === "picked_up") &&
+      // Due back today, or still out after its return day. A booking picked up today that
+      // returns on a later day is not a return today.
+      (b.is_return_day === true || (b.status === "picked_up" && b.is_after_return_day === true)) &&
       !(b.is_pickup_day === true && b.status === "confirmed") &&
       !(b.is_pickup_day === true && b.status === "cancelled"),
   );
