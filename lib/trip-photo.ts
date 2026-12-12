@@ -1,7 +1,7 @@
 import "server-only";
 
-/** Photos are shrunk in the browser to ~1600px JPEG (a few hundred KB); this is the hard cap. */
-export const MAX_TRIP_PHOTO_BYTES = 3 * 1024 * 1024;
+/** Photos are shrunk in the browser to ~1280px JPEG (about 150-250 KB); this is the hard cap. */
+export const MAX_TRIP_PHOTO_BYTES = 4 * 1024 * 1024;
 
 const ALLOWED = new Set(["image/jpeg", "image/png", "image/webp"]);
 
