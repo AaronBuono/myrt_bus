@@ -182,6 +182,10 @@ CREATE TABLE bookings (
   source                      TEXT              NOT NULL DEFAULT 'online' CHECK (source IN ('online', 'waw', 'paper', 'admin')),
   created_by_user_id          UUID              REFERENCES users(id),
   on_behalf                   BOOLEAN           NOT NULL DEFAULT FALSE,
+  -- No smartphone (migration 006): the portal marks the bus out at pickup_at and back at return_at
+  no_smartphone               BOOLEAN           NOT NULL DEFAULT FALSE,
+  auto_picked_up_at           TIMESTAMPTZ,
+  auto_returned_at            TIMESTAMPTZ,
   created_at                  TIMESTAMPTZ       NOT NULL DEFAULT NOW(),
 
   CONSTRAINT bookings_period_valid   CHECK (return_at > pickup_at),
@@ -198,6 +202,8 @@ CREATE INDEX idx_bookings_status       ON bookings(status);
 CREATE INDEX idx_bookings_start_date   ON bookings(start_date);
 CREATE INDEX idx_bookings_end_date     ON bookings(end_date);
 CREATE INDEX idx_bookings_org          ON bookings(organisation_id);
+CREATE INDEX idx_bookings_no_smartphone_active
+  ON bookings(pickup_at) WHERE no_smartphone AND status IN ('confirmed', 'picked_up');
 CREATE INDEX idx_bookings_email        ON bookings(booker_email);
 CREATE INDEX idx_bookings_pickup_at    ON bookings(pickup_at);
 CREATE INDEX idx_bookings_return_at    ON bookings(return_at);
