@@ -421,7 +421,7 @@ test("email data has Melbourne times, pickup hours and the accepted conditions",
   assert.ok(d);
   assert.match(d.pickupText, /1 Dec 2031,? 9:30\s?am/i);
   assert.equal(d.contactMobile, "0412 345 678");
-  assert.match(d.pickupLocation?.hoursText ?? "", /^Mon to Fri, 9:00 am to 5:00 pm/);
+  assert.match(d.pickupLocation?.hoursText ?? "", /^Mon–Fri 9:00 am – 5:00 pm/);
   assert.equal(d.conditions?.version, 1);
   assert.match(d.conditions?.acceptedText ?? "", /\d{4}/);
   assert.equal(d.contactAddress, "1 Test St, Myrtleford");

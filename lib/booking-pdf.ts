@@ -7,9 +7,9 @@ import type { BookingEmailData } from "@/lib/email";
 import { SITE_NAME, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION } from "@/lib/site";
 
 const NAVY = rgb(0, 0x28 / 255, 0x68 / 255);
-const GREY = rgb(0x4a / 255, 0x51 / 255, 0x60 / 255);
-const LINE = rgb(0xd5 / 255, 0xd9 / 255, 0xe2 / 255);
-const TINT = rgb(0xfd / 255, 0xf6 / 255, 0xe8 / 255);
+const GREY = rgb(0x5e / 255, 0x64 / 255, 0x70 / 255);
+const LINE = rgb(0xdd / 255, 0xe1 / 255, 0xea / 255);
+const TINT = rgb(0xfe / 255, 0xf7 / 255, 0xe6 / 255);
 const BLACK = rgb(0.1, 0.1, 0.1);
 
 const A4: [number, number] = [595.28, 841.89];
@@ -86,7 +86,7 @@ class Writer {
     const h = 78;
     this.page.drawRectangle({ x: 0, y: A4[1] - h, width: A4[0], height: h, color: NAVY });
     this.page.drawText(pdfSafe(SITE_NAME), { x: MARGIN, y: A4[1] - 36, size: 18, font: this.bold, color: rgb(1, 1, 1) });
-    this.page.drawText(pdfSafe(`Run by the ${OPERATOR_NAME}`), { x: MARGIN, y: A4[1] - 56, size: 10, font: this.font, color: rgb(0.84, 0.87, 0.93) });
+    this.page.drawText(pdfSafe(`Operated by the ${OPERATOR_NAME}`), { x: MARGIN, y: A4[1] - 56, size: 10, font: this.font, color: rgb(0.78, 0.82, 0.91) });
     this.y = A4[1] - h - 34;
     this.page.drawText(pdfSafe(title), { x: MARGIN, y: this.y, size: 20, font: this.bold, color: NAVY });
     this.y -= 20;
