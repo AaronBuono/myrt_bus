@@ -178,7 +178,7 @@ test("opening hours collapse into ranges", () => {
   const hours = [0, 1, 2, 3, 4].map((d) => ({ dayOfWeek: d, isOpen: true, openingTime: "09:00", closingTime: "17:00" }));
   hours.push({ dayOfWeek: 5, isOpen: true, openingTime: "09:00", closingTime: "12:00" });
   hours.push({ dayOfWeek: 6, isOpen: false, openingTime: null as unknown as string, closingTime: null as unknown as string });
-  assert.equal(summariseHours(hours), "Mon–Fri 9:00 am – 5:00 pm · Sat 9:00 am – 12:00 pm · Sun closed");
+  assert.equal(summariseHours(hours), "Mon to Fri, 9:00 am to 5:00 pm; Sat, 9:00 am to 12:00 pm; Sun, closed");
 });
 
 // ── Resend (Svix) webhook signatures ────────────────────────
@@ -262,10 +262,24 @@ test("confirmation email: change, paper booking, no charge", async () => {
   const { sampleBooking } = await import("./email-fixture.ts");
   const changed = renderBookingConfirmation({ ...sampleBooking, category: "c", amountDue: 0 }, "u", { isChange: true });
   assert.equal(changed.subject, "Booking changed: ACB-7KQ3MX");
-  assert.match(changed.text, /^YOUR BOOKING HAS BEEN CHANGED/);
+  assert.match(changed.text, /^YOUR NEW DATES ARE BOOKED/);
   assert.match(changed.text, /Cost: No charge/);
   assert.match(changed.text, /No payment required/);
   assert.match(renderBookingConfirmation({ ...sampleBooking, source: "paper" }, "u").text, /moved your paper booking/);
+  const replaced = renderBookingConfirmation({ ...sampleBooking, replacesReference: "ACB-OLD234" }, "u", { isChange: true });
+  assert.match(replaced.text, /old reference ACB-OLD234/);
+});
+
+test("hirer emails: no phone numbers, no dashes in hours, navy buttons, help address", async () => {
+  const { renderBookingConfirmation, renderBookingCancelled, renderTripLink } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const d = { ...sampleBooking, pickupLocation: { ...sampleBooking.pickupLocation!, phone: "03 5755 0000" } };
+  for (const e of [renderBookingConfirmation(d, "https://x/m"), renderBookingCancelled(d, "customer"), renderTripLink(d, "https://x/t")]) {
+    assert.doesNotMatch(e.html + e.text, /5755|Phone/);
+    assert.doesNotMatch(e.html + e.text, /[–—]/);
+    assert.doesNotMatch(e.html, /C97B0A/i);
+    assert.match(e.html, new RegExp(d.replyTo!.replace(".", "\\.")));
+  }
 });
 
 /** pdf-lib draws text as hex strings inside Flate-compressed content streams. */

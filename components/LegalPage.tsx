@@ -6,8 +6,7 @@ export default function LegalPage({ title, intro, helpEmail, children }: {
   title: string; intro?: React.ReactNode; helpEmail: string; children: React.ReactNode;
 }) {
   return (
-    <div className="legal-wrap">
-    <div className="legal-page">
+    <div className="pub-wrap legal-page">
       <nav aria-label="Breadcrumb" className="legal-crumbs">
         <Link href="/">Home</Link>
         <span aria-hidden>›</span>
@@ -15,7 +14,6 @@ export default function LegalPage({ title, intro, helpEmail, children }: {
       </nav>
       <div className="legal-grid">
         <article className="legal-body">
-          <p className="legal-eyebrow">Legal</p>
           <h1>{title}</h1>
           {intro && <div className="legal-intro">{intro}</div>}
           {children}
@@ -28,7 +26,6 @@ export default function LegalPage({ title, intro, helpEmail, children }: {
           </p>
         </aside>
       </div>
-    </div>
     </div>
   );
 }

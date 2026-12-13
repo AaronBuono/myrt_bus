@@ -10,15 +10,15 @@ export default async function PublicLayout({
 }) {
   const helpEmail = await getHelpEmail();
   return (
-    <>
+    <div className="pub">
       {!BOOKINGS_OPEN && (
-        <div role="status" className="bg-brand-amber text-white text-center font-semibold px-4 py-3" style={{ fontSize: 16 }}>
+        <div role="status" className="pub-banner" style={{ background: "var(--amber-tint)", color: "var(--amber-ink)", borderBottom: "1px solid var(--amber-line)" }}>
           Online booking isn&apos;t open yet. We&apos;ll be taking bookings here soon.
         </div>
       )}
       <PublicHeader />
       <main>{children}</main>
       <PublicFooter helpEmail={helpEmail} />
-    </>
+    </div>
   );
 }

@@ -1,24 +1,24 @@
 import Link from "next/link";
 import { OPERATOR_NAME } from "@/lib/site";
 
-const linkStyle = { color: "inherit", textDecoration: "none" } as const;
-
-/** Every public page: one slim row. Left: club, privacy, conditions. Right: the help email (our only contact). */
+/** Every public page. The help email is our only contact; staff sign in from here. */
 export default function PublicFooter({ helpEmail }: { helpEmail: string }) {
   return (
-    <footer style={{ background: "#F7F7F7", borderTop: "1px solid #DDE1EA" }}>
-      <div className="public-footer" style={{ maxWidth: 1200, margin: "0 auto", padding: "22px 24px", fontSize: 16, color: "#222" }}>
-        <p>
-          © {new Date().getFullYear()} {OPERATOR_NAME}
-          <span aria-hidden style={{ margin: "0 10px" }}>·</span>
-          <Link href="/privacy" style={linkStyle} className="footer-link">Privacy</Link>
-          <span aria-hidden style={{ margin: "0 10px" }}>·</span>
-          <Link href="/conditions" style={linkStyle} className="footer-link">Conditions</Link>
-        </p>
-        <a href={`mailto:${helpEmail}`} style={{ ...linkStyle, fontWeight: 600, wordBreak: "break-all" }} className="footer-link"
-           aria-label={`Email the Alpine Community Bus team at ${helpEmail}`}>
-          {helpEmail}
-        </a>
+    <footer className="pub-footer">
+      <div className="pub-wrap pub-footer-inner">
+        <div>
+          <p style={{ color: "var(--ink)", fontWeight: 700 }}>Alpine Community Bus</p>
+          <p>Run by the {OPERATOR_NAME}</p>
+          <p style={{ marginTop: 8 }}>
+            Questions? Email{" "}
+            <a href={`mailto:${helpEmail}`} style={{ fontWeight: 700, overflowWrap: "anywhere" }}>{helpEmail}</a>
+          </p>
+        </div>
+        <nav aria-label="Footer">
+          <Link href="/conditions">Conditions of use</Link>
+          <Link href="/privacy">Privacy</Link>
+          <Link href="/login">Staff login</Link>
+        </nav>
       </div>
     </footer>
   );
