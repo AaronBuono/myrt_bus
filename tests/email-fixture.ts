@@ -28,7 +28,7 @@ export const sampleBooking: BookingEmailData = {
     name: "WAW Credit Union",
     address: "27 Clyde St, Myrtleford VIC 3737",
     phone: "",
-    hoursText: "Mon–Fri 9:00 am – 5:00 pm · Sat 9:00 am – 12:00 pm · Sun closed",
+    hoursText: "Mon to Fri, 9:00 am to 5:00 pm; Sat, 9:00 am to 12:00 pm; Sun, Closed",
   },
   conditions: {
     version: 3,

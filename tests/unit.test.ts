@@ -271,10 +271,25 @@ test("confirmation email: change, paper booking, no charge", async () => {
   const { sampleBooking } = await import("./email-fixture.ts");
   const changed = renderBookingConfirmation({ ...sampleBooking, category: "c", amountDue: 0 }, "u", { isChange: true });
   assert.equal(changed.subject, "Booking changed: ACB-7KQ3MX");
-  assert.match(changed.text, /^YOUR BOOKING HAS BEEN CHANGED/);
+  assert.match(changed.text, /^YOUR NEW DATES ARE BOOKED/);
   assert.match(changed.text, /Cost: No charge/);
   assert.match(changed.text, /No payment required/);
   assert.match(renderBookingConfirmation({ ...sampleBooking, source: "paper" }, "u").text, /moved your paper booking/);
+});
+
+test("hirer emails: navy buttons, no amber, no phone numbers", async () => {
+  const { renderBookingConfirmation, renderTripLink, renderBookingCancelled } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const conf = renderBookingConfirmation(sampleBooking, "https://example.com/manage/t");
+  const trip = renderTripLink(sampleBooking, "https://example.com/trip/t");
+  const canc = renderBookingCancelled(sampleBooking, "staff");
+  assert.match(canc.text, /Questions\? Please contact the Alpine Community Bus team at /);
+  for (const e of [conf, trip, canc]) {
+    assert.ok(!/C97B0A/i.test(e.html), "no amber");
+    assert.ok(!/\b0\d[\d ]{7,}\b/.test(e.text), "no phone number");
+    assert.ok(!/Phone:/.test(e.text));
+  }
+  assert.match(conf.html, /background:#002868;border-radius:12px;"><a [^>]*>Change or cancel my booking/);
 });
 
 /** pdf-lib draws text as hex strings inside Flate-compressed content streams. */
