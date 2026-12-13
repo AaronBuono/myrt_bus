@@ -7,8 +7,8 @@ import { recordPickup, recordReturn } from "@/lib/queries/admin";
 import { saveStaffDamagePhoto } from "@/lib/queries/trip";
 import { readUploadedPhoto } from "@/lib/trip-photo";
 import { sendTripLinkFor } from "@/lib/notifications";
-import { isPaymentMethod } from "@/lib/payment";
 import { setNoSmartphone } from "@/lib/queries/no-smartphone";
+import { isPaymentMethod } from "@/lib/payment";
 
 export type CounterState = { ok?: boolean; error?: string } | null;
 
