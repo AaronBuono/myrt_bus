@@ -7,6 +7,7 @@ import { getManageableBooking, getUnavailableDates, getBookingSettings, getHireW
 import { hashToken, looksLikeToken } from "@/lib/tokens";
 import { rateLimit, clientKey } from "@/lib/rate-limit";
 import ManageBooking from "@/components/manage/ManageBooking";
+import { Notice } from "@/components/pub/Icons";
 
 // The URL contains a secret token: keep it out of search engines and Referer headers.
 export const metadata: Metadata = {
@@ -15,12 +16,12 @@ export const metadata: Metadata = {
   referrer: "no-referrer",
 };
 
-function Notice({ title, children }: { title: string; children: React.ReactNode }) {
+function LinkProblem({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="card" style={{ textAlign: "center", padding: "48px 24px" }}>
-      <h1 style={{ fontFamily: "var(--font-heading)", fontSize: 26, fontWeight: 700, color: "var(--text)", marginBottom: 12 }}>{title}</h1>
-      <div style={{ fontSize: 16, color: "var(--muted)", lineHeight: 1.7, maxWidth: 480, margin: "0 auto" }}>{children}</div>
-      <Link href="/" className="btn-secondary" style={{ display: "inline-block", marginTop: 24 }}>Back to home</Link>
+    <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+      <h1 className="pub-h1" style={{ fontSize: "clamp(30px, 5vw, 40px)" }}>{title}</h1>
+      <Notice tone="amber">{children}</Notice>
+      <div><Link href="/" className="pub-btn pub-btn-outline">Back to home</Link></div>
     </div>
   );
 }
@@ -33,8 +34,8 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
 
   if (!booking) {
     return (
-      <div style={{ maxWidth: 640, margin: "0 auto", padding: "40px 20px 64px" }}>
-        <Notice title={allowed ? "This link no longer works" : "Too many attempts"}>
+      <div className="pub-narrow" style={{ paddingTop: 40, paddingBottom: 72 }}>
+        <LinkProblem title={allowed ? "This link no longer works" : "Too many attempts"}>
           {allowed ? (
             <p>
               The booking may have been changed, cancelled or already picked up. If you changed your dates,
@@ -43,7 +44,7 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
           ) : (
             <p>Please wait a few minutes and try again.</p>
           )}
-        </Notice>
+        </LinkProblem>
       </div>
     );
   }
@@ -64,11 +65,13 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
 
   return (
     <div>
-      <div className="bg-brand-blue px-6 py-8 text-center">
-        <h1 className="text-3xl font-bold text-white mb-1">Manage your booking</h1>
-        <p className="text-white/80 text-base">Change your dates or cancel. Keep this link private.</p>
+      <div style={{ borderBottom: "1px solid var(--line)", background: "var(--band)" }}>
+        <div className="pub-narrow" style={{ paddingTop: 32, paddingBottom: 24 }}>
+          <h1 className="pub-h1" style={{ fontSize: "clamp(30px, 5vw, 40px)" }}>Your booking</h1>
+          <p className="pub-muted" style={{ marginTop: 6 }}>Change your dates or cancel. Please keep this link private.</p>
+        </div>
       </div>
-      <div style={{ maxWidth: 900, margin: "0 auto", padding: "32px 20px 64px" }}>
+      <div style={{ maxWidth: 900, margin: "0 auto", padding: "32px 20px 72px" }}>
         <ManageBooking
           token={token}
           booking={booking}

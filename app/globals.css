@@ -152,31 +152,6 @@
   }
 }
 
-/* Second month header in nav row — hidden on mobile, shown on desktop */
-.cal-second-month {
-  display: none;
-}
-@media (min-width: 640px) {
-  .cal-second-month {
-    display: block;
-  }
-}
-
-/* Second month header inside grid — shown on mobile only */
-.cal-second-month-label {
-  font-family: var(--font-heading);
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text);
-  text-align: center;
-  margin-bottom: 28px;
-}
-@media (min-width: 640px) {
-  .cal-second-month-label {
-    display: none;
-  }
-}
-
 /* Zone selector + estimate: stacked on mobile, side-by-side on desktop */
 .zone-estimate-grid {
   display: grid;
@@ -193,7 +168,7 @@
    Everything hirers see (app/(public), the booking wizard, manage and trip pages).
    Staff pages keep the older styles above. Plan: Public site and email redesign, Dec 2026.
    One family, 18px body, white ground, Lions navy as the only brand colour. */
-.pub {
+.pub, .pub-vars {
   --ink: #1A1A1A;
   --ink-2: #4A5160;        /* secondary text, ~8:1 on white */
   --line: #D5D9E2;
@@ -214,11 +189,8 @@
   font-size: 18px;
   line-height: 1.55;
   color: var(--ink);
-  background: #fff;
-  min-height: 100vh;
-  display: flex;
-  flex-direction: column;
 }
+.pub { background: #fff; min-height: 100vh; display: flex; flex-direction: column; }
 .pub main { flex: 1 0 auto; }
 .pub ::selection { background: #C9D6F2; color: var(--ink); }
 .pub :focus-visible { outline: 3px solid var(--navy); outline-offset: 3px; border-radius: 4px; }
@@ -316,6 +288,23 @@ select.pub-input { padding-right: 36px; }
 .pub-choice:has(input:checked) { border-color: var(--navy); background: var(--navy-tint); }
 .pub-choice:has(input:focus-visible) { outline: 3px solid var(--navy); outline-offset: 2px; }
 .pub-choice input { width: 24px; height: 24px; margin-top: 2px; flex-shrink: 0; accent-color: var(--navy); }
+
+/* Booking calendar: one month on phones, two from 640px */
+.pub-vars .cal-day-hover:hover > span, .pub .cal-day-hover:hover > span { background: var(--navy-tint) !important; color: var(--navy) !important; }
+.cal-titles { display: grid; grid-template-columns: 1fr; text-align: center; }
+.cal-title { font-size: 20px; font-weight: 700; }
+.cal-second { display: none; }
+@media (min-width: 640px) {
+  .cal-titles { grid-template-columns: 1fr 1fr; gap: 16px; }
+  .cal-second { display: block; }
+}
+
+.zone-grid { display: grid; gap: 10px; }
+@media (min-width: 768px) { .zone-grid { grid-template-columns: 1fr 1fr; } }
+
+/* Wizard actions: main action first and full width on phones; side by side from 640px */
+.wiz-actions { display: flex; flex-direction: column; gap: 12px; }
+@media (min-width: 640px) { .wiz-actions { flex-direction: row-reverse; } .wiz-actions > :first-child { flex: 2; } .wiz-actions > :last-child { flex: 1; } }
 
 /* Step indicator */
 .pub-steps { display: flex; gap: 8px; list-style: none; margin: 12px 0 0; padding: 0; }

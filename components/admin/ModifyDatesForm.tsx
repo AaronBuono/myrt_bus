@@ -32,7 +32,7 @@ export default function ModifyDatesForm({ bookingId, startDate, endDate, pickupT
         </div>
         <div>
           <label htmlFor="m-pt" className="form-label">Pick-up time</label>
-          <TimeSelect id="m-pt" name="pickupTime" value={pt} onChange={setPt} />
+          <TimeSelect id="m-pt" name="pickupTime" value={pt} onChange={setPt} className="form-input form-input-lg" />
         </div>
         <div>
           <label htmlFor="m-end" className="form-label">Return date</label>
@@ -40,7 +40,7 @@ export default function ModifyDatesForm({ bookingId, startDate, endDate, pickupT
         </div>
         <div>
           <label htmlFor="m-rt" className="form-label">Return time</label>
-          <TimeSelect id="m-rt" name="returnTime" value={rt} onChange={setRt} />
+          <TimeSelect id="m-rt" name="returnTime" value={rt} onChange={setRt} className="form-input form-input-lg" />
         </div>
       </div>
       <label className="checkbox-label">

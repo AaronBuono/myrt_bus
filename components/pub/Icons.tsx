@@ -39,6 +39,22 @@ export const MailIcon = ({ size = 24, className }: P) => (
   <svg {...base(size)} className={className}><rect x="3" y="5" width="18" height="14" rx="2" /><path d="m3 7 9 6 9-6" /></svg>
 );
 
+export const CameraIcon = ({ size = 28, className }: P) => (
+  <svg {...base(size)} className={className}><path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" /></svg>
+);
+
+/** Page title band used by the booking, manage, QR and trip pages. */
+export function PageHead({ title, sub }: { title: string; sub?: string }) {
+  return (
+    <div style={{ borderBottom: "1px solid var(--line)", background: "var(--band)" }}>
+      <div className="pub-narrow" style={{ paddingTop: 32, paddingBottom: 24 }}>
+        <h1 className="pub-h1" style={{ fontSize: "clamp(30px, 5vw, 40px)" }}>{title}</h1>
+        {sub && <p className="pub-muted" style={{ marginTop: 6 }}>{sub}</p>}
+      </div>
+    </div>
+  );
+}
+
 /** Tinted box with an icon: "pay at pickup", errors, "this link no longer works". */
 export function Notice({ tone = "blue", children, role }: { tone?: "blue" | "amber" | "red" | "green"; children: React.ReactNode; role?: string }) {
   const Icon = tone === "red" ? AlertIcon : tone === "green" ? CheckCircleIcon : InfoIcon;

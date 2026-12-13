@@ -5,7 +5,7 @@ import { SITE_NAME, SITE_URL, SITE_DESCRIPTION, IS_TEST_SITE } from "@/lib/site"
 
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans" });
 // Public pages: designed by the Braille Institute for low-vision readers (I, l and 1 never look alike).
-const atkinson = Atkinson_Hyperlegible_Next({ subsets: ["latin"], variable: "--font-atkinson", display: "swap" });
+const atkinson = Atkinson_Hyperlegible_Next({ subsets: ["latin"], variable: "--font-atkinson", display: "swap", fallback: ["Verdana", "sans-serif"], adjustFontFallback: false });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),

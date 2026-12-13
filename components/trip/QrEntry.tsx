@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
+import { AlertIcon } from "@/components/pub/Icons";
 
 export default function QrEntry() {
   const router = useRouter();
@@ -32,9 +33,10 @@ export default function QrEntry() {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 20 }}>
       <div>
-        <label htmlFor="reference" className="field-label">Your booking reference</label>
+        <label htmlFor="reference" className="pub-label">Your booking reference</label>
+        <p className="pub-hint">It&apos;s in your confirmation email and starts with ACB-.</p>
         <input
           id="reference"
           value={reference}
@@ -43,14 +45,13 @@ export default function QrEntry() {
           autoCapitalize="characters"
           autoComplete="off"
           spellCheck={false}
-          className="form-input form-input-lg"
-          style={{ letterSpacing: "0.08em" }}
+          className="pub-input"
+          style={{ letterSpacing: "0.08em", fontSize: 22, fontWeight: 700 }}
         />
-        <p className="field-hint mt-1">It&apos;s in your confirmation email and starts with ACB-.</p>
       </div>
-      {error && <p className="field-error" role="alert">{error}</p>}
-      <button type="submit" disabled={pending} className="btn-primary btn-lg w-full">
-        {pending ? "Checking…" : "Continue"}
+      {error && <div className="pub-notice pub-notice-red" role="alert"><AlertIcon /><p style={{ fontWeight: 700 }}>{error}</p></div>}
+      <button type="submit" disabled={pending} className="pub-btn pub-btn-block">
+        {pending ? "Checking..." : "Continue"}
       </button>
     </form>
   );
