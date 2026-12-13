@@ -13,7 +13,7 @@ function times(from: string, to: string): string[] {
   return out;
 }
 
-export default function TimeSelect({ id, value, onChange, invalid, name, from = "00:00", to = "23:45", placeholder = "Select time", className = "pub-input" }: {
+export default function TimeSelect({ id, value, onChange, invalid, name, from = "00:00", to = "23:45", placeholder = "Select time" }: {
   id: string;
   value: string;
   onChange: (v: string) => void;
@@ -23,8 +23,6 @@ export default function TimeSelect({ id, value, onChange, invalid, name, from = 
   from?: string;
   to?: string;
   placeholder?: string;
-  /** Public pages use pub-input; staff forms pass their own. */
-  className?: string;
 }) {
   const options = times(from, to);
   // Keep an existing off-list time (old 15-min data, or hours changed since) visible rather than blanking it.
@@ -33,7 +31,7 @@ export default function TimeSelect({ id, value, onChange, invalid, name, from = 
     options.sort();
   }
   return (
-    <select id={id} name={name} value={value} onChange={(e) => onChange(e.target.value)} className={className} aria-invalid={invalid || undefined}>
+    <select id={id} name={name} value={value} onChange={(e) => onChange(e.target.value)} className="form-input form-input-lg" aria-invalid={invalid || undefined}>
       <option value="">{placeholder}</option>
       {options.map((t) => <option key={t} value={t}>{fmtWallTime(t)}</option>)}
     </select>

@@ -13,11 +13,11 @@ export interface HoursRow {
   closingTime: string | null;
 }
 
-/** ["Mon to Fri, 9:00 am to 5:00 pm", "Sat, 9:00 am to 12:00 pm", "Sun, closed"]: one line per run of days. */
-export function hoursLines(hours: HoursRow[]): string[] {
+/** "Mon–Fri 9:00 am – 5:00 pm · Sat 9:00 am – 12:00 pm · Sun closed" */
+export function summariseHours(hours: HoursRow[]): string {
   const sorted = [...hours].sort((a, b) => a.dayOfWeek - b.dayOfWeek);
   const label = (h: HoursRow) =>
-    h.isOpen && h.openingTime && h.closingTime ? `${fmtWallTime(h.openingTime)} to ${fmtWallTime(h.closingTime)}` : "closed";
+    h.isOpen && h.openingTime && h.closingTime ? `${fmtWallTime(h.openingTime)} – ${fmtWallTime(h.closingTime)}` : "closed";
 
   const groups: Array<{ from: number; to: number; text: string }> = [];
   for (const h of sorted) {
@@ -26,15 +26,12 @@ export function hoursLines(hours: HoursRow[]): string[] {
     if (last && last.text === text && last.to === h.dayOfWeek - 1) last.to = h.dayOfWeek;
     else groups.push({ from: h.dayOfWeek, to: h.dayOfWeek, text });
   }
-  return groups.map((g) => {
-    const days = g.from === g.to ? DAY_NAMES_SHORT[g.from] : `${DAY_NAMES_SHORT[g.from]} to ${DAY_NAMES_SHORT[g.to]}`;
-    return `${days}, ${g.text}`;
-  });
-}
-
-/** "Mon to Fri, 9:00 am to 5:00 pm; Sat, 9:00 am to 12:00 pm; Sun, closed" (no dashes: they read as em dashes). */
-export function summariseHours(hours: HoursRow[]): string {
-  return hoursLines(hours).join("; ");
+  return groups
+    .map((g) => {
+      const days = g.from === g.to ? DAY_NAMES_SHORT[g.from] : `${DAY_NAMES_SHORT[g.from]}–${DAY_NAMES_SHORT[g.to]}`;
+      return `${days} ${g.text}`;
+    })
+    .join(" · ");
 }
 
 // ── Hire time windows ───────────────────────────────────────

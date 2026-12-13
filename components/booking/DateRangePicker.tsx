@@ -1,8 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { MonthGrid, MONTH_NAMES, shiftMonth, getDateRange, fmtDateLong, toISO } from "./Calendar";
-import { ChevronLeftIcon, ChevronRightIcon, AlertIcon } from "@/components/pub/Icons";
+import React from "react";
+import { MonthGrid, MONTH_NAMES, shiftMonth, getDateRange, fmtDateShort, toISO } from "./Calendar";
 import { weekdayOf, DAY_NAMES } from "@/lib/hours";
 
 interface Props {
@@ -100,23 +100,31 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
   const lastDate = sorted[sorted.length - 1] ?? null;
   const isSingleDay = selStart !== null && selEnd !== null && selStart === selEnd;
 
-  const navBtn = "pub-btn pub-btn-outline pub-btn-sm";
   return (
-    <div className="pub-panel" onMouseLeave={() => setHoverDate(null)}>
-      {/* Month nav: one month on phones, two side by side from 640px */}
-      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
-        <button type="button" onClick={goBack} disabled={atEarliestMonth} className={navBtn} style={{ padding: "0 12px" }} aria-label="Previous month">
-          <ChevronLeftIcon />
+    <div className="card" onMouseLeave={() => setHoverDate(null)}>
+      {/* Month nav */}
+      <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 28 }}>
+        <button type="button" onClick={goBack} disabled={atEarliestMonth} className="cal-nav-btn" aria-label="Previous month">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="15 18 9 12 15 6"/>
+          </svg>
         </button>
-        <div style={{ flex: 1 }} className="cal-titles">
-          <span className="cal-title">{MONTH_NAMES[viewMonth]} {viewYear}</span>
-          <span className="cal-title cal-second">{MONTH_NAMES[right.month]} {right.year}</span>
+        <div style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <span style={{ textAlign: "center", fontFamily: "var(--font-heading)", fontSize: 17, fontWeight: 600, color: "var(--text)" }}>
+            {MONTH_NAMES[viewMonth]} {viewYear}
+          </span>
+          <span style={{ textAlign: "center", fontFamily: "var(--font-heading)", fontSize: 17, fontWeight: 600, color: "var(--text)" }} className="cal-second-month">
+            {MONTH_NAMES[right.month]} {right.year}
+          </span>
         </div>
-        <button type="button" onClick={goForward} className={navBtn} style={{ padding: "0 12px" }} aria-label="Next month">
-          <ChevronRightIcon />
+        <button type="button" onClick={goForward} className="cal-nav-btn" aria-label="Next month">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <polyline points="9 18 15 12 9 6"/>
+          </svg>
         </button>
       </div>
 
+      {/* Two-month grid */}
       <div className="cal-grid">
         <MonthGrid
           year={viewYear} month={viewMonth} todayISO={todayISO}
@@ -124,7 +132,8 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
           selStart={selStart} effectiveEnd={effectiveEnd}
           onDateClick={handleDateClick} onDateHover={handleDateHover}
         />
-        <div className="cal-second">
+        <div>
+          <div className="cal-second-month-label">{MONTH_NAMES[right.month]} {right.year}</div>
           <MonthGrid
             year={right.year} month={right.month} todayISO={todayISO}
             unavailableSet={unavailableSet} rangeFrom={rangeFrom} rangeTo={rangeTo}
@@ -134,46 +143,64 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
         </div>
       </div>
 
-      {/* Key */}
-      <div style={{ display: "flex", gap: "8px 24px", marginTop: 12, flexWrap: "wrap", fontSize: 16, color: "var(--ink-2)" }}>
-        <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span aria-hidden style={{ width: 18, height: 18, borderRadius: "50%", background: "var(--navy)", display: "inline-block" }} />Your dates
-        </span>
-        <span style={{ display: "flex", alignItems: "center", gap: 8 }}>
-          <span aria-hidden style={{ width: 18, height: 18, borderRadius: "50%", background: "#E4E7EC", display: "inline-block" }} />Already booked
-        </span>
-      </div>
-      {closedWeekdays.length > 0 && (
-        <p style={{ fontSize: 16, color: "var(--ink-2)", marginTop: 6 }}>
-          No pick-ups on {closedWeekdays.map((d) => DAY_NAMES[d]).join(" or ")}. You can return on any day.
-        </p>
-      )}
-
-      {/* What you've picked so far */}
-      <div style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--line)", display: "flex", alignItems: "flex-start", gap: 16, flexWrap: "wrap" }}>
-        <div style={{ display: "flex", flex: 1, gap: 24, flexWrap: "wrap" }}>
+      {/* Date summary row */}
+      <div style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--border-light)", display: "flex", alignItems: "center", gap: 16 }}>
+        <div style={{ display: "flex", flex: 1, gap: 20 }}>
           <div>
-            <p style={{ fontSize: 16, color: "var(--ink-2)" }}>Pick-up day</p>
-            <p style={{ fontWeight: 700 }}>{firstDate ? fmtDateLong(firstDate) : "Not chosen yet"}</p>
-          </div>
-          <div>
-            <p style={{ fontSize: 16, color: "var(--ink-2)" }}>Return day</p>
-            <p style={{ fontWeight: 700 }}>
-              {isSingleDay ? "Same day" : selEnd && lastDate ? fmtDateLong(lastDate) : "Not chosen yet"}
+            <p style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 3 }}>Pick-up</p>
+            <p style={{ fontSize: 16, fontWeight: 600, color: firstDate ? "var(--text)" : "var(--border)" }}>
+              {firstDate ? fmtDateShort(firstDate) : "—"}
             </p>
           </div>
+          {!isSingleDay && (
+            <>
+              <div style={{ display: "flex", alignItems: "center", color: "var(--border)", fontSize: 18 }}>→</div>
+              <div>
+                <p style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 3 }}>Return</p>
+                <p style={{ fontSize: 16, fontWeight: 600, color: selEnd ? "var(--text)" : selStart ? "var(--amber-text)" : "var(--border)", fontStyle: !selEnd && selStart ? "italic" : "normal" }}>
+                  {selEnd && lastDate ? fmtDateShort(lastDate) : selStart ? "Select return date…" : "—"}
+                </p>
+              </div>
+            </>
+          )}
+          {isSingleDay && (
+            <div>
+              <p style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 3 }}>Duration</p>
+              <p style={{ fontSize: 16, fontWeight: 600, color: "var(--text)" }}>1 day</p>
+            </div>
+          )}
         </div>
         {selStart && (
-          <button type="button" onClick={clearRange} className="pub-btn pub-btn-outline pub-btn-sm">
-            Clear dates
+          <button type="button" onClick={clearRange} style={{ fontSize: 14, color: "var(--muted)", background: "none", border: "none", cursor: "pointer", padding: "8px 10px" }}>
+            Clear
           </button>
         )}
       </div>
 
-      <div style={{ marginTop: 12 }} aria-live="polite">
-        {closedNotice && <p role="alert" className="pub-error" style={{ marginTop: 0 }}><AlertIcon size={20} />{closedNotice}</p>}
-        {!closedNotice && !selStart && <p className="pub-muted">Tap the day you want to pick up the bus, then tap the day you&apos;ll bring it back.</p>}
-        {!closedNotice && selStart && !selEnd && <p style={{ fontWeight: 700, color: "var(--navy)" }}>Now tap the day you&apos;ll bring it back. For a one-day hire, tap the same day again.</p>}
+      {/* Hint text */}
+      <div style={{ textAlign: "center", marginTop: 12, minHeight: 20 }}>
+        {closedNotice && <p role="alert" style={{ fontSize: 15, fontWeight: 600, color: "#B91C1C" }}>{closedNotice}</p>}
+        {!closedNotice && !selStart && <p style={{ fontSize: 14, color: "var(--muted)" }}>Tap a date to set your pick-up day, then tap again for your return</p>}
+        {!closedNotice && selStart && !selEnd && <p style={{ fontSize: 14, fontWeight: 600, color: "var(--amber-text)" }}>Now select your return date (tap the same day again for a one-day hire)</p>}
+      </div>
+
+      {closedWeekdays.length > 0 && (
+        <p style={{ textAlign: "center", fontSize: 14, color: "var(--muted)", marginTop: 8 }}>
+          No pick-ups on {closedWeekdays.map((d) => DAY_NAMES[d]).join(" or ")}. Returns any day.
+        </p>
+      )}
+
+      {/* Legend */}
+      <div style={{ display: "flex", justifyContent: "center", gap: 20, marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border-light)", flexWrap: "wrap" }}>
+        {([
+          { swatch: { width: 14, height: 14, borderRadius: "50%", background: "var(--navy)", display: "inline-block" }, label: "Selected" },
+          { swatch: { width: 14, height: 14, borderRadius: 3, background: "var(--navy-tint)", border: "1px solid #C0CFE8", display: "inline-block" }, label: "Range" },
+          { swatch: { width: 14, height: 14, borderRadius: 3, background: "#FEF0EE", border: "1px solid #F5C6C0", display: "inline-block" }, label: "Unavailable" },
+        ] as Array<{ swatch: React.CSSProperties; label: string }>).map(({ swatch, label }) => (
+          <span key={label} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--muted)" }}>
+            <span style={swatch} />{label}
+          </span>
+        ))}
       </div>
     </div>
   );
