@@ -1,7 +1,7 @@
 import "server-only";
 import { Resend } from "resend";
 import { sql } from "@/lib/db";
-import { SITE_NAME, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION, DEFAULT_HELP_EMAIL, HELP_TEAM } from "@/lib/site";
+import { SITE_NAME, SITE_DOMAIN, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION, DEFAULT_HELP_EMAIL, HELP_TEAM } from "@/lib/site";
 import type { StaffSource } from "@/lib/validation/booking";
 
 // Lazily initialised so build-time static analysis doesn't fail without env vars.
@@ -36,6 +36,9 @@ export function esc(s: unknown): string {
 
 // Direction D (13 Dec 2026): cream ground, white rounded card, Lions navy, gold accents, a serif heading
 // (Georgia stands in for the site's Source Serif 4, which email clients can't load), Arial text.
+// Always the live site: email clients fetch images through their own proxies, which can't
+// get past the login on test deployments, so a SITE_URL logo shows broken in test emails.
+const LOGO_URL = `https://${SITE_DOMAIN}/logo-lions.png`;
 const NAVY = "#002868";
 const INK = "#1D1B16";
 const INK2 = "#514C42";
@@ -53,7 +56,7 @@ function layout(title: string, bodyHtml: string, help: string | null = null): st
       <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;">
         <tr><td style="padding:0 4px 16px;">
           <table role="presentation" cellpadding="0" cellspacing="0"><tr>
-            <td style="padding-right:12px;vertical-align:middle;"><img src="${SITE_URL}/logo-lions.png" width="44" height="44" alt="" style="display:block;border:0;"></td>
+            <td style="padding-right:12px;vertical-align:middle;"><img src="${LOGO_URL}" width="44" height="44" alt="" style="display:block;border:0;"></td>
             <td style="vertical-align:middle;">
               <p style="margin:0;font-size:18px;font-weight:bold;color:${NAVY};">${esc(SITE_NAME)}</p>
               <p style="margin:2px 0 0;font-size:15px;color:${INK2};">${esc(OPERATOR_NAME)}</p>
