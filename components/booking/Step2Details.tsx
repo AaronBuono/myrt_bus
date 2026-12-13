@@ -23,7 +23,7 @@ function SectionHeader({ title }: { title: string }) {
   return <h2 className="wiz-h2" style={{ marginBottom: 18 }}>{title}</h2>;
 }
 
-const LICENCE_ADDRESS_HINT = "Type it exactly as it's printed on the licence.";
+const LICENCE_ADDRESS_HINT = "Check it matches the address on the licence.";
 // An unrecognised autocomplete token: browsers then don't offer saved addresses
 // (plain "off" is ignored by Chrome for address-like fields).
 const NO_AUTOFILL = "licence-address";
@@ -123,14 +123,15 @@ export default function Step2Details({
   const [formError, setFormError] = useState<string | null>(null);
   const [datesTaken, setDatesTaken] = useState(false);
 
-  // "I am the driver": copy the booker's name and mobile and keep them in step while ticked.
-  // The address is not copied: it must be typed exactly as printed on the licence.
-  // Unticking leaves the copied values in place to edit.
+  // "I am the driver": copy the booker's name, mobile and address and keep them in step while ticked.
+  // The address stays editable (the hint asks to check it against the licence, a Lions ask:
+  // a home address can differ from the licence one). Unticking leaves the copied values to edit.
   useEffect(() => {
     if (!isDriver) return;
     setDriverName(contactName);
     setDriverMobile(contactMobile);
-  }, [isDriver, contactName, contactMobile]);
+    setDriverAddress(contactAddress);
+  }, [isDriver, contactName, contactMobile, contactAddress]);
 
   async function handleOrganisationBlur() {
     if (!organisation.trim()) { setCategoryHint(null); return; }
@@ -310,7 +311,7 @@ export default function Step2Details({
               </select>
             </div>
           </Field>
-          <Field id="driverAddress" label="Address on the driver's licence" required hint={LICENCE_ADDRESS_HINT} error={errors.driverAddress}>
+          <Field id="driverAddress" label="Address" required hint={LICENCE_ADDRESS_HINT} error={errors.driverAddress}>
             <input id="driverAddress" className="form-input form-input-lg" value={driverAddress}
               onChange={(e) => setDriverAddress(e.target.value)}
               autoComplete={NO_AUTOFILL} placeholder="Street, town, postcode" aria-invalid={!!errors.driverAddress || undefined} />
@@ -374,7 +375,7 @@ export default function Step2Details({
                     </select>
                   </div>
                 </Field>
-                <Field id={id("address")} label="Address on their licence" required hint={LICENCE_ADDRESS_HINT} error={err("address")}>
+                <Field id={id("address")} label="Address" required hint={LICENCE_ADDRESS_HINT} error={err("address")}>
                   <input id={id("address")} className="form-input form-input-lg" value={x.address} onChange={(e) => updateExtra(i, { address: e.target.value })} autoComplete={NO_AUTOFILL} placeholder="Street, town, postcode" aria-invalid={!!err("address") || undefined} />
                 </Field>
                 <div id={`field-${id("ageConfirmed")}`}>
