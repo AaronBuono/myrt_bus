@@ -77,14 +77,14 @@ export function MonthGrid({
     <div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", marginBottom: 6 }}>
         {DAY_LABELS.map((d) => (
-          <div key={d} style={{ textAlign: "center", fontSize: 13, fontWeight: 700, color: "var(--muted)", padding: "4px 0", userSelect: "none", letterSpacing: "0.05em" }}>
+          <div key={d} style={{ textAlign: "center", fontSize: 15, fontWeight: 700, color: "var(--ink-2)", padding: "4px 0", userSelect: "none" }}>
             {d}
           </div>
         ))}
       </div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)" }}>
         {Array.from({ length: offset }).map((_, i) => (
-          <div key={`e${i}`} style={{ height: 52 }} />
+          <div key={`e${i}`} style={{ height: 54 }} />
         ))}
         {Array.from({ length: total }).map((_, i) => {
           const day = i + 1;
@@ -110,42 +110,43 @@ export function MonthGrid({
           const circleStyle: React.CSSProperties = {
             position: "relative",
             zIndex: 2,
-            width: 40,
-            height: 40,
+            width: 46,
+            height: 46,
             borderRadius: "50%",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            fontSize: 15,
-            fontWeight: hasCircle ? 700 : isInRange ? 600 : 400,
+            fontSize: 18,
+            fontWeight: hasCircle ? 700 : isInRange ? 700 : 400,
             cursor: disabled ? "default" : "pointer",
             transition: "background 0.15s, color 0.15s",
             fontFamily: "inherit",
-            background: hasCircle ? "var(--navy)" : isUnavailable ? "#FEF0EE" : "transparent",
+            fontVariantNumeric: "tabular-nums",
+            background: hasCircle ? "var(--navy)" : isUnavailable ? "#E4E7EC" : "transparent",
             color: hasCircle
               ? "#fff"
               : isUnavailable
-              ? "#86503F"
+              ? "#5B6372"
               : isPast
-              ? "#CFC9C2"
+              ? "#A9B0BD"
               : isInRange
               ? "var(--navy)"
-              : "var(--text)",
+              : "var(--ink)",
             textDecoration: isUnavailable ? "line-through" : "none",
           };
 
           return (
-            <div key={iso} style={{ position: "relative", height: 52, display: "flex", alignItems: "center", justifyContent: "center" }}>
+            <div key={iso} style={{ position: "relative", height: 54, display: "flex", alignItems: "center", justifyContent: "center" }}>
               {showBand && (
                 <div style={{
-                  position: "absolute", top: 6, bottom: 6,
+                  position: "absolute", top: 4, bottom: 4,
                   left: bandLeft, right: bandRight,
                   background: "var(--navy-tint)", pointerEvents: "none", zIndex: 1,
                 }} />
               )}
               <button
                 type="button"
-                aria-label={`${fmtDateLong(iso)}${isUnavailable ? " (unavailable)" : ""}`}
+                aria-label={`${fmtDateLong(iso)}${isUnavailable ? " (already booked)" : ""}`}
                 aria-pressed={hasCircle}
                 disabled={disabled}
                 onClick={() => !disabled && onDateClick(iso)}

@@ -17,9 +17,13 @@ export default async function ConditionsPage() {
       helpEmail={email}
       intro={<p>Every hirer of the Alpine Community Bus agrees to these conditions, set by the {OPERATOR_NAME}, when they book.</p>}
     >
-      <p className="legal-text" style={{ marginTop: 24 }}>
-        {conditions?.content ?? "The conditions of use are shown when you make a booking."}
-      </p>
+      <div style={{ marginTop: 24 }}>
+        {conditions
+          ? conditions.content.split(/\n+/).filter((l) => l.trim()).map((line, i) => (
+              <p key={i} style={{ marginTop: i ? 12 : 0 }}>{line}</p>
+            ))
+          : <p>The conditions of use are shown when you make a booking.</p>}
+      </div>
     </LegalPage>
   );
 }
