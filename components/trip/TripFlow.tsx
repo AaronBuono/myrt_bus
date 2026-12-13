@@ -39,20 +39,22 @@ function PhotoSlot({ slot, state, onPick, onRetry }: { slot: Slot; state: SlotSt
   const label = PHOTO_LABELS[slot];
   const done = state.status === "saved";
   return (
-    <div className="rounded-xl border p-3" style={{ borderColor: done ? "#1B4332" : state.status === "failed" ? "#B42318" : "#DDE1EA", background: done ? "#F1F8F4" : "#fff" }}>
+    <div className="trip-slot" style={{ borderColor: done ? "var(--d-navy)" : state.status === "failed" ? "#A61B1B" : undefined }}>
       <div className="flex items-center gap-3">
-        <div className="shrink-0 rounded-lg overflow-hidden bg-[#F5F6F8] flex items-center justify-center" style={{ width: 72, height: 72 }}>
+        <div className="shrink-0 overflow-hidden flex items-center justify-center" style={{ width: 72, height: 72, borderRadius: 12, background: "var(--d-bg)" }}>
           {state.preview ? (
             // eslint-disable-next-line @next/next/no-img-element
             <img src={state.preview} alt={`${label.title} photo`} style={{ width: 72, height: 72, objectFit: "cover" }} />
           ) : (
-            <span style={{ fontSize: 28 }} aria-hidden>{done ? "✓" : "📷"}</span>
+            <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="#6B665C" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+              <path d="M4 8h3l2-3h6l2 3h3v11H4z" /><circle cx="12" cy="13" r="3.5" />
+            </svg>
           )}
         </div>
         <div className="flex-1 min-w-0">
-          <p className="font-bold text-[17px]">{label.title} {done && <span className="text-[#1B4332]">✓ saved</span>}</p>
-          <p className="text-[14px] text-[#5E6470] leading-snug">{label.hint}</p>
-          {state.status === "uploading" && <p className="text-[14px] text-brand-blue mt-1">Uploading…</p>}
+          <p style={{ fontWeight: 700 }}>{label.title} {done && <span style={{ color: "var(--d-navy)", fontWeight: 600 }}>(saved)</span>}</p>
+          <p style={{ fontSize: 16, color: "var(--d-ink-2)", lineHeight: 1.4 }}>{label.hint}</p>
+          {state.status === "uploading" && <p style={{ fontSize: 16, color: "var(--d-navy)", marginTop: 4 }}>Uploading…</p>}
           {state.status === "failed" && <p className="field-error mt-1">{state.error ?? "Didn't upload. Tap to try again."}</p>}
         </div>
       </div>
@@ -72,8 +74,8 @@ function PhotoSlot({ slot, state, onPick, onRetry }: { slot: Slot; state: SlotSt
         type="button"
         disabled={state.status === "uploading"}
         onClick={() => (state.status === "failed" && onRetry ? onRetry() : input.current?.click())}
-        className={`${done ? "btn-secondary" : "btn-primary"} w-full mt-3`}
-        style={{ minHeight: 48, fontSize: 16 }}
+        className={done ? "btn-secondary" : "btn-primary"}
+        style={{ width: "100%", marginTop: 12 }}
       >
         {done ? "Retake photo" : state.status === "failed" ? "Try again" : "Take photo"}
       </button>
@@ -157,10 +159,10 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
 
   const isOut = kind === "check_out";
   return (
-    <form onSubmit={submit} className="space-y-6">
-      <section className="space-y-3">
-        <h2 className="text-[20px] font-bold text-brand-blue">1. Five photos of the bus</h2>
-        <p className="text-[15px] text-[#3A3F4A] p-3 rounded-lg bg-[#FEF7E6]">
+    <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 28 }}>
+      <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
+        <h2 className="wiz-h2">1. Five photos of the bus</h2>
+        <p className="wiz-summary" style={{ display: "block" }}>
           These photos are the record of the bus&apos;s condition and fuel {isOut ? "when you returned it" : "when you took it"}, if
           there&apos;s ever a question about damage or fuel. Please photograph the bus, not people.
         </p>
@@ -175,8 +177,8 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
         ))}
       </section>
 
-      <section className="space-y-4">
-        <h2 className="text-[20px] font-bold text-brand-blue">2. {isOut ? "After your trip" : "Before you drive"}</h2>
+      <section style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        <h2 className="wiz-h2">2. {isOut ? "After your trip" : "Before you drive"}</h2>
         <div>
           <label htmlFor="odometer" className="field-label">Odometer reading (km)</label>
           <input
@@ -189,7 +191,7 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
             className="form-input form-input-lg"
             placeholder="e.g. 123456"
           />
-          <p className="field-hint mt-1">
+          <p className="field-hint" style={{ marginTop: 8 }}>
             Whole kilometres, as shown on the dashboard.
             {isOut && odometerOut !== null ? ` At check-in it read ${odometerOut.toLocaleString("en-AU")} km.` : ""}
           </p>
@@ -201,13 +203,13 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
           <div>
             <label htmlFor="damageNotes" className="field-label">What and where?</label>
             <textarea id="damageNotes" value={damageNotes} onChange={(e) => setDamageNotes(e.target.value)} rows={3} maxLength={2000} className="form-input form-input-lg resize-y" />
-            <p className="field-hint mt-1">The Lions team will see this straight away, with your photos.</p>
+            <p className="field-hint" style={{ marginTop: 8 }}>The Lions team will see this straight away, with your photos.</p>
           </div>
         )}
       </section>
 
       {error && <p className="field-error" role="alert">{error}</p>}
-      <button type="submit" disabled={pending || uploading} className="btn-primary btn-lg w-full">
+      <button type="submit" disabled={pending || uploading} className="btn-primary" style={{ width: "100%" }}>
         {pending ? "Sending…" : uploading ? "Waiting for photos…" : isOut ? "Check out and finish" : "Check in"}
       </button>
     </form>

@@ -7,15 +7,15 @@ export const metadata: Metadata = { title: "Check in or out", robots: { index: f
 
 export default async function QRPage() {
   return (
-    <div>
-      <div className="bg-brand-blue px-6 py-8 text-center">
-        <h1 className="text-3xl font-bold text-white mb-1">Check in or out</h1>
-        <p className="text-white/80 text-base">Before you drive, and again when you bring the bus back.</p>
-      </div>
-      <div style={{ maxWidth: 520, margin: "0 auto", padding: "28px 20px 64px" }}>
-        <div className="card space-y-4">
-          <p className="text-[16px] leading-relaxed">
-            Enter the booking reference from your confirmation email. You&apos;ll then type the odometer reading and take
+    <div className="site wiz">
+      <div className="wiz-body" style={{ maxWidth: 600 }}>
+        <div className="wiz-head" style={{ paddingTop: 4, marginBottom: 20 }}>
+          <h1>Check in or out</h1>
+          <p>Do this before you drive, and again when you bring the bus back.</p>
+        </div>
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+          <p>
+            Enter the booking reference from your confirmation email. Then you&apos;ll type the odometer reading and take
             five photos of the bus.
           </p>
           <QrEntry />

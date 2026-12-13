@@ -471,3 +471,26 @@
 .wiz-next { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 16px; }
 .wiz-next li { display: flex; gap: 14px; }
 .wiz-next .n { flex: none; display: inline-grid; place-items: center; width: 36px; height: 36px; border-radius: 50%; background: var(--d-gold); font: 700 18px var(--d-serif); color: var(--d-ink); }
+.wiz .btn-danger { color: #A61B1B; border-color: #A61B1B; }
+.wiz .btn-danger:hover { background: #FFF4F2; }
+.wiz .trip-slot { border: 2px solid var(--d-line); border-radius: var(--d-radius); background: var(--d-card); padding: 14px; }
+.wiz .counter-choice { min-height: 56px; border-radius: 12px; border-color: #8C8578; background: #fff; font-size: 18px; }
+.wiz .counter-choice:has(:checked) { border-color: var(--d-navy); background: var(--d-gold-tint); }
+.wiz .counter-choice input { width: 22px; height: 22px; accent-color: var(--d-navy); }
+.wiz textarea.form-input { min-height: 120px; }
+
+/* Legal pages (Privacy, Conditions) in direction D */
+.site .legal-wrap { background: var(--d-bg); color: var(--d-ink); font-family: var(--d-sans); }
+.site .legal-page { max-width: 1160px; padding: 28px 20px 72px; color: var(--d-ink); }
+@media (min-width: 768px) { .site .legal-page { padding-left: 40px; padding-right: 40px; } }
+.site .legal-crumbs { font-size: 17px; color: var(--d-ink-2); }
+.site .legal-crumbs a { color: var(--d-navy); text-decoration: underline; text-underline-offset: 3px; }
+.site .legal-body { background: var(--d-card); border: 1px solid var(--d-line); border-radius: var(--d-radius-lg); padding: 28px 24px; }
+@media (min-width: 768px) { .site .legal-body { padding: 40px 48px; } }
+.site .legal-body h1 { font-family: var(--d-serif); font-weight: 600; font-size: 40px; color: var(--d-ink); letter-spacing: -0.01em; }
+.site .legal-body h2 { font-family: var(--d-serif); font-weight: 600; font-size: 25px; color: var(--d-ink); margin: 36px 0 10px; }
+.site .legal-body p, .site .legal-body li { font-size: 18px; line-height: 1.65; max-width: 70ch; }
+.site .legal-intro { font-size: 20px; color: var(--d-ink-2); }
+.site .legal-body a { color: var(--d-navy); font-weight: 600; }
+.site .legal-help { background: var(--d-gold-tint); border: 1px solid #E9D9A0; border-radius: var(--d-radius-lg); font-size: 18px; }
+.site .legal-help a { color: var(--d-navy); text-decoration: underline; }
