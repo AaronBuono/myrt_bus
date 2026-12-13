@@ -4,7 +4,6 @@ import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { shrinkImage } from "./shrink";
 import { PHOTO_LABELS } from "@/lib/trip-messages";
-import { AlertIcon, CameraIcon, TickIcon } from "@/components/pub/Icons";
 
 type Kind = "check_in" | "check_out";
 const SLOTS = ["front", "back", "left", "right", "dash"] as const;
@@ -21,13 +20,13 @@ export interface TripFlowProps {
 
 function YesNo({ label, value, onChange, id }: { label: string; value: boolean | null; onChange: (v: boolean) => void; id: string }) {
   return (
-    <fieldset style={{ border: 0, padding: 0, margin: 0 }}>
-      <legend className="pub-label">{label}</legend>
-      <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr", gap: 10 }}>
+    <fieldset>
+      <legend className="field-label">{label}</legend>
+      <div className="grid grid-cols-2 gap-2">
         {[true, false].map((v) => (
-          <label key={String(v)} className="pub-choice" style={{ alignItems: "center" }}>
+          <label key={String(v)} className="counter-choice">
             <input type="radio" name={id} checked={value === v} onChange={() => onChange(v)} />
-            <span style={{ fontWeight: 700 }}>{v ? "Yes" : "No"}</span>
+            <span>{v ? "Yes" : "No"}</span>
           </label>
         ))}
       </div>
@@ -35,27 +34,26 @@ function YesNo({ label, value, onChange, id }: { label: string; value: boolean |
   );
 }
 
-function PhotoSlot({ slot, n, state, onPick, onRetry }: { slot: Slot; n: number; state: SlotState; onPick: (f: File) => void; onRetry?: () => void }) {
+function PhotoSlot({ slot, state, onPick, onRetry }: { slot: Slot; state: SlotState; onPick: (f: File) => void; onRetry?: () => void }) {
   const input = useRef<HTMLInputElement>(null);
   const label = PHOTO_LABELS[slot];
   const done = state.status === "saved";
-  const failed = state.status === "failed";
   return (
-    <div className="pub-panel" style={{ padding: 16, borderWidth: 2, borderColor: done ? "#B6D9C0" : failed ? "#F3B8B2" : "var(--line)", background: done ? "var(--green-tint)" : "#fff" }}>
-      <div style={{ display: "flex", alignItems: "center", gap: 14 }}>
-        <div style={{ width: 84, height: 84, flexShrink: 0, borderRadius: 10, overflow: "hidden", background: "var(--band)", display: "flex", alignItems: "center", justifyContent: "center", color: done ? "var(--green)" : "var(--ink-2)" }}>
+    <div className="rounded-xl border p-3" style={{ borderColor: done ? "#1B4332" : state.status === "failed" ? "#B42318" : "#DDE1EA", background: done ? "#F1F8F4" : "#fff" }}>
+      <div className="flex items-center gap-3">
+        <div className="shrink-0 rounded-lg overflow-hidden bg-[#F5F6F8] flex items-center justify-center" style={{ width: 72, height: 72 }}>
           {state.preview ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={state.preview} alt={`${label.title} photo`} style={{ width: 84, height: 84, objectFit: "cover" }} />
-          ) : done ? <TickIcon size={32} /> : <CameraIcon size={32} />}
+            <img src={state.preview} alt={`${label.title} photo`} style={{ width: 72, height: 72, objectFit: "cover" }} />
+          ) : (
+            <span style={{ fontSize: 28 }} aria-hidden>{done ? "✓" : "📷"}</span>
+          )}
         </div>
-        <div style={{ flex: 1, minWidth: 0 }}>
-          <p className="pub-small pub-muted">Photo {n} of 5</p>
-          <p style={{ fontWeight: 700, fontSize: 19 }}>{label.title}</p>
-          <p className="pub-small pub-muted">{label.hint}</p>
-          {done && <p style={{ fontWeight: 700, color: "var(--green)", display: "flex", gap: 6, alignItems: "center" }}><TickIcon size={18} /> Saved</p>}
-          {state.status === "uploading" && <p style={{ fontWeight: 700, color: "var(--navy)" }}>Uploading...</p>}
-          {failed && <p className="pub-error"><AlertIcon size={20} />{state.error ?? "Didn't upload. Tap to try again."}</p>}
+        <div className="flex-1 min-w-0">
+          <p className="font-bold text-[17px]">{label.title} {done && <span className="text-[#1B4332]">✓ saved</span>}</p>
+          <p className="text-[14px] text-[#5E6470] leading-snug">{label.hint}</p>
+          {state.status === "uploading" && <p className="text-[14px] text-brand-blue mt-1">Uploading…</p>}
+          {state.status === "failed" && <p className="field-error mt-1">{state.error ?? "Didn't upload. Tap to try again."}</p>}
         </div>
       </div>
       <input
@@ -73,11 +71,11 @@ function PhotoSlot({ slot, n, state, onPick, onRetry }: { slot: Slot; n: number;
       <button
         type="button"
         disabled={state.status === "uploading"}
-        onClick={() => (failed && onRetry ? onRetry() : input.current?.click())}
-        className={`pub-btn pub-btn-block ${done ? "pub-btn-outline pub-btn-sm" : ""}`}
-        style={{ marginTop: 14 }}
+        onClick={() => (state.status === "failed" && onRetry ? onRetry() : input.current?.click())}
+        className={`${done ? "btn-secondary" : "btn-primary"} w-full mt-3`}
+        style={{ minHeight: 48, fontSize: 16 }}
       >
-        {done ? "Retake photo" : failed ? "Try again" : <><CameraIcon size={22} /> Take photo</>}
+        {done ? "Retake photo" : state.status === "failed" ? "Try again" : "Take photo"}
       </button>
     </div>
   );
@@ -159,19 +157,17 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
 
   const isOut = kind === "check_out";
   return (
-    <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 32 }}>
-      <section style={{ display: "flex", flexDirection: "column", gap: 14 }}>
-        <h2 className="pub-h3">Step 1: Five photos of the bus</h2>
-        <p style={{ fontWeight: 700 }} aria-live="polite">{5 - missing.length} of 5 photos added</p>
-        <div className="pub-notice pub-notice-amber"><p>
+    <form onSubmit={submit} className="space-y-6">
+      <section className="space-y-3">
+        <h2 className="text-[20px] font-bold text-brand-blue">1. Five photos of the bus</h2>
+        <p className="text-[15px] text-[#3A3F4A] p-3 rounded-lg bg-[#FEF7E6]">
           These photos are the record of the bus&apos;s condition and fuel {isOut ? "when you returned it" : "when you took it"}, if
           there&apos;s ever a question about damage or fuel. Please photograph the bus, not people.
-        </p></div>
-        {SLOTS.map((slot, i) => (
+        </p>
+        {SLOTS.map((slot) => (
           <PhotoSlot
             key={slot}
             slot={slot}
-            n={i + 1}
             state={slots[slot]}
             onPick={(f) => upload(slot, f)}
             onRetry={lastFile.current[slot] ? () => upload(slot, lastFile.current[slot]!) : undefined}
@@ -179,14 +175,10 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
         ))}
       </section>
 
-      <section style={{ display: "flex", flexDirection: "column", gap: 20 }}>
-        <h2 className="pub-h3">Step 2: {isOut ? "After your trip" : "Before you drive"}</h2>
+      <section className="space-y-4">
+        <h2 className="text-[20px] font-bold text-brand-blue">2. {isOut ? "After your trip" : "Before you drive"}</h2>
         <div>
-          <label htmlFor="odometer" className="pub-label">Odometer reading (km)</label>
-          <p className="pub-hint">
-            The number on the dashboard, in whole kilometres.
-            {isOut && odometerOut !== null ? ` At check-in it read ${odometerOut.toLocaleString("en-AU")} km.` : ""}
-          </p>
+          <label htmlFor="odometer" className="field-label">Odometer reading (km)</label>
           <input
             id="odometer"
             value={odometer}
@@ -194,26 +186,29 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
             inputMode="numeric"
             pattern="[0-9 ,]*"
             autoComplete="off"
-            className="pub-input pub-num"
-            style={{ fontSize: 22, fontWeight: 700, maxWidth: 260 }}
+            className="form-input form-input-lg"
             placeholder="e.g. 123456"
           />
+          <p className="field-hint mt-1">
+            Whole kilometres, as shown on the dashboard.
+            {isOut && odometerOut !== null ? ` At check-in it read ${odometerOut.toLocaleString("en-AU")} km.` : ""}
+          </p>
         </div>
         {isOut && <YesNo id="fuel" label="Is the fuel tank full?" value={fuelFull} onChange={setFuelFull} />}
         {isOut && <YesNo id="clean" label="Is the bus clean inside?" value={busCleaned} onChange={setBusCleaned} />}
         <YesNo id="damage" label={isOut ? "Any damage or problems during the trip?" : "Any damage or problems with the bus?"} value={damage} onChange={setDamage} />
         {damage && (
           <div>
-            <label htmlFor="damageNotes" className="pub-label">What and where?</label>
-            <textarea id="damageNotes" value={damageNotes} onChange={(e) => setDamageNotes(e.target.value)} rows={3} maxLength={2000} className="pub-input" style={{ resize: "vertical" }} />
-            <p className="pub-hint" style={{ marginTop: 6 }}>The Lions team will see this straight away, with your photos.</p>
+            <label htmlFor="damageNotes" className="field-label">What and where?</label>
+            <textarea id="damageNotes" value={damageNotes} onChange={(e) => setDamageNotes(e.target.value)} rows={3} maxLength={2000} className="form-input form-input-lg resize-y" />
+            <p className="field-hint mt-1">The Lions team will see this straight away, with your photos.</p>
           </div>
         )}
       </section>
 
-      {error && <div className="pub-notice pub-notice-red" role="alert"><AlertIcon /><p style={{ fontWeight: 700 }}>{error}</p></div>}
-      <button type="submit" disabled={pending || uploading} className="pub-btn pub-btn-block">
-        {pending ? "Sending..." : uploading ? "Waiting for photos..." : isOut ? "Check out and finish" : "Check in"}
+      {error && <p className="field-error" role="alert">{error}</p>}
+      <button type="submit" disabled={pending || uploading} className="btn-primary btn-lg w-full">
+        {pending ? "Sending…" : uploading ? "Waiting for photos…" : isOut ? "Check out and finish" : "Check in"}
       </button>
     </form>
   );
