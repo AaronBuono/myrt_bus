@@ -448,12 +448,6 @@ export default function Step2Details({
             <span style={{ fontWeight: 700 }}>{staffSource === "paper" ? "The hirer signed the paper booking form" : staffMode ? "The hirer has read and agrees to the conditions of use" : "I agree to the conditions of use"}</span>
           </label>
           {errors.conditionsAccepted && <p className="field-error" role="alert">{errors.conditionsAccepted}</p>}
-          {!staffMode && (
-            <p style={{ fontSize: 17, marginTop: 12 }}>
-              How we look after your details and licence:{" "}
-              <a href="/privacy" target="_blank" rel="noopener" style={{ color: "var(--navy)", textDecoration: "underline" }}>Privacy</a> (opens in a new tab)
-            </p>
-          )}
         </div>
       </div>
 
