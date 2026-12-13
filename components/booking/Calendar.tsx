@@ -7,7 +7,8 @@ export const MONTH_NAMES = [
   "July","August","September","October","November","December",
 ];
 
-const DAY_LABELS = ["Mo","Tu","We","Th","Fr","Sa","Su"];
+const DAY_LABELS = ["M","T","W","T","F","S","S"];
+const DAY_FULL = ["Monday","Tuesday","Wednesday","Thursday","Friday","Saturday","Sunday"];
 
 // Local calendar date as "YYYY-MM-DD". (toISOString() would give the UTC date, which is
 // the previous day for most of the morning in Melbourne.)
@@ -76,8 +77,8 @@ export function MonthGrid({
   return (
     <div>
       <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", marginBottom: 6 }}>
-        {DAY_LABELS.map((d) => (
-          <div key={d} style={{ textAlign: "center", fontSize: 13, fontWeight: 700, color: "var(--muted)", padding: "4px 0", userSelect: "none", letterSpacing: "0.05em" }}>
+        {DAY_LABELS.map((d, i) => (
+          <div key={i} className="cal-dow" title={DAY_FULL[i]} style={{ textAlign: "center", fontSize: 14, fontWeight: 700, color: "var(--muted)", padding: "4px 0", userSelect: "none" }}>
             {d}
           </div>
         ))}
@@ -110,24 +111,24 @@ export function MonthGrid({
           const circleStyle: React.CSSProperties = {
             position: "relative",
             zIndex: 2,
-            width: 40,
-            height: 40,
+            width: 44,
+            height: 44,
             borderRadius: "50%",
             display: "flex",
             alignItems: "center",
             justifyContent: "center",
-            fontSize: 15,
+            fontSize: 17,
             fontWeight: hasCircle ? 700 : isInRange ? 600 : 400,
             cursor: disabled ? "default" : "pointer",
             transition: "background 0.15s, color 0.15s",
             fontFamily: "inherit",
-            background: hasCircle ? "var(--navy)" : isUnavailable ? "#FEF0EE" : "transparent",
+            background: hasCircle ? "var(--navy)" : isUnavailable ? "#E4DED2" : "transparent",
             color: hasCircle
               ? "#fff"
               : isUnavailable
-              ? "#86503F"
+              ? "#5E584C"
               : isPast
-              ? "#CFC9C2"
+              ? "#A9A293"
               : isInRange
               ? "var(--navy)"
               : "var(--text)",
@@ -145,7 +146,7 @@ export function MonthGrid({
               )}
               <button
                 type="button"
-                aria-label={`${fmtDateLong(iso)}${isUnavailable ? " (unavailable)" : ""}`}
+                aria-label={`${fmtDateLong(iso)}${isUnavailable ? " (already booked)" : ""}`}
                 aria-pressed={hasCircle}
                 disabled={disabled}
                 onClick={() => !disabled && onDateClick(iso)}
