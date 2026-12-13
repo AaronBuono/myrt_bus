@@ -34,6 +34,24 @@ export function summariseHours(hours: HoursRow[]): string {
     .join(" · ");
 }
 
+/** Opening hours as plain rows for the public site: [{ days: "Mon to Fri", text: "9:00 am to 5:00 pm" }]. No dashes. */
+export function hoursLines(hours: HoursRow[]): Array<{ days: string; text: string }> {
+  const sorted = [...hours].sort((a, b) => a.dayOfWeek - b.dayOfWeek);
+  const groups: Array<{ from: number; to: number; text: string }> = [];
+  for (const h of sorted) {
+    const text = h.isOpen && h.openingTime && h.closingTime
+      ? `${fmtWallTime(h.openingTime)} to ${fmtWallTime(h.closingTime)}`
+      : "Closed";
+    const last = groups[groups.length - 1];
+    if (last && last.text === text && last.to === h.dayOfWeek - 1) last.to = h.dayOfWeek;
+    else groups.push({ from: h.dayOfWeek, to: h.dayOfWeek, text });
+  }
+  return groups.map((g) => ({
+    days: g.from === g.to ? DAY_NAMES_SHORT[g.from] : `${DAY_NAMES_SHORT[g.from]} to ${DAY_NAMES_SHORT[g.to]}`,
+    text: g.text,
+  }));
+}
+
 // ── Hire time windows ───────────────────────────────────────
 // Pick-up happens when the key holder is open (opening hours for the pick-up day).
 // Return can be any time in the return window (the key goes in the lockbox).

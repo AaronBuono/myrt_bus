@@ -14,7 +14,7 @@ import {
   type BookingInput,
 } from "@/lib/validation/booking";
 import { generateReference, REFERENCE_ALPHABET } from "@/lib/reference";
-import { summariseHours } from "@/lib/hours";
+import { summariseHours, hoursLines } from "@/lib/hours";
 import { monthWeeks, monthBounds, shiftMonth, bookingsByDay, isMonth } from "@/lib/month-calendar";
 
 // ── Time ────────────────────────────────────────────────────
@@ -179,6 +179,15 @@ test("opening hours collapse into ranges", () => {
   hours.push({ dayOfWeek: 5, isOpen: true, openingTime: "09:00", closingTime: "12:00" });
   hours.push({ dayOfWeek: 6, isOpen: false, openingTime: null as unknown as string, closingTime: null as unknown as string });
   assert.equal(summariseHours(hours), "Mon–Fri 9:00 am – 5:00 pm · Sat 9:00 am – 12:00 pm · Sun closed");
+});
+
+test("home page hours: plain rows, no dashes", () => {
+  const hours = [0, 1, 2, 3, 4].map((d) => ({ dayOfWeek: d, isOpen: true, openingTime: "09:00", closingTime: "17:00" }));
+  hours.push({ dayOfWeek: 6, isOpen: false, openingTime: null as unknown as string, closingTime: null as unknown as string });
+  assert.deepEqual(hoursLines(hours), [
+    { days: "Mon to Fri", text: "9:00 am to 5:00 pm" },
+    { days: "Sun", text: "Closed" },
+  ]);
 });
 
 // ── Resend (Svix) webhook signatures ────────────────────────

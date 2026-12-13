@@ -2,27 +2,25 @@ export const dynamic = "force-dynamic";
 
 import Link from "next/link";
 import { getHomePageData } from "@/lib/queries/home";
-import { summariseHours } from "@/lib/hours";
-import { HeroReveal, StaggerList, StaggerItem } from "@/components/home/Motion";
-import BusIllustration from "@/components/home/BusIllustration";
-import { OPERATOR_NAME, HELP_TEAM, BUS_PARKING, BUS_PARKING_PHOTO, RETURN_INSTRUCTION } from "@/lib/site";
+import { hoursLines } from "@/lib/hours";
+import { HELP_TEAM, BUS_PARKING, BUS_PARKING_PHOTO, HOME_HERO_PHOTO, RETURN_INSTRUCTION } from "@/lib/site";
 
 const STEPS = [
   {
     title: "Book online",
-    body: "Pick your dates, tell us where you're going, and you'll get a booking reference by email straight away.",
+    body: "Pick your dates and where you're going. Your booking reference comes by email straight away.",
   },
   {
     title: "Get the key at WAW",
-    body: "WAW Credit Union staff hand over the key at WAW in Myrtleford. Bring the driver's licence, and pay there if your booking has a cost.",
+    body: "WAW Credit Union staff hand over the key. Bring the driver's licence, and pay there if your trip has a cost.",
   },
   {
     title: "Collect the bus",
-    body: `The bus is parked at ${BUS_PARKING.name}, ${BUS_PARKING.address}. Look for the Alpine Community Bus sign.`,
+    body: `The bus is parked at ${BUS_PARKING.name}. Look for the Alpine Community Bus sign.`,
   },
   {
-    title: "Return it",
-    body: `Bring the bus back clean with a full tank. ${RETURN_INSTRUCTION}`,
+    title: "Bring it back",
+    body: `Return it clean with a full tank. ${RETURN_INSTRUCTION}`,
   },
 ];
 
@@ -35,153 +33,167 @@ const CONDITIONS_SUMMARY = [
   "Report any damage or incident straight away.",
 ];
 
-function SectionHeading({ eyebrow, title, id }: { eyebrow: string; title: string; id: string }) {
+/** Stand-in until the wrapped bus photo exists (HOME_HERO_PHOTO). Hills with the bus to the right, clear of the heading card. */
+function HeroStandIn() {
   return (
-    <div style={{ marginBottom: 28 }}>
-      <p style={{ fontSize: 13, fontWeight: 700, color: "var(--amber-text)", letterSpacing: "0.16em", textTransform: "uppercase", marginBottom: 8 }}>{eyebrow}</p>
-      <h2 id={id} style={{ fontFamily: "var(--font-heading)", fontSize: 30, fontWeight: 700, color: "var(--text)", lineHeight: 1.2 }}>{title}</h2>
-    </div>
+    <svg viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice" role="img" aria-label="The Alpine Community Bus in the hills">
+      <defs>
+        <linearGradient id="home-sky" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0" stopColor="#C9DCEB" />
+          <stop offset="1" stopColor="#EEF3F6" />
+        </linearGradient>
+      </defs>
+      <rect width="1200" height="600" fill="url(#home-sky)" />
+      <path d="M0 330 Q220 210 470 290 T1200 250 V600 H0Z" fill="#A3BCA6" />
+      <path d="M0 420 Q300 340 640 400 T1200 380 V600 H0Z" fill="#6F9479" />
+      <g transform="translate(640 330)">
+        <rect width="440" height="150" rx="22" fill="#F6F5F1" />
+        <rect y="78" width="440" height="34" fill="#002868" />
+        <rect x="30" y="20" width="80" height="46" rx="6" fill="#9FB3C8" />
+        <rect x="126" y="20" width="80" height="46" rx="6" fill="#9FB3C8" />
+        <rect x="222" y="20" width="80" height="46" rx="6" fill="#9FB3C8" />
+        <rect x="318" y="20" width="92" height="46" rx="6" fill="#9FB3C8" />
+        <circle cx="90" cy="152" r="27" fill="#222" />
+        <circle cx="350" cy="152" r="27" fill="#222" />
+      </g>
+    </svg>
+  );
+}
+
+function Tick() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
+      <path d="M4 10.5l4 4 8-9" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
   );
 }
 
 export default async function HomePage() {
   const { zones, bank, hours, contactEmail } = await getHomePageData();
-  const hoursText = hours.length ? summariseHours(hours) : null;
+  const lines = hours.length ? hoursLines(hours) : [];
+  const fromRate = zones.length ? Math.min(...zones.map((z) => z.ratePerDay)) : null;
 
   return (
-    <div>
-      {/* ── 1. Hero ── */}
-      <section aria-labelledby="hero-title" style={{ background: "var(--navy)", overflow: "hidden" }}>
-        <div className="home-hero">
-          <div>
-            <HeroReveal>
-              <h1 id="hero-title" style={{ fontFamily: "var(--font-heading)", fontSize: "clamp(36px, 6vw, 56px)", fontWeight: 700, color: "#fff", lineHeight: 1.1, marginBottom: 16 }}>
-                Alpine Community Bus
-              </h1>
-              <p style={{ fontSize: 19, color: "rgba(255,255,255,0.85)", lineHeight: 1.6, maxWidth: 480, marginBottom: 32 }}>
-                A 12-seat bus for community groups and residents across the Alpine Shire.
+    <div className="home">
+      {/* Hero: photo with the heading card over it on computers; photo above the text on phones */}
+      <section className="home-hero" aria-labelledby="hero-title">
+        <div className="d-wrap">
+          <div className="home-hero-in">
+            <div className="home-hero-card">
+              <h1 id="hero-title">Hire the community bus</h1>
+              <p className="home-lede">
+                A 12-seat bus for clubs, groups and families in the Alpine Shire. Book online in about five minutes.
               </p>
-            </HeroReveal>
-            {/* Outside the reveal so it's visible and clickable from the first paint */}
-            <Link href="/book" className="btn-cta btn-lg" style={{ display: "inline-block", textDecoration: "none", fontSize: 18, padding: "16px 36px" }}>
-              Book the bus
-            </Link>
+              <Link href="/book" className="d-btn">Check dates and book</Link>
+              <dl className="home-facts">
+                {fromRate !== null && <div><dt className="sr-only">Price</dt><dd><b>From ${fromRate}</b>a day</dd></div>}
+                <div><dt className="sr-only">Seats</dt><dd><b>12</b>seats</dd></div>
+                <div><dt className="sr-only">Pick-up</dt><dd><b>Myrtleford</b>pick-up</dd></div>
+              </dl>
+            </div>
+            <div className="home-photo">
+              {HOME_HERO_PHOTO
+                // eslint-disable-next-line @next/next/no-img-element
+                ? <img src={HOME_HERO_PHOTO} alt="The Alpine Community Bus" />
+                : <HeroStandIn />}
+            </div>
           </div>
-          <BusIllustration className="home-hero-art" />
         </div>
       </section>
 
-      <div style={{ maxWidth: 880, margin: "0 auto", padding: "0 20px" }}>
-
-        {/* ── 2. How it works ── */}
-        <section aria-labelledby="how-title" style={{ padding: "64px 0 16px" }}>
-          <SectionHeading eyebrow="Getting started" title="How it works" id="how-title" />
-          <StaggerList className="home-steps">
-            {STEPS.map(({ title, body }, i) => (
-              <StaggerItem key={title} className="card" >
-                <div style={{ width: 44, height: 44, borderRadius: "50%", background: "var(--navy)", color: "#fff", display: "flex", alignItems: "center", justifyContent: "center", fontSize: 19, fontWeight: 700, marginBottom: 14 }}>{i + 1}</div>
-                <h3 style={{ fontSize: 19, fontWeight: 700, color: "var(--text)", marginBottom: 6 }}>{title}</h3>
-                <p style={{ fontSize: 16, color: "var(--muted)", lineHeight: 1.6 }}>{body}</p>
-              </StaggerItem>
-            ))}
-          </StaggerList>
-        </section>
-
-        {/* ── 3. Pricing ── */}
-        <section aria-labelledby="pricing-title" style={{ padding: "48px 0 16px" }}>
-          <SectionHeading eyebrow="Pricing" title="Daily rates" id="pricing-title" />
-          <div className="card" style={{ padding: 0, overflow: "hidden" }}>
-            <table style={{ width: "100%", borderCollapse: "collapse" }}>
-              <caption className="sr-only">Daily hire rate by destination</caption>
-              <thead>
-                <tr style={{ background: "var(--navy)" }}>
-                  <th scope="col" style={{ textAlign: "left", padding: "14px 20px", fontSize: 14, fontWeight: 600, color: "#fff" }}>Going to</th>
-                  <th scope="col" style={{ textAlign: "right", padding: "14px 20px", fontSize: 14, fontWeight: 600, color: "#fff", whiteSpace: "nowrap" }}>Per day</th>
-                </tr>
-              </thead>
-              <tbody>
-                {zones.map((z, i) => (
-                  <tr key={z.id} style={{ background: i % 2 === 0 ? "#fff" : "var(--cream)" }}>
-                    <td style={{ padding: "14px 20px" }}>
-                      <p style={{ fontSize: 16, fontWeight: 600, color: "var(--text)" }}>{z.zoneName}</p>
-                      {z.examples && <p style={{ fontSize: 14, color: "var(--muted)", marginTop: 2 }}>{z.examples}</p>}
-                    </td>
-                    <td style={{ padding: "14px 20px", fontSize: 18, fontWeight: 700, color: "var(--navy)", textAlign: "right", whiteSpace: "nowrap" }}>${z.ratePerDay}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-            <p style={{ padding: "14px 20px", fontSize: 15, color: "var(--muted)", borderTop: "1px solid var(--border)", background: "var(--cream)" }}>
-              Pay when you pick up the key. Some community organisations aren&apos;t charged; we&apos;ll let you know when you book.
-            </p>
+      {/* How it works */}
+      <section className="home-section" aria-labelledby="how-title">
+        <div className="d-wrap">
+          <div className="home-band">
+            <h2 id="how-title">How it works</h2>
+            <ol className="home-steps">
+              {STEPS.map((s, i) => (
+                <li key={s.title}>
+                  <span className="home-step-n" aria-hidden="true">{i + 1}</span>
+                  <h3>{s.title}</h3>
+                  <p>{s.body}</p>
+                </li>
+              ))}
+            </ol>
           </div>
-        </section>
+        </div>
+      </section>
 
-        {/* ── 4. Conditions ── */}
-        <section aria-labelledby="conditions-title" style={{ padding: "48px 0 16px" }}>
-          <SectionHeading eyebrow="Before you book" title="Conditions of use" id="conditions-title" />
-          <div className="card">
-            <ul style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-              {CONDITIONS_SUMMARY.map((c) => (
-                <li key={c} style={{ display: "flex", gap: 12, fontSize: 16, lineHeight: 1.6 }}>
-                  <span aria-hidden style={{ color: "var(--gold)", fontWeight: 700 }}>✓</span>
-                  <span>{c}</span>
+      {/* Prices and conditions */}
+      <section className="home-section" id="prices" aria-labelledby="prices-title">
+        <div className="d-wrap home-two">
+          <div className="home-card">
+            <h2 id="prices-title">Prices</h2>
+            <p className="home-muted" style={{ marginBottom: 20 }}>Per day, by how far you&apos;re going.</p>
+            <ul className="home-prices">
+              {zones.map((z) => (
+                <li key={z.id}>
+                  <span>
+                    <span className="zone-name">{z.zoneName}</span>
+                    {z.examples && <span className="zone-eg">{z.examples}</span>}
+                  </span>
+                  <span className="zone-price">${z.ratePerDay} <small>a day</small></span>
                 </li>
               ))}
             </ul>
-            <p style={{ marginTop: 18 }}>
-              <Link href="/conditions" style={{ fontSize: 16, fontWeight: 600, color: "var(--navy)", textDecoration: "underline" }}>
-                Read the full conditions of use
-              </Link>
+            <p className="home-note">
+              You pay when you pick up the key. Some community organisations aren&apos;t charged. We&apos;ll tell you when you book.
             </p>
           </div>
-        </section>
 
-        {/* ── 5. Contact ── */}
-        <section aria-labelledby="contact-title" style={{ padding: "48px 0 72px" }}>
-          <SectionHeading eyebrow="Contact" title="Key pickup and questions" id="contact-title" />
-          <div className="home-contact">
+          <div className="home-card" aria-labelledby="conditions-title" role="region">
+            <h2 id="conditions-title">Before you book</h2>
+            <p className="home-muted" style={{ marginBottom: 20 }}>The main conditions of use:</p>
+            <ul className="home-checks">
+              {CONDITIONS_SUMMARY.map((c) => <li key={c}><Tick /><span>{c}</span></li>)}
+            </ul>
+            <Link href="/conditions" className="d-link">Read the full conditions of use</Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Where to go */}
+      <section className="home-section" id="where" aria-labelledby="where-title">
+        <div className="d-wrap">
+          <h2 id="where-title">Where to go</h2>
+          <p className="home-muted">Everything happens in Myrtleford.</p>
+          <div className="home-three">
             {bank && (
-              <div className="card">
-                <h3 style={{ fontSize: 18, fontWeight: 700, color: "var(--navy)", marginBottom: 6 }}>{bank.bankName}</h3>
-                <p style={{ fontSize: 16, lineHeight: 1.6 }}>{bank.streetAddress}</p>
-                {bank.phone && (
-                  <p style={{ fontSize: 16, marginTop: 4 }}>
-                    <a href={`tel:${bank.phone.replace(/\s/g, "")}`} style={{ color: "var(--navy)", textDecoration: "underline" }}>{bank.phone}</a>
-                  </p>
+              <div className="home-card">
+                <h3>Get the key</h3>
+                <p>{bank.bankName}<br />{bank.streetAddress}</p>
+                {lines.length > 0 && (
+                  <>
+                    <p className="home-muted" style={{ marginTop: 12, fontSize: 16 }}>Open</p>
+                    <ul className="home-hours">
+                      {lines.map((l) => <li key={l.days}><span>{l.days}</span><span>{l.text}</span></li>)}
+                    </ul>
+                  </>
                 )}
-                {hoursText && <p style={{ fontSize: 15, color: "var(--muted)", marginTop: 10, lineHeight: 1.6 }}>{hoursText}</p>}
               </div>
             )}
-            <div className="card">
-              <h3 style={{ fontSize: 18, fontWeight: 700, color: "var(--navy)", marginBottom: 6 }}>Where the bus is parked</h3>
-              <p style={{ fontSize: 16, lineHeight: 1.6 }}>{BUS_PARKING.name}<br />{BUS_PARKING.address}</p>
-              <p style={{ fontSize: 15, color: "var(--muted)", marginTop: 10, lineHeight: 1.6 }}>{RETURN_INSTRUCTION}</p>
-              {BUS_PARKING_PHOTO ? (
+            <div className="home-card">
+              <h3>Collect and return the bus</h3>
+              <p>{BUS_PARKING.name}<br />{BUS_PARKING.address}</p>
+              <p className="home-muted" style={{ marginTop: 12 }}>{RETURN_INSTRUCTION}</p>
+              {BUS_PARKING_PHOTO && (
                 // eslint-disable-next-line @next/next/no-img-element
-                <img src={BUS_PARKING_PHOTO} alt={`The Alpine Community Bus parked at ${BUS_PARKING.name}`} style={{ marginTop: 14, width: "100%", borderRadius: 10 }} />
-              ) : (
-                <div style={{ marginTop: 14, border: "2px dashed var(--border)", borderRadius: 10, padding: "28px 16px", textAlign: "center", fontSize: 15, color: "var(--muted)" }}>
-                  Photo of the bus and its parking sign coming soon
-                </div>
+                <img src={BUS_PARKING_PHOTO} alt={`The Alpine Community Bus parked at ${BUS_PARKING.name}`} />
               )}
             </div>
-            <div className="card">
-              <h3 style={{ fontSize: 18, fontWeight: 700, color: "var(--navy)", marginBottom: 6 }}>Booking questions</h3>
-              <p style={{ fontSize: 16, lineHeight: 1.6 }}>
+            <div className="home-card">
+              <h3>Questions</h3>
+              <p>
                 Please contact {HELP_TEAM} at{" "}
-                <a href={`mailto:${contactEmail}`} style={{ color: "var(--navy)", textDecoration: "underline", wordBreak: "break-all" }}>{contactEmail}</a>
+                <a href={`mailto:${contactEmail}`} className="d-link" style={{ overflowWrap: "anywhere" }}>{contactEmail}</a>
               </p>
-              <p style={{ fontSize: 15, color: "var(--muted)", marginTop: 10, lineHeight: 1.6 }}>
-                To change or cancel, use the link in your confirmation email.
+              <p className="home-muted" style={{ marginTop: 12 }}>
+                To change or cancel a booking, use the link in your confirmation email.
               </p>
             </div>
           </div>
-          <p style={{ fontSize: 14, color: "var(--muted)", marginTop: 28, textAlign: "center" }}>
-            Operated by the {OPERATOR_NAME}.
-          </p>
-        </section>
-      </div>
+        </div>
+      </section>
     </div>
   );
 }
