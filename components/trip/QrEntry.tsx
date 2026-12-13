@@ -32,7 +32,7 @@ export default function QrEntry() {
   }
 
   return (
-    <form onSubmit={submit} className="space-y-4">
+    <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 16 }}>
       <div>
         <label htmlFor="reference" className="field-label">Your booking reference</label>
         <input
@@ -46,10 +46,10 @@ export default function QrEntry() {
           className="form-input form-input-lg"
           style={{ letterSpacing: "0.08em" }}
         />
-        <p className="field-hint mt-1">It&apos;s in your confirmation email and starts with ACB-.</p>
+        <p className="field-hint" style={{ marginTop: 8 }}>It&apos;s in your confirmation email and starts with ACB-.</p>
       </div>
       {error && <p className="field-error" role="alert">{error}</p>}
-      <button type="submit" disabled={pending} className="btn-primary btn-lg w-full">
+      <button type="submit" disabled={pending} className="btn-primary" style={{ width: "100%" }}>
         {pending ? "Checking…" : "Continue"}
       </button>
     </form>

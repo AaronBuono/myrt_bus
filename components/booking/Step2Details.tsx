@@ -19,20 +19,11 @@ import TimeSelect from "./TimeSelect";
 import { pickupWindow, hireWindowError, type HireWindows } from "@/lib/hours";
 import type { StaffSource } from "@/lib/validation/booking";
 
-function SectionHeader({ letter, title }: { letter: string; title: string }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 14, marginBottom: 20 }}>
-      <div style={{
-        width: 36, height: 36, borderRadius: "50%", background: "var(--navy)",
-        color: "#fff", display: "flex", alignItems: "center", justifyContent: "center",
-        fontFamily: "var(--font-heading)", fontWeight: 700, fontSize: 16, flexShrink: 0,
-      }}>{letter}</div>
-      <h2 style={{ fontFamily: "var(--font-heading)", fontSize: 20, fontWeight: 700, color: "var(--text)" }}>{title}</h2>
-    </div>
-  );
+function SectionHeader({ title }: { title: string }) {
+  return <h2 className="wiz-h2" style={{ marginBottom: 18 }}>{title}</h2>;
 }
 
-const LICENCE_ADDRESS_HINT = "Type it exactly as it's printed on the licence.";
+const LICENCE_ADDRESS_HINT = "Check it matches the address on the licence.";
 // An unrecognised autocomplete token: browsers then don't offer saved addresses
 // (plain "off" is ignored by Chrome for address-like fields).
 const NO_AUTOFILL = "licence-address";
@@ -43,7 +34,7 @@ function Field({ id, label, required, hint, error, children }: {
   return (
     <div id={`field-${id}`}>
       <label htmlFor={id} className="field-label">
-        {label}{required ? <span style={{ color: "var(--gold)", marginLeft: 3 }} aria-hidden>*</span> : <span style={{ color: "var(--muted)", fontWeight: 400 }}> (optional)</span>}
+        {label}{!required && <span style={{ color: "var(--d-ink-2, #5E6470)", fontWeight: 400 }}> (optional)</span>}
       </label>
       {hint && <p className="field-hint">{hint}</p>}
       {children}
@@ -132,14 +123,15 @@ export default function Step2Details({
   const [formError, setFormError] = useState<string | null>(null);
   const [datesTaken, setDatesTaken] = useState(false);
 
-  // "I am the driver": copy the booker's name and mobile and keep them in step while ticked.
-  // The address is not copied: it must be typed exactly as printed on the licence.
-  // Unticking leaves the copied values in place to edit.
+  // "I am the driver": copy the booker's name, mobile and address and keep them in step while ticked.
+  // The address stays editable (the hint asks to check it against the licence, a Lions ask:
+  // a home address can differ from the licence one). Unticking leaves the copied values to edit.
   useEffect(() => {
     if (!isDriver) return;
     setDriverName(contactName);
     setDriverMobile(contactMobile);
-  }, [isDriver, contactName, contactMobile]);
+    setDriverAddress(contactAddress);
+  }, [isDriver, contactName, contactMobile, contactAddress]);
 
   async function handleOrganisationBlur() {
     if (!organisation.trim()) { setCategoryHint(null); return; }
@@ -235,23 +227,22 @@ export default function Step2Details({
     <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: 20 }}>
 
       {/* Booking summary strip */}
-      <div style={{ background: "var(--navy-tint)", border: "1px solid #C0CFE8", borderRadius: 12, padding: "12px 18px", display: "flex", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-        <div style={{ fontSize: 16 }}>
-          <span style={{ fontWeight: 700, color: "var(--navy)" }}>{fmtDateLong(startDate)}</span>
-          {endDate !== startDate && (
-            <><span style={{ color: "var(--muted)" }}> → </span><span style={{ fontWeight: 700, color: "var(--navy)" }}>{fmtDateLong(endDate)}</span></>
-          )}
+      <div className="wiz-summary">
+        <div>
+          <b>{fmtDateLong(startDate)}</b>
+          {endDate !== startDate && <> to <b>{fmtDateLong(endDate)}</b></>}
+          <span style={{ display: "block" }}>{zone?.zoneName}</span>
         </div>
-        <div style={{ fontSize: 15, fontWeight: 600, color: "var(--navy)", background: "#fff", borderRadius: 6, padding: "3px 10px", border: "1px solid #C0CFE8" }}>{zone?.zoneName}</div>
+        <button type="button" onClick={onBack}>Change</button>
       </div>
 
       {/* Section A */}
       <div className="card">
-        <SectionHeader letter="A" title={staffMode ? "Hirer's details" : "Your details"} />
+        <SectionHeader title={staffMode ? "Hirer's details" : "Your details"} />
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <Field id="organisation" label="Organisation or group" hint="Leave blank if you're booking as an individual." error={errors.organisation}>
             <input id="organisation" className="form-input form-input-lg" value={organisation} onChange={(e) => setOrganisation(e.target.value)} onBlur={handleOrganisationBlur} autoComplete="organization" placeholder="e.g. Myrtleford Senior Citizens" />
-            {categoryHint && <p style={{ fontSize: 14, color: "var(--navy)", fontWeight: 600, marginTop: 6 }}>✓ {categoryHint}</p>}
+            {categoryHint && <p className="wiz-ok">{categoryHint}</p>}
           </Field>
           <Field id="contactName" label="Contact name" required error={errors.contactName}>
             <input id="contactName" className="form-input form-input-lg" value={contactName} onChange={(e) => setContactName(e.target.value)} autoComplete="name" aria-invalid={!!errors.contactName || undefined} />
@@ -275,9 +266,9 @@ export default function Step2Details({
 
       {/* Section B */}
       <div className="card">
-        <SectionHeader letter="B" title="Driver" />
-        <p style={{ fontSize: 15, color: "var(--muted)", marginBottom: 18, marginTop: -8 }}>
-          A standard car licence is enough for this bus. <strong style={{ color: "var(--text)" }}>Australian or New Zealand licences only.</strong>
+        <SectionHeader title="Driver" />
+        <p className="wiz-sub" style={{ marginTop: -8 }}>
+          A standard car licence is enough for this bus. <strong>Australian or New Zealand licences only.</strong>
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <label className="checkbox-label" style={{ fontSize: 17 }}>
@@ -320,7 +311,7 @@ export default function Step2Details({
               </select>
             </div>
           </Field>
-          <Field id="driverAddress" label="Address on the driver's licence" required hint={LICENCE_ADDRESS_HINT} error={errors.driverAddress}>
+          <Field id="driverAddress" label="Address" required hint={LICENCE_ADDRESS_HINT} error={errors.driverAddress}>
             <input id="driverAddress" className="form-input form-input-lg" value={driverAddress}
               onChange={(e) => setDriverAddress(e.target.value)}
               autoComplete={NO_AUTOFILL} placeholder="Street, town, postcode" aria-invalid={!!errors.driverAddress || undefined} />
@@ -328,7 +319,7 @@ export default function Step2Details({
           <div id="field-ageConfirmed">
             <label className="checkbox-label">
               <input type="checkbox" checked={ageConfirmed} onChange={(e) => setAgeConfirmed(e.target.checked)} className="form-checkbox" />
-              <span>I confirm the driver is 21 years of age or older<span style={{ color: "var(--gold)", marginLeft: 3 }} aria-hidden>*</span></span>
+              <span>I confirm the driver is 21 years of age or older</span>
             </label>
             {errors.ageConfirmed && <p className="field-error" role="alert">{errors.ageConfirmed}</p>}
           </div>
@@ -337,8 +328,8 @@ export default function Step2Details({
 
       {/* Additional drivers */}
       <div className="card">
-        <SectionHeader letter="+" title="Additional drivers" />
-        <p style={{ fontSize: 15, color: "var(--muted)", marginBottom: 18, marginTop: -8 }}>
+        <SectionHeader title="Other drivers" />
+        <p className="wiz-sub" style={{ marginTop: -8 }}>
           Anyone else who will drive the bus, up to {MAX_ADDITIONAL_DRIVERS}. Leave this empty if there&apos;s only one driver.
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
@@ -346,8 +337,8 @@ export default function Step2Details({
             const id = (k: string) => `additionalDrivers.${i}.${k}`;
             const err = (k: string) => errors[id(k)];
             return (
-              <fieldset key={i} style={{ border: "1px solid var(--border)", borderRadius: 10, padding: "16px 18px", display: "flex", flexDirection: "column", gap: 18 }}>
-                <legend style={{ fontWeight: 700, fontSize: 17, padding: "0 6px" }}>Additional driver {i + 1}</legend>
+              <fieldset key={i} className="wiz-extra">
+                <legend>Driver {i + 2}</legend>
                 <div style={grid2}>
                   <Field id={id("name")} label="Full name" required error={err("name")}>
                     <input id={id("name")} className="form-input form-input-lg" value={x.name} onChange={(e) => updateExtra(i, { name: e.target.value })} aria-invalid={!!err("name") || undefined} />
@@ -384,27 +375,27 @@ export default function Step2Details({
                     </select>
                   </div>
                 </Field>
-                <Field id={id("address")} label="Address on their licence" required hint={LICENCE_ADDRESS_HINT} error={err("address")}>
+                <Field id={id("address")} label="Address" required hint={LICENCE_ADDRESS_HINT} error={err("address")}>
                   <input id={id("address")} className="form-input form-input-lg" value={x.address} onChange={(e) => updateExtra(i, { address: e.target.value })} autoComplete={NO_AUTOFILL} placeholder="Street, town, postcode" aria-invalid={!!err("address") || undefined} />
                 </Field>
                 <div id={`field-${id("ageConfirmed")}`}>
                   <label className="checkbox-label">
                     <input type="checkbox" checked={x.ageConfirmed} onChange={(e) => updateExtra(i, { ageConfirmed: e.target.checked })} className="form-checkbox" />
-                    <span>I confirm this driver is 21 years of age or older<span style={{ color: "var(--gold)", marginLeft: 3 }} aria-hidden>*</span></span>
+                    <span>I confirm this driver is 21 years of age or older</span>
                   </label>
                   {err("ageConfirmed") && <p className="field-error" role="alert">{err("ageConfirmed")}</p>}
                 </div>
                 <button type="button" className="btn-secondary" style={{ alignSelf: "flex-start" }}
                   onClick={() => { setExtraDrivers((ds) => ds.filter((_, j) => j !== i)); setErrors({}); }}>
-                  Remove driver {i + 1}
+                  Remove driver {i + 2}
                 </button>
               </fieldset>
             );
           })}
           {extraDrivers.length < MAX_ADDITIONAL_DRIVERS && (
-            <button type="button" className="btn-secondary" style={{ alignSelf: "flex-start", minHeight: 48 }}
+            <button type="button" className="btn-secondary" style={{ alignSelf: "flex-start" }}
               onClick={() => setExtraDrivers((ds) => [...ds, { ...EMPTY_DRIVER }])}>
-              + Add {extraDrivers.length ? "another" : "a"} driver
+              Add {extraDrivers.length ? "another" : "a"} driver
             </button>
           )}
         </div>
@@ -412,7 +403,7 @@ export default function Step2Details({
 
       {/* Section C */}
       <div className="card">
-        <SectionHeader letter="C" title="Trip" />
+        <SectionHeader title="Your trip" />
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <div style={grid2}>
             <Field id="pickupTime" label={`Pick-up time, ${fmtDateLong(startDate)}`} required error={errors.pickupTime}>
@@ -448,48 +439,42 @@ export default function Step2Details({
 
       {/* Conditions of Use */}
       <div className="card">
-        <SectionHeader letter="✓" title="Conditions of use" />
-        <div tabIndex={0} aria-label="Conditions of use" style={{ maxHeight: 260, overflowY: "auto", background: "var(--cream)", borderRadius: 8, padding: "16px 20px", fontSize: 15, color: "var(--text)", lineHeight: 1.7, whiteSpace: "pre-line", border: "1px solid var(--border)", marginBottom: 16 }}>
+        <SectionHeader title="Conditions of use" />
+        <div tabIndex={0} aria-label="Conditions of use" className="wiz-conditions">
           {conditions.content}
         </div>
         <div id="field-conditionsAccepted">
           <label className="checkbox-label" style={{ fontSize: 16 }}>
             <input type="checkbox" checked={conditionsAccepted} onChange={(e) => setConditionsAccepted(e.target.checked)} className="form-checkbox" />
-            <span style={{ fontWeight: 700 }}>{staffSource === "paper" ? "The hirer signed the paper booking form" : staffMode ? "The hirer has read and agrees to the conditions of use" : "I agree to the conditions of use"}<span style={{ color: "var(--gold)", marginLeft: 3 }} aria-hidden>*</span></span>
+            <span style={{ fontWeight: 700 }}>{staffSource === "paper" ? "The hirer signed the paper booking form" : staffMode ? "The hirer has read and agrees to the conditions of use" : "I agree to the conditions of use"}</span>
           </label>
           {errors.conditionsAccepted && <p className="field-error" role="alert">{errors.conditionsAccepted}</p>}
-          {!staffMode && (
-            <p style={{ fontSize: 15, marginTop: 10, color: "var(--text)" }}>
-              How we look after your details and licence:{" "}
-              <a href="/privacy" target="_blank" rel="noopener" style={{ color: "var(--navy)", textDecoration: "underline" }}>Privacy</a> (opens in a new tab)
-            </p>
-          )}
         </div>
       </div>
 
       {/* Errors */}
       {formError && (
-        <div role="alert" style={{ background: "#FEF0EE", border: "1px solid #F5C6C0", borderRadius: 12, padding: "16px 20px" }}>
-          <p style={{ fontSize: 16, fontWeight: 700, color: "#B91C1C" }}>{formError}</p>
+        <div role="alert" className="wiz-errors">
+          <p style={{ fontSize: 18, fontWeight: 700 }}>{formError}</p>
           {Object.keys(errors).length > 0 && (
-            <ul style={{ marginTop: 8, paddingLeft: 18, listStyle: "disc" }}>
+            <ul>
               {FIELD_ORDER.filter((k) => errors[k]).map((k) => (
-                <li key={k} style={{ fontSize: 15, color: "#B91C1C", marginBottom: 4 }}>{errors[k]}</li>
+                <li key={k} style={{ marginBottom: 4 }}><a href={`#field-${k}`}>{errors[k]}</a></li>
               ))}
             </ul>
           )}
           {datesTaken && (
             <button type="button" className="btn-secondary" style={{ marginTop: 12 }} onClick={() => { router.refresh(); onBack(); }}>
-              ← Choose different dates
+              Choose different dates
             </button>
           )}
         </div>
       )}
 
-      <div style={{ display: "flex", gap: 12 }}>
-        <button type="button" onClick={onBack} className="btn-secondary" style={{ flex: 1, minHeight: 52 }}>← Back</button>
-        <button type="submit" disabled={submitting} className="btn-primary btn-lg" style={{ flex: 2 }}>
-          {submitting ? "Submitting…" : "Submit booking"}
+      <div className="wiz-actions">
+        <button type="button" onClick={onBack} className="btn-secondary">Back</button>
+        <button type="submit" disabled={submitting} className="btn-primary">
+          {submitting ? "Booking…" : "Book the bus"}
         </button>
       </div>
     </form>

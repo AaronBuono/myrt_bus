@@ -142,7 +142,7 @@ Every non-production deployment (`IS_TEST_SITE` in [lib/site.ts](lib/site.ts), i
 The multi-step booking form is in [components/booking/](components/booking/):
 - `BookingWizard.tsx` — top-level client component, owns step state and collected form data
 - `Step1Dates.tsx` — `DateRangePicker` (also used by the manage page) + zone choice
-- `Step2Details.tsx` — contact, driver (licence state, "I am the driver" copies name + mobile only; the address is typed as printed on the licence, autofill off), trip, conditions checkbox; validates with the shared zod schema and shows per-field errors
+- `Step2Details.tsx` — contact, driver (licence state, "I am the driver" copies name, mobile and address and keeps them in step while ticked; the address stays editable with a hint to check it against the licence (Lions ask), autofill off), trip, conditions checkbox; validates with the shared zod schema and shows per-field errors
 - `Step3Confirmed.tsx` — confirmation screen shown after successful `POST /api/bookings`
 - `Calendar.tsx` — month grid + date helpers. `toISO()` uses **local** date parts (UTC would shift Melbourne mornings back a day)
 
@@ -170,9 +170,9 @@ Copy [`.env.local.example`](.env.local.example) to `.env.local`:
 
 ### Branding
 
-Site name "Alpine Community Bus" and URLs live in [lib/site.ts](lib/site.ts). Primary: `#002868` (dark blue), accent: `#C97B0A` (amber). Background `#F5F6F8`, borders `#DDE1EA`. Favicon/app icons (`app/favicon.ico`, `app/apple-icon.png`, `public/android-chrome-*`, `public/favicon-*`) are the Lions logo, as is `public/logo-lions.png`. The Alpine Shire logo is not used anywhere. Primary font is **DM Sans** (`var(--font-dm-sans)`).
+Site name "Alpine Community Bus" and URLs live in [lib/site.ts](lib/site.ts). Favicon/app icons (`app/favicon.ico`, `app/apple-icon.png`, `public/android-chrome-*`, `public/favicon-*`) are the Lions logo, as is `public/logo-lions.png`. The Alpine Shire logo is not used anywhere.
 
-Home page motion uses `motion` (`import { motion } from "motion/react"`) only in the client components in [components/home/Motion.tsx](components/home/Motion.tsx); the page stays a server component, the app is wrapped in `<MotionConfig reducedMotion="user">`, and CTAs are never inside an animated wrapper that hides them.
+**Public site redesign (direction "D", AJ approved 13 Dec 2026), rolled out page by page with AJ's OK at each step.** Done: header, footer, home page, booking form (`.wiz` on the BookingWizard root, public and staff; `.wiz-cal` on DateRangePicker), manage, QR and trip pages (also `.site wiz`), and the legal pages (`.site .legal-*` overrides). Styles are the "Public site, direction D" block at the end of [app/globals.css](app/globals.css): `.site` (set in `app/(public)/layout.tsx`) holds the `--d-*` colour roles (cream `#F7F2E8` ground, Lions navy `#002868`, gold `#E8B400`), rounded white cards (14px / 22px radius), `d-btn`, `d-wrap`, `d-link`; the home page uses `home-*` classes. Fonts: **Source Serif 4** headings (`var(--font-serif)`) and **Libre Franklin** text (`var(--font-franklin)`). Never use a font with a slashed zero (AJ rejected Atkinson Hyperlegible for it). No phone numbers and no em or spaced en dashes in copy (hours read "Mon to Fri, 9:00 am to 5:00 pm", `hoursLines()`). No entrance animations; press feedback only. `HOME_HERO_PHOTO` in lib/site.ts is the hero photo (null = a drawn stand-in). Staff login is in the footer. Hirer emails (confirmation, date change, cancellation, trip link) use the same look: cream ground, white rounded card, Georgia headings as the email-safe serif, navy buttons, help line in the footer; the booking PDF has a white header with a gold rule. Staff pages, staff notices and the staff invite email still use the older look and DM Sans (`var(--font-dm-sans)`).
 
 Tailwind color tokens (defined in [tailwind.config.ts](tailwind.config.ts)):
 - `brand-blue` `#002868`, `brand-amber` `#C97B0A`, `brand-gold` `#FFD700`, `brand-green` `#1B4332`, `brand-cream` `#F5F0E8`

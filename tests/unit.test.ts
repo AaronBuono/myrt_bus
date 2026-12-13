@@ -14,7 +14,7 @@ import {
   type BookingInput,
 } from "@/lib/validation/booking";
 import { generateReference, REFERENCE_ALPHABET } from "@/lib/reference";
-import { summariseHours } from "@/lib/hours";
+import { summariseHours, hoursLines } from "@/lib/hours";
 import { monthWeeks, monthBounds, shiftMonth, bookingsByDay, isMonth } from "@/lib/month-calendar";
 
 // ── Time ────────────────────────────────────────────────────
@@ -181,6 +181,15 @@ test("opening hours collapse into ranges", () => {
   assert.equal(summariseHours(hours), "Mon–Fri 9:00 am – 5:00 pm · Sat 9:00 am – 12:00 pm · Sun closed");
 });
 
+test("home page hours: plain rows, no dashes", () => {
+  const hours = [0, 1, 2, 3, 4].map((d) => ({ dayOfWeek: d, isOpen: true, openingTime: "09:00", closingTime: "17:00" }));
+  hours.push({ dayOfWeek: 6, isOpen: false, openingTime: null as unknown as string, closingTime: null as unknown as string });
+  assert.deepEqual(hoursLines(hours), [
+    { days: "Mon to Fri", text: "9:00 am to 5:00 pm" },
+    { days: "Sun", text: "Closed" },
+  ]);
+});
+
 // ── Resend (Svix) webhook signatures ────────────────────────
 
 test("Svix signature verification matches the published test vector", async () => {
@@ -262,10 +271,25 @@ test("confirmation email: change, paper booking, no charge", async () => {
   const { sampleBooking } = await import("./email-fixture.ts");
   const changed = renderBookingConfirmation({ ...sampleBooking, category: "c", amountDue: 0 }, "u", { isChange: true });
   assert.equal(changed.subject, "Booking changed: ACB-7KQ3MX");
-  assert.match(changed.text, /^YOUR BOOKING HAS BEEN CHANGED/);
+  assert.match(changed.text, /^YOUR NEW DATES ARE BOOKED/);
   assert.match(changed.text, /Cost: No charge/);
   assert.match(changed.text, /No payment required/);
   assert.match(renderBookingConfirmation({ ...sampleBooking, source: "paper" }, "u").text, /moved your paper booking/);
+});
+
+test("hirer emails: navy buttons, no amber, no phone numbers", async () => {
+  const { renderBookingConfirmation, renderTripLink, renderBookingCancelled } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const conf = renderBookingConfirmation(sampleBooking, "https://example.com/manage/t");
+  const trip = renderTripLink(sampleBooking, "https://example.com/trip/t");
+  const canc = renderBookingCancelled(sampleBooking, "staff");
+  assert.match(canc.text, /Questions\? Please contact the Alpine Community Bus team at /);
+  for (const e of [conf, trip, canc]) {
+    assert.ok(!/C97B0A/i.test(e.html), "no amber");
+    assert.ok(!/\b0\d[\d ]{7,}\b/.test(e.text), "no phone number");
+    assert.ok(!/Phone:/.test(e.text));
+  }
+  assert.match(conf.html, /background:#002868;border-radius:12px;"><a [^>]*>Change or cancel my booking/);
 });
 
 /** pdf-lib draws text as hex strings inside Flate-compressed content streams. */

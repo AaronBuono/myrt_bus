@@ -4,7 +4,7 @@ import { createManageToken } from "@/lib/tokens";
 import { melbourneToUtc, daysInclusive, fmtDateTime, fmtIsoDateShort, isoDate } from "@/lib/time";
 import { formatAuMobile, maskLicence } from "@/lib/validation/booking";
 import type { BookingData, StaffSource } from "@/lib/validation/booking";
-import { summariseHours, type HireWindows } from "@/lib/hours";
+import { hoursLines, type HireWindows } from "@/lib/hours";
 import { actorId, actorLabel, type AuditActor } from "@/lib/audit";
 import { helpAddress, type BookingEmailData } from "@/lib/email";
 
@@ -457,14 +457,14 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
           name: loc[0].bank_name as string,
           address: loc[0].street_address as string,
           phone: (loc[0].phone as string) ?? "",
-          hoursText: summariseHours(
+          hoursText: hoursLines(
             hours.map((h) => ({
               dayOfWeek: Number(h.day_of_week),
               isOpen: h.is_open as boolean,
               openingTime: h.opening_time as string | null,
               closingTime: h.closing_time as string | null,
             })),
-          ),
+          ).map((l) => `${l.days}, ${l.text}`).join("; "),
         }
       : null,
     conditions: r.conditions_content
