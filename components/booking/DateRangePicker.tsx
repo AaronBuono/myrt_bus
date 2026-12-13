@@ -101,7 +101,7 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
   const isSingleDay = selStart !== null && selEnd !== null && selStart === selEnd;
 
   return (
-    <div className="card" onMouseLeave={() => setHoverDate(null)}>
+    <div className="site wiz-cal card" onMouseLeave={() => setHoverDate(null)}>
       {/* Month nav */}
       <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 28 }}>
         <button type="button" onClick={goBack} disabled={atEarliestMonth} className="cal-nav-btn" aria-label="Previous month">
@@ -109,11 +109,11 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
             <polyline points="15 18 9 12 15 6"/>
           </svg>
         </button>
-        <div style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
-          <span style={{ textAlign: "center", fontFamily: "var(--font-heading)", fontSize: 17, fontWeight: 600, color: "var(--text)" }}>
+        <div className="cal-titles" style={{ flex: 1, display: "grid", gridTemplateColumns: "1fr 1fr", gap: 16 }}>
+          <span className="cal-title">
             {MONTH_NAMES[viewMonth]} {viewYear}
           </span>
-          <span style={{ textAlign: "center", fontFamily: "var(--font-heading)", fontSize: 17, fontWeight: 600, color: "var(--text)" }} className="cal-second-month">
+          <span className="cal-title cal-second-month">
             {MONTH_NAMES[right.month]} {right.year}
           </span>
         </div>
@@ -132,7 +132,7 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
           selStart={selStart} effectiveEnd={effectiveEnd}
           onDateClick={handleDateClick} onDateHover={handleDateHover}
         />
-        <div>
+        <div className="cal-second-wrap">
           <div className="cal-second-month-label">{MONTH_NAMES[right.month]} {right.year}</div>
           <MonthGrid
             year={right.year} month={right.month} todayISO={todayISO}
@@ -147,45 +147,44 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
       <div style={{ marginTop: 20, paddingTop: 16, borderTop: "1px solid var(--border-light)", display: "flex", alignItems: "center", gap: 16 }}>
         <div style={{ display: "flex", flex: 1, gap: 20 }}>
           <div>
-            <p style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 3 }}>Pick-up</p>
-            <p style={{ fontSize: 16, fontWeight: 600, color: firstDate ? "var(--text)" : "var(--border)" }}>
-              {firstDate ? fmtDateShort(firstDate) : "—"}
+            <p className="cal-sum-label">Pick-up</p>
+            <p className="cal-sum-value">
+              {firstDate ? fmtDateShort(firstDate) : "Not chosen"}
             </p>
           </div>
           {!isSingleDay && (
             <>
-              <div style={{ display: "flex", alignItems: "center", color: "var(--border)", fontSize: 18 }}>→</div>
               <div>
-                <p style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 3 }}>Return</p>
-                <p style={{ fontSize: 16, fontWeight: 600, color: selEnd ? "var(--text)" : selStart ? "var(--amber-text)" : "var(--border)", fontStyle: !selEnd && selStart ? "italic" : "normal" }}>
-                  {selEnd && lastDate ? fmtDateShort(lastDate) : selStart ? "Select return date…" : "—"}
+                <p className="cal-sum-label">Return</p>
+                <p className="cal-sum-value">
+                  {selEnd && lastDate ? fmtDateShort(lastDate) : "Not chosen"}
                 </p>
               </div>
             </>
           )}
           {isSingleDay && (
             <div>
-              <p style={{ fontSize: 12, fontWeight: 700, color: "var(--muted)", letterSpacing: "0.1em", textTransform: "uppercase", marginBottom: 3 }}>Duration</p>
-              <p style={{ fontSize: 16, fontWeight: 600, color: "var(--text)" }}>1 day</p>
+              <p className="cal-sum-label">How long</p>
+              <p className="cal-sum-value">1 day</p>
             </div>
           )}
         </div>
         {selStart && (
-          <button type="button" onClick={clearRange} style={{ fontSize: 14, color: "var(--muted)", background: "none", border: "none", cursor: "pointer", padding: "8px 10px" }}>
-            Clear
+          <button type="button" onClick={clearRange} style={{ fontSize: 17, fontWeight: 600, color: "var(--navy)", textDecoration: "underline", background: "none", border: "none", cursor: "pointer", padding: "10px 4px", minHeight: 44 }}>
+            Clear dates
           </button>
         )}
       </div>
 
       {/* Hint text */}
       <div style={{ textAlign: "center", marginTop: 12, minHeight: 20 }}>
-        {closedNotice && <p role="alert" style={{ fontSize: 15, fontWeight: 600, color: "#B91C1C" }}>{closedNotice}</p>}
-        {!closedNotice && !selStart && <p style={{ fontSize: 14, color: "var(--muted)" }}>Tap a date to set your pick-up day, then tap again for your return</p>}
-        {!closedNotice && selStart && !selEnd && <p style={{ fontSize: 14, fontWeight: 600, color: "var(--amber-text)" }}>Now select your return date (tap the same day again for a one-day hire)</p>}
+        {closedNotice && <p role="alert" className="cal-hint" style={{ fontWeight: 600, color: "#A61B1B" }}>{closedNotice}</p>}
+        {!closedNotice && !selStart && <p className="cal-hint">Tap your pick-up day first.</p>}
+        {!closedNotice && selStart && !selEnd && <p className="cal-hint now">Now tap your return day. For one day only, tap the same day again.</p>}
       </div>
 
       {closedWeekdays.length > 0 && (
-        <p style={{ textAlign: "center", fontSize: 14, color: "var(--muted)", marginTop: 8 }}>
+        <p className="cal-key" style={{ textAlign: "center", marginTop: 8 }}>
           No pick-ups on {closedWeekdays.map((d) => DAY_NAMES[d]).join(" or ")}. Returns any day.
         </p>
       )}
@@ -193,11 +192,10 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
       {/* Legend */}
       <div style={{ display: "flex", justifyContent: "center", gap: 20, marginTop: 16, paddingTop: 14, borderTop: "1px solid var(--border-light)", flexWrap: "wrap" }}>
         {([
-          { swatch: { width: 14, height: 14, borderRadius: "50%", background: "var(--navy)", display: "inline-block" }, label: "Selected" },
-          { swatch: { width: 14, height: 14, borderRadius: 3, background: "var(--navy-tint)", border: "1px solid #C0CFE8", display: "inline-block" }, label: "Range" },
-          { swatch: { width: 14, height: 14, borderRadius: 3, background: "#FEF0EE", border: "1px solid #F5C6C0", display: "inline-block" }, label: "Unavailable" },
+          { swatch: { width: 18, height: 18, borderRadius: "50%", background: "var(--navy)", display: "inline-block" }, label: "Your days" },
+          { swatch: { width: 18, height: 18, borderRadius: 4, background: "#E4DED2", border: "1px solid #C9C0AE", display: "inline-block" }, label: "Already booked" },
         ] as Array<{ swatch: React.CSSProperties; label: string }>).map(({ swatch, label }) => (
-          <span key={label} style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--muted)" }}>
+          <span key={label} className="cal-key" style={{ display: "flex", alignItems: "center", gap: 8 }}>
             <span style={swatch} />{label}
           </span>
         ))}

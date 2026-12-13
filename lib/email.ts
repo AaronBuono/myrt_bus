@@ -34,24 +34,37 @@ export function esc(s: unknown): string {
     .replace(/'/g, "&#39;");
 }
 
+// Direction D (13 Dec 2026): cream ground, white rounded card, Lions navy, gold accents, a serif heading
+// (Georgia stands in for the site's Source Serif 4, which email clients can't load), Arial text.
 const NAVY = "#002868";
-const AMBER = "#C97B0A";
+const INK = "#1D1B16";
+const INK2 = "#514C42";
+const CREAM = "#F7F2E8";
+const LINE = "#DDD3C0";
+const GOLD_TINT = "#FFF6D6";
+const SERIF = "Georgia,'Times New Roman',serif";
 
-function layout(title: string, bodyHtml: string): string {
+function layout(title: string, bodyHtml: string, help: string | null = null): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${esc(title)}</title></head>
-<body style="margin:0;padding:0;background:#F5F6F8;font-family:Arial,Helvetica,sans-serif;color:#1A1A1A;">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#F5F6F8;padding:24px 12px;">
+<body style="margin:0;padding:0;background:${CREAM};font-family:Arial,Helvetica,sans-serif;color:${INK};">
+  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${CREAM};padding:24px 12px;">
     <tr><td align="center">
-      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;background:#ffffff;border:1px solid #DDE1EA;border-radius:12px;overflow:hidden;">
-        <tr><td style="background:${NAVY};padding:20px 28px;">
-          <p style="margin:0;font-size:20px;font-weight:bold;color:#ffffff;">${esc(SITE_NAME)}</p>
-          <p style="margin:4px 0 0;font-size:13px;color:#C7D2E8;">Operated by the ${esc(OPERATOR_NAME)}</p>
+      <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:600px;">
+        <tr><td style="padding:0 4px 16px;">
+          <table role="presentation" cellpadding="0" cellspacing="0"><tr>
+            <td style="padding-right:12px;vertical-align:middle;"><img src="${SITE_URL}/logo-lions.png" width="44" height="44" alt="" style="display:block;border:0;"></td>
+            <td style="vertical-align:middle;">
+              <p style="margin:0;font-size:18px;font-weight:bold;color:${NAVY};">${esc(SITE_NAME)}</p>
+              <p style="margin:2px 0 0;font-size:15px;color:${INK2};">${esc(OPERATOR_NAME)}</p>
+            </td>
+          </tr></table>
         </td></tr>
-        <tr><td style="padding:28px;font-size:16px;line-height:1.6;">
+        <tr><td style="background:#ffffff;border:1px solid ${LINE};border-radius:16px;padding:28px 24px;font-size:17px;line-height:1.55;">
           ${bodyHtml}
         </td></tr>
-        <tr><td style="padding:16px 28px;border-top:1px solid #DDE1EA;font-size:13px;color:#5E6470;">
+        <tr><td style="padding:16px 4px;font-size:15px;line-height:1.5;color:${INK2};">
+          ${help ? `Questions? Please contact ${esc(HELP_TEAM)} at <a href="mailto:${esc(help)}" style="color:${NAVY};font-weight:bold;">${esc(help)}</a>.<br>` : ""}
           <a href="${SITE_URL}" style="color:${NAVY};">${esc(SITE_URL.replace(/^https?:\/\//, ""))}</a>
         </td></tr>
       </table>
@@ -60,22 +73,30 @@ function layout(title: string, bodyHtml: string): string {
 </body></html>`;
 }
 
-function button(href: string, label: string, color = NAVY): string {
-  return `<p style="margin:24px 0;"><a href="${esc(href)}" style="display:inline-block;padding:14px 24px;background:${color};color:#ffffff;text-decoration:none;border-radius:8px;font-weight:bold;font-size:16px;">${esc(label)}</a></p>`;
+const heading1 = (t: string) => `<h1 style="font-family:${SERIF};font-size:28px;line-height:1.15;font-weight:bold;margin:0 0 12px;color:${INK};">${esc(t)}</h1>`;
+
+/** A table-cell button: renders as a solid block in Outlook too. */
+function button(href: string, label: string): string {
+  return `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:24px 0;"><tr>
+    <td style="background:${NAVY};border-radius:12px;"><a href="${esc(href)}" style="display:inline-block;padding:16px 28px;color:#ffffff;text-decoration:none;font-weight:bold;font-size:18px;font-family:Arial,Helvetica,sans-serif;">${esc(label)}</a></td>
+  </tr></table>`;
 }
 
+/** Label above value: reads on a narrow phone without wrapping dates. */
 function detailRows(rows: Array<[string, string]>): string {
   return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse;margin:16px 0;">
     ${rows
       .map(
-        ([k, v]) => `<tr>
-          <td width="140" style="width:140px;padding:8px 12px 8px 0;border-bottom:1px solid #F0F1F4;font-size:14px;color:#5E6470;vertical-align:top;">${esc(k)}</td>
-          <td style="padding:8px 0;border-bottom:1px solid #F0F1F4;font-size:15px;font-weight:bold;vertical-align:top;">${esc(v).replace(/\n/g, "<br>")}</td>
-        </tr>`,
+        ([k, v]) => `<tr><td style="padding:10px 0;border-bottom:1px solid ${LINE};">
+          <span style="display:block;font-size:15px;color:${INK2};">${esc(k)}</span>
+          <span style="display:block;font-size:17px;font-weight:bold;color:${INK};">${esc(v).replace(/\n/g, "<br>")}</span>
+        </td></tr>`,
       )
       .join("")}
   </table>`;
 }
+
+const noteBox = (t: string) => `<p style="margin:0;padding:14px 16px;background:${GOLD_TINT};border:1px solid #E9D9A0;border-radius:12px;font-weight:bold;">${esc(t)}</p>`;
 
 function textRows(rows: Array<[string, string]>): string {
   return rows.map(([k, v]) => `${k}: ${v.replace(/\n/g, "\n  ")}`).join("\n");
@@ -259,12 +280,13 @@ function driverRows(dr: BookingEmailDriver): Rows {
   return rows;
 }
 
-const h2 = (t: string) => `<h2 style="font-size:17px;margin:24px 0 0;color:${NAVY};">${esc(t)}</h2>`;
+const h2 = (t: string) => `<h2 style="font-family:${SERIF};font-size:21px;font-weight:bold;margin:28px 0 0;color:${INK};">${esc(t)}</h2>`;
 
 function locationBlock(d: BookingEmailData): { html: string; text: string } {
   const loc = d.pickupLocation;
   if (!loc) return { html: "", text: "" };
-  const lines = [loc.name, loc.address, loc.phone ? `Phone ${loc.phone}` : "", `Hours: ${loc.hoursText}`].filter(Boolean);
+  // No phone number: email is the only contact (AJ, 12 Dec). Hours one group per line, no dashes.
+  const lines = [loc.name, loc.address, ...(loc.hoursText ? ["Open:", ...loc.hoursText.split("; ")] : [])];
   const bus = [`${BUS_PARKING.name}, ${BUS_PARKING.address}`];
   return {
     html: `${h2("Where to pick up the key")}
@@ -319,7 +341,7 @@ export function renderBookingConfirmation(
   manageUrl: string,
   opts: { isChange?: boolean; hasPdf?: boolean } = {},
 ): { subject: string; html: string; text: string } {
-  const heading = opts.isChange ? "Your booking has been changed" : "Your booking is confirmed";
+  const heading = opts.isChange ? "Your new dates are booked" : "You're booked";
   const intro = opts.isChange
     ? "Your new dates are confirmed. This email replaces your previous confirmation: the old reference and link no longer work."
     : d.source === "paper"
@@ -333,17 +355,17 @@ export function renderBookingConfirmation(
 
   const html = layout(
     `${heading}: ${d.reference}`,
-    `<h1 style="font-size:22px;margin:0 0 8px;color:${NAVY};">${esc(heading)}</h1>
+    `${heading1(heading)}
      <p style="margin:0 0 8px;">Hi ${esc(d.contactName)},</p>
      <p style="margin:0;">${esc(intro)}</p>
      ${detailRows(pickupRows(d))}
-     <p style="margin:0;padding:12px 16px;background:#FEF7E6;border-radius:8px;font-weight:bold;">${esc(paymentLine(d))}</p>
+     ${noteBox(paymentLine(d))}
      ${loc.html}
      ${h2("Need to change or cancel?")}
-     <p style="margin:8px 0 0;">Use your private link below. Don't share it; anyone with it can change this booking.</p>
-     ${button(manageUrl, "Manage my booking", AMBER)}
-     ${attached ? `<p style="margin:0 0 8px;font-size:15px;">${esc(attached)}</p>` : ""}
-     ${help ? `<p style="margin:0;font-size:15px;">Questions about your booking? Please contact ${HELP_TEAM} at <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
+     <p style="margin:8px 0 0;">Use your private link below. Please don't share it: anyone with it can change this booking.</p>
+     ${button(manageUrl, "Change or cancel my booking")}
+     ${attached ? `<p style="margin:0;font-size:16px;color:${INK2};">${esc(attached)}</p>` : ""}`,
+    d.replyTo,
   );
 
   const text = [
@@ -384,7 +406,8 @@ export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: st
   });
 }
 
-export async function sendBookingCancelled(d: BookingEmailData, by: "customer" | "staff") {
+/** Built without sending, for tests and previews. */
+export function renderBookingCancelled(d: BookingEmailData, by: "customer" | "staff"): { subject: string; html: string; text: string } {
   const intro =
     by === "customer"
       ? "As requested, your booking has been cancelled."
@@ -394,20 +417,27 @@ export async function sendBookingCancelled(d: BookingEmailData, by: "customer" |
     ["Was picking up", d.pickupText],
     ["Was returning", d.returnText],
   ];
+  const help = d.replyTo ? `Questions? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
   const html = layout(
     `Booking cancelled: ${d.reference}`,
-    `<h1 style="font-size:22px;margin:0 0 8px;color:${NAVY};">Booking cancelled</h1>
+    `${heading1("Booking cancelled")}
      <p style="margin:0 0 8px;">Hi ${esc(d.contactName)},</p>
      <p style="margin:0;">${esc(intro)}</p>
      ${detailRows(rows)}
      <p style="margin:0;">The bus is now free for others on these dates. You're welcome to book again any time.</p>
      ${button(`${SITE_URL}/book`, "Make a new booking")}`,
+    d.replyTo,
   );
-  const text = [`BOOKING CANCELLED`, "", `Hi ${d.contactName},`, intro, "", textRows(rows), "", `Make a new booking: ${SITE_URL}/book`].join("\n");
+  const text = [`BOOKING CANCELLED`, "", `Hi ${d.contactName},`, intro, "", textRows(rows), "", `Make a new booking: ${SITE_URL}/book`, help].filter(Boolean).join("\n");
+  return { subject: `Booking cancelled: ${d.reference}`, html, text };
+}
+
+export async function sendBookingCancelled(d: BookingEmailData, by: "customer" | "staff") {
+  const { subject, html, text } = renderBookingCancelled(d, by);
   await sendEmail({
     kind: "booking_cancelled",
     to: d.contactEmail,
-    subject: `Booking cancelled: ${d.reference}`,
+    subject,
     html,
     text,
     bookingId: d.bookingId,
@@ -429,14 +459,14 @@ export function renderTripLink(d: BookingEmailData, tripUrl: string): { subject:
   const help = d.replyTo ? `Problem checking in? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
   const html = layout(
     subject,
-    `<h1 style="font-size:22px;margin:0 0 8px;color:${NAVY};">You have the keys</h1>
+    `${heading1("You have the keys")}
      <p style="margin:0 0 8px;">Hi ${esc(d.contactName)},</p>
      <p style="margin:0;">Before you drive off, please check the bus in. It takes about 3 minutes.</p>
-     <ol style="margin:12px 0;padding-left:22px;">${steps.map((s) => `<li style="margin:4px 0;">${esc(s)}</li>`).join("")}</ol>
-     ${button(tripUrl, "Check in now", AMBER)}
-     <p style="margin:0 0 8px;font-size:15px;">${esc(note)}</p>
-     <p style="margin:0 0 8px;font-size:15px;">No email to hand? Scan the QR code inside the bus and enter your reference <strong>${esc(d.reference)}</strong>.</p>
-     ${help ? `<p style="margin:0;font-size:15px;">Problem checking in? Please contact ${HELP_TEAM} at <a href="mailto:${esc(d.replyTo)}" style="color:${NAVY};font-weight:bold;">${esc(d.replyTo)}</a>.</p>` : ""}`,
+     <ol style="margin:12px 0;padding-left:22px;">${steps.map((s) => `<li style="margin:6px 0;">${esc(s)}</li>`).join("")}</ol>
+     ${button(tripUrl, "Check in now")}
+     <p style="margin:0 0 10px;font-size:16px;color:${INK2};">${esc(note)}</p>
+     <p style="margin:0;font-size:16px;color:${INK2};">No email to hand? Scan the QR code inside the bus and enter your reference <strong style="color:${INK};white-space:nowrap;">${esc(d.reference)}</strong>.</p>`,
+    d.replyTo,
   );
   const text = [
     "YOU HAVE THE KEYS",
@@ -529,7 +559,7 @@ export function renderStaffNotice(
   ];
   const html = layout(
     subject,
-    `<h1 style="font-size:20px;margin:0 0 8px;color:${NAVY};">${esc(heading)}</h1>
+    `${heading1(heading)}
      ${note ? `<p style="margin:0;">${esc(note)}</p>` : ""}
      ${detailRows(rows)}
      ${button(adminUrl, "Open in admin")}

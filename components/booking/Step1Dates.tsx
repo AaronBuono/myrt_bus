@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import type { PricingZone } from "@/lib/queries/home";
 import DateRangePicker from "./DateRangePicker";
 
@@ -23,57 +24,63 @@ export default function Step1Dates({
   const estimate = selectedZone && days > 0
     ? selectedZone.ratePerDay * days
     : null;
-  const canContinue = days > 0 && zoneId !== "";
+  const [problem, setProblem] = useState<string | null>(null);
+
+  function next() {
+    if (days === 0) { setProblem("Choose your pick-up and return days on the calendar first."); return; }
+    if (zoneId === "") { setProblem("Choose where you're going."); return; }
+    setProblem(null);
+    onNext();
+  }
 
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 28 }}>
+      <section aria-labelledby="dates-title">
+        <h2 id="dates-title" className="wiz-h2">When do you need the bus?</h2>
+        <p className="wiz-sub">Tap your pick-up day, then your return day.</p>
+        <DateRangePicker
+          unavailableDates={unavailableDates}
+          closedWeekdays={closedWeekdays}
+          selectedDates={selectedDates}
+          setSelectedDates={(d) => { setSelectedDates(d); setProblem(null); }}
+        />
+      </section>
 
-      <DateRangePicker
-        unavailableDates={unavailableDates}
-        closedWeekdays={closedWeekdays}
-        selectedDates={selectedDates}
-        setSelectedDates={setSelectedDates}
-      />
-
-      {/* Zone + estimate + continue */}
-      <div className="zone-estimate-grid">
-        <div>
-          <p style={{ fontSize: 14, fontWeight: 700, color: "var(--text)", marginBottom: 10, textTransform: "uppercase", letterSpacing: "0.07em" }}>Select destination zone</p>
-          <div style={{ display: "flex", flexDirection: "column", gap: 8 }}>
-            {zones.map((z) => (
-              <button type="button" key={z.id} onClick={() => setZoneId(z.id)} aria-pressed={zoneId === z.id} className={`zone-btn${zoneId === z.id ? " zone-btn-active" : ""}`}>
-                <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
-                  <div style={{ minWidth: 0, textAlign: "left" }}>
-                    <p style={{ fontWeight: 700, fontSize: 16, color: "var(--text)", lineHeight: 1.2 }}>{z.zoneName}</p>
-                    {z.examples && <p style={{ fontSize: 14, color: "var(--muted)", marginTop: 2 }}>{z.examples}</p>}
-                  </div>
-                  <p style={{ fontSize: 16, fontWeight: 700, color: zoneId === z.id ? "var(--navy)" : "var(--muted)", whiteSpace: "nowrap", flexShrink: 0 }}>
-                    ${z.ratePerDay}<span style={{ fontSize: 13, fontWeight: 400, color: "var(--muted)" }}>/day</span>
-                  </p>
-                </div>
-              </button>
-            ))}
-          </div>
+      <section aria-labelledby="zone-title">
+        <h2 id="zone-title" className="wiz-h2">Where are you going?</h2>
+        <p className="wiz-sub">The price is per day and depends on how far you go.</p>
+        <div className="wiz-zones" role="radiogroup" aria-labelledby="zone-title">
+          {zones.map((z) => (
+            <button type="button" key={z.id} role="radio" aria-checked={zoneId === z.id}
+              onClick={() => { setZoneId(z.id); setProblem(null); }}
+              className={`zone-btn${zoneId === z.id ? " zone-btn-active" : ""}`}>
+              <span className="zone-dot" aria-hidden="true" />
+              <span>
+                <span className="zone-name">{z.zoneName}</span>
+                {z.examples && <span className="zone-eg">{z.examples}</span>}
+              </span>
+              <span className="zone-rate">${z.ratePerDay} <small>a day</small></span>
+            </button>
+          ))}
         </div>
+      </section>
 
-        <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-          <div className={`estimate-box${estimate !== null ? " estimate-box-active" : ""}`}>
-            {estimate !== null ? (
-              <>
-                <p style={{ fontSize: 14, color: "var(--muted)", marginBottom: 4 }}>Estimated amount due at pickup</p>
-                <p style={{ fontSize: 36, fontFamily: "var(--font-heading)", fontWeight: 700, color: "var(--navy)", lineHeight: 1 }}>${estimate}</p>
-                <p style={{ fontSize: 14, color: "var(--muted)", marginTop: 6 }}>{days} day{days !== 1 ? "s" : ""} · {selectedZone?.zoneName}</p>
-              </>
-            ) : (
-              <p style={{ fontSize: 14, color: "var(--muted)", padding: "8px 0" }}>Select dates and a zone to see your estimate</p>
-            )}
-          </div>
-          <button type="button" disabled={!canContinue} onClick={onNext} className="btn-primary btn-lg" style={{ width: "100%" }}>
-            {days === 0 ? "Pick your dates" : zoneId === "" ? "Choose a destination zone" : "Continue →"}
-          </button>
+      {estimate !== null && (
+        <div className="wiz-total" aria-live="polite">
+          <span>
+            <span style={{ display: "block", fontWeight: 600 }}>Estimated cost</span>
+            <span style={{ color: "var(--d-ink-2)", fontSize: 17 }}>
+              {days} day{days !== 1 ? "s" : ""}, {selectedZone?.zoneName}. Paid when you pick up the key.
+            </span>
+          </span>
+          <span className="amt">${estimate}</span>
         </div>
+      )}
+
+      <div>
+        {problem && <p role="alert" className="wiz-problem" style={{ marginBottom: 12 }}>{problem}</p>}
+        <button type="button" onClick={next} className="btn-primary" style={{ width: "100%" }}>Continue</button>
       </div>
-
     </div>
   );
 }

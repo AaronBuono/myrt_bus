@@ -1,10 +1,13 @@
 import type { Metadata, Viewport } from "next";
-import { DM_Sans } from "next/font/google";
+import { DM_Sans, Source_Serif_4, Libre_Franklin } from "next/font/google";
 import "./globals.css";
 import MotionProvider from "@/components/MotionProvider";
 import { SITE_NAME, SITE_URL, SITE_DESCRIPTION, IS_TEST_SITE } from "@/lib/site";
 
 const dmSans = DM_Sans({ subsets: ["latin"], variable: "--font-dm-sans" });
+// Public site (direction D, 13 Dec 2026): serif headings, plain sans body. Neither has a slashed zero.
+const serif = Source_Serif_4({ subsets: ["latin"], weight: ["400", "600", "700"], variable: "--font-serif" });
+const sans = Libre_Franklin({ subsets: ["latin"], weight: ["400", "500", "600", "700"], variable: "--font-franklin" });
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -34,7 +37,7 @@ export default function RootLayout({
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en-AU" className={dmSans.variable}>
+    <html lang="en-AU" className={`${dmSans.variable} ${serif.variable} ${sans.variable}`}>
       <body>
         {IS_TEST_SITE && (
           <div role="note" className="bg-red-700 text-white text-center font-bold px-4 py-2" style={{ fontSize: 16 }}>

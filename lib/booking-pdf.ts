@@ -7,9 +7,10 @@ import type { BookingEmailData } from "@/lib/email";
 import { SITE_NAME, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION } from "@/lib/site";
 
 const NAVY = rgb(0, 0x28 / 255, 0x68 / 255);
-const GREY = rgb(0x5e / 255, 0x64 / 255, 0x70 / 255);
-const LINE = rgb(0xdd / 255, 0xe1 / 255, 0xea / 255);
-const TINT = rgb(0xfe / 255, 0xf7 / 255, 0xe6 / 255);
+const GREY = rgb(0x51 / 255, 0x4c / 255, 0x42 / 255);
+const LINE = rgb(0xdd / 255, 0xd3 / 255, 0xc0 / 255);
+const TINT = rgb(0xff / 255, 0xf6 / 255, 0xd6 / 255);
+const GOLD = rgb(0xe8 / 255, 0xb4 / 255, 0);
 const BLACK = rgb(0.1, 0.1, 0.1);
 
 const A4: [number, number] = [595.28, 841.89];
@@ -84,9 +85,10 @@ class Writer {
 
   header(title: string, subtitle: string) {
     const h = 78;
-    this.page.drawRectangle({ x: 0, y: A4[1] - h, width: A4[0], height: h, color: NAVY });
-    this.page.drawText(pdfSafe(SITE_NAME), { x: MARGIN, y: A4[1] - 36, size: 18, font: this.bold, color: rgb(1, 1, 1) });
-    this.page.drawText(pdfSafe(`Operated by the ${OPERATOR_NAME}`), { x: MARGIN, y: A4[1] - 56, size: 10, font: this.font, color: rgb(0.78, 0.82, 0.91) });
+    // Direction D: plain white page, navy name, a thin gold rule under it (no solid band).
+    this.page.drawText(pdfSafe(SITE_NAME), { x: MARGIN, y: A4[1] - 40, size: 18, font: this.bold, color: NAVY });
+    this.page.drawText(pdfSafe(`Operated by the ${OPERATOR_NAME}`), { x: MARGIN, y: A4[1] - 58, size: 10, font: this.font, color: GREY });
+    this.page.drawRectangle({ x: MARGIN, y: A4[1] - h, width: this.width, height: 2, color: GOLD });
     this.y = A4[1] - h - 34;
     this.page.drawText(pdfSafe(title), { x: MARGIN, y: this.y, size: 20, font: this.bold, color: NAVY });
     this.y -= 20;
@@ -195,7 +197,7 @@ export async function renderBookingPdf(
     w.rows([
       ["Where", `${loc.name}\n${loc.address}`],
       ...(loc.phone ? [["Phone", loc.phone] as [string, string]] : []),
-      ["Opening hours", loc.hoursText.replace(/ · /g, "\n")],
+      ["Opening hours", loc.hoursText.replace(/; /g, "\n")],
       ["Bus parked at", `${BUS_PARKING.name}\n${BUS_PARKING.address}`],
       ["Return", RETURN_INSTRUCTION],
     ]);

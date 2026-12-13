@@ -17,10 +17,10 @@ export const metadata: Metadata = {
 
 function Notice({ title, children }: { title: string; children: React.ReactNode }) {
   return (
-    <div className="card" style={{ textAlign: "center", padding: "48px 24px" }}>
-      <h1 style={{ fontFamily: "var(--font-heading)", fontSize: 26, fontWeight: 700, color: "var(--text)", marginBottom: 12 }}>{title}</h1>
-      <div style={{ fontSize: 16, color: "var(--muted)", lineHeight: 1.7, maxWidth: 480, margin: "0 auto" }}>{children}</div>
-      <Link href="/" className="btn-secondary" style={{ display: "inline-block", marginTop: 24 }}>Back to home</Link>
+    <div className="card" style={{ textAlign: "center", padding: "40px 24px" }}>
+      <h1 style={{ fontSize: 32, lineHeight: 1.15, marginBottom: 12 }}>{title}</h1>
+      <div style={{ color: "var(--d-ink-2)", maxWidth: 480, margin: "0 auto" }}>{children}</div>
+      <Link href="/" className="btn-secondary" style={{ marginTop: 24 }}>Back to the home page</Link>
     </div>
   );
 }
@@ -33,7 +33,7 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
 
   if (!booking) {
     return (
-      <div style={{ maxWidth: 640, margin: "0 auto", padding: "40px 20px 64px" }}>
+      <div className="site wiz"><div className="wiz-body">
         <Notice title={allowed ? "This link no longer works" : "Too many attempts"}>
           {allowed ? (
             <p>
@@ -44,7 +44,7 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
             <p>Please wait a few minutes and try again.</p>
           )}
         </Notice>
-      </div>
+      </div></div>
     );
   }
 
@@ -63,12 +63,14 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
   }
 
   return (
-    <div>
-      <div className="bg-brand-blue px-6 py-8 text-center">
-        <h1 className="text-3xl font-bold text-white mb-1">Manage your booking</h1>
-        <p className="text-white/80 text-base">Change your dates or cancel. Keep this link private.</p>
+    <div className="site wiz">
+      <div className="wiz-body" style={{ paddingBottom: 0 }}>
+        <div className="wiz-head" style={{ paddingTop: 4 }}>
+          <h1>Your booking</h1>
+          <p>Change your dates or cancel. Please keep this link private.</p>
+        </div>
       </div>
-      <div style={{ maxWidth: 900, margin: "0 auto", padding: "32px 20px 64px" }}>
+      <div className="wiz-body">
         <ManageBooking
           token={token}
           booking={booking}

@@ -15,7 +15,6 @@ export default function LegalPage({ title, intro, helpEmail, children }: {
       </nav>
       <div className="legal-grid">
         <article className="legal-body">
-          <p className="legal-eyebrow">Legal</p>
           <h1>{title}</h1>
           {intro && <div className="legal-intro">{intro}</div>}
           {children}
