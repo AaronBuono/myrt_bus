@@ -19,7 +19,8 @@ import {
 import TimeSelect from "./TimeSelect";
 import { pickupWindow, hireWindowError, type HireWindows } from "@/lib/hours";
 import type { StaffSource } from "@/lib/validation/booking";
-import { normaliseCustomerCode, type Category } from "@/lib/category";
+import { normaliseCustomerCode, rateFor, type Category } from "@/lib/category";
+import { daysInclusive } from "@/lib/time";
 
 function SectionHeader({ title }: { title: string }) {
   return <h2 className="wiz-h2" style={{ marginBottom: 18 }}>{title}</h2>;
@@ -168,6 +169,17 @@ export default function Step2Details({
       setCodeChecking(false);
     }
   }
+
+  // What the booking will cost, worked out the same way as createBooking(): the category's day
+  // rate x days, inclusive. Without a checked code it's the standard (Cat B) rate.
+  const hireDays = startDate && endDate ? daysInclusive(startDate, endDate) : 0;
+  const totalCategory: Category = codeOrg?.category ?? "b";
+  const total = zone ? rateFor(totalCategory, zone) * hireDays : null;
+  const totalNote = totalCategory === "c"
+    ? "No charge."
+    : codeOrg?.isInvoicedOrg
+      ? `${codeOrg.name} will be invoiced. Nothing to pay at pick-up.`
+      : `${staffMode ? "The hirer pays" : "Paid"} at WAW when ${staffMode ? "they pick" : "you pick"} up the key.`;
 
   const codeHint = (() => {
     if (!codeOrg) return null;
@@ -510,6 +522,19 @@ export default function Step2Details({
               Choose different dates
             </button>
           )}
+        </div>
+      )}
+
+      {total !== null && (
+        <div className="wiz-total" aria-live="polite" id="booking-total">
+          <span>
+            <span style={{ display: "block", fontWeight: 600 }}>{staffMode ? "The hirer will owe" : "You will owe"}</span>
+            <span style={{ color: "var(--d-ink-2)", fontSize: 17 }}>
+              {hireDays} day{hireDays !== 1 ? "s" : ""}, {zone?.zoneName}
+              {totalCategory === "a" ? ", community rate" : ""}. {totalNote}
+            </span>
+          </span>
+          <span className="amt">${total}</span>
         </div>
       )}
 
