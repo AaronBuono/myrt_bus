@@ -7,6 +7,7 @@ import type { BookingData, StaffSource } from "@/lib/validation/booking";
 import { hoursLines, type HireWindows } from "@/lib/hours";
 import { actorId, actorLabel, type AuditActor } from "@/lib/audit";
 import { helpAddress, type BookingEmailData } from "@/lib/email";
+import { normaliseCustomerCode, rateFor, type Category } from "@/lib/category";
 
 type Row = Record<string, unknown>;
 
@@ -35,26 +36,31 @@ export async function getUnavailableDates(excludeBookingId: string | null = null
   return rows.map((r) => r.d as string);
 }
 
-/** Look up org by name. Returns category and whether they are invoiced. */
-export async function lookupOrganisation(name: string) {
+/** Look up an organisation by its customer code (case-insensitive). The code decides the category. */
+export async function lookupCustomerCode(code: string) {
+  const c = normaliseCustomerCode(code);
+  if (!c) return null;
   const rows = (await sql`
-    SELECT id, category, invoicing_frequency
+    SELECT id, name, category, customer_code, invoicing_frequency
     FROM organisations
-    WHERE LOWER(name) = LOWER(${name.trim()})
+    WHERE customer_code IS NOT NULL AND UPPER(customer_code) = ${c}
     LIMIT 1
   `) as Row[];
   if (!rows[0]) return null;
   return {
     id: rows[0].id as string,
-    category: rows[0].category as "a" | "c",
+    name: rows[0].name as string,
+    code: rows[0].customer_code as string,
+    category: rows[0].category as Category,
     isInvoicedOrg: rows[0].invoicing_frequency !== null,
   };
 }
+export type CustomerCodeOrg = NonNullable<Awaited<ReturnType<typeof lookupCustomerCode>>>;
 
 /** Fetch current pricing snapshot */
 export async function getPricingSnapshot() {
   const [zones, settings] = await Promise.all([
-    sql`SELECT id, zone_name, examples, rate_per_day, display_order
+    sql`SELECT id, zone_name, examples, rate_a, rate_b, display_order
         FROM pricing_zones ORDER BY display_order ASC` as Promise<Row[]>,
 
     sql`SELECT additional_day_rate FROM system_settings LIMIT 1` as Promise<Row[]>,
@@ -64,7 +70,8 @@ export async function getPricingSnapshot() {
       id: r.id as string,
       zoneName: r.zone_name as string,
       examples: r.examples as string | null,
-      ratePerDay: Number(r.rate_per_day),
+      rateA: Number(r.rate_a),
+      rateB: Number(r.rate_b),
       displayOrder: Number(r.display_order),
     })),
     additionalDayRate: Number(settings[0]?.additional_day_rate ?? 68),
@@ -91,7 +98,8 @@ export interface CreatedBooking {
   reference: string;
   token: string;
   amountDue: number;
-  category: "a" | "c";
+  category: Category;
+  customerCode: string | null;
   isInvoicedOrg: boolean;
   zoneName: string;
 }
@@ -104,20 +112,25 @@ export interface CreatedBooking {
 export async function createBooking(
   d: BookingData,
   ctx: {
-    zone: { id: string; zoneName: string; ratePerDay: number };
+    zone: { id: string; zoneName: string; rateA: number; rateB: number };
     additionalDayRate: number;
-    org: { id: string; category: "a" | "c"; isInvoicedOrg: boolean } | null;
+    /** The organisation whose customer code was entered; null = no code (Cat B). */
+    org: CustomerCodeOrg | null;
     conditionsId: string;
     staff?: { userId: string; label: string; source: StaffSource; noSmartphone?: boolean };
   },
 ): Promise<CreatedBooking> {
-  const category = ctx.org?.category ?? "a";
+  const category: Category = ctx.org?.category ?? "b";
   const isInvoicedOrg = ctx.org?.isInvoicedOrg ?? false;
   const days = daysInclusive(d.startDate, d.endDate);
-  const amountDue = category === "c" ? 0 : ctx.zone.ratePerDay * days;
+  const ratePerDay = rateFor(category, ctx.zone);
+  const amountDue = ratePerDay * days;
+  // With a code, the organisation's own name is used, so invoices group under one spelling.
+  const organisationName = ctx.org?.name ?? d.organisation;
+  const customerCode = ctx.org?.code ?? null;
   const pickupAt = melbourneToUtc(d.startDate, d.pickupTime).toISOString();
   const returnAt = melbourneToUtc(d.endDate, d.returnTime).toISOString();
-  const bookerName = d.organisation ?? d.contactName;
+  const bookerName = organisationName ?? d.contactName;
   const additionalDrivers = JSON.stringify(d.additionalDrivers.map((a, i) => ({ ...a, position: i + 1 })));
   const source = ctx.staff?.source ?? "online";
   const actorLabel = ctx.staff?.label ?? "Customer";
@@ -130,15 +143,15 @@ export async function createBooking(
         WITH b AS (
           INSERT INTO bookings (
             reference, organisation_id, organisation_name, booker_name, contact_person, contact_phone,
-            booker_email, contact_address, category, is_invoiced_org, status,
+            booker_email, contact_address, category, customer_code, is_invoiced_org, status,
             zone_id, zone_name, rate_per_day, additional_day_rate,
             start_date, end_date, pickup_time, dropoff_time, pickup_at, return_at,
             destination, amount_due, conditions_version_id, conditions_accepted_at, manage_token_hash,
             source, created_by_user_id, on_behalf, no_smartphone
           ) VALUES (
-            ${reference}, ${ctx.org?.id ?? null}::uuid, ${d.organisation}::text, ${bookerName}, ${d.contactName}, ${d.contactMobile},
-            ${d.contactEmail}, ${d.contactAddress}, ${category}::booking_category, ${isInvoicedOrg}, 'confirmed',
-            ${ctx.zone.id}::uuid, ${ctx.zone.zoneName}, ${ctx.zone.ratePerDay}, ${ctx.additionalDayRate},
+            ${reference}, ${ctx.org?.id ?? null}::uuid, ${organisationName}::text, ${bookerName}, ${d.contactName}, ${d.contactMobile},
+            ${d.contactEmail}, ${d.contactAddress}, ${category}::booking_category, ${customerCode}::text, ${isInvoicedOrg}, 'confirmed',
+            ${ctx.zone.id}::uuid, ${ctx.zone.zoneName}, ${ratePerDay}, ${ctx.additionalDayRate},
             ${d.startDate}::date, ${d.endDate}::date, ${d.pickupTime}::time, ${d.returnTime}::time,
             ${pickupAt}::timestamptz, ${returnAt}::timestamptz,
             ${d.destination}, ${amountDue}, ${ctx.conditionsId}::uuid, NOW(), ${hash},
@@ -172,6 +185,7 @@ export async function createBooking(
         token,
         amountDue,
         category,
+        customerCode,
         isInvoicedOrg,
         zoneName: ctx.zone.zoneName,
       };
@@ -198,7 +212,7 @@ export interface ManageableBooking {
   contactName: string;
   amountDue: number;
   ratePerDay: number;
-  category: "a" | "c";
+  category: Category;
   isInvoicedOrg: boolean;
 }
 
@@ -229,7 +243,7 @@ export async function getManageableBooking(tokenHash: string): Promise<Manageabl
     contactName: r.contact_person as string,
     amountDue: Number(r.amount_due),
     ratePerDay: Number(r.rate_per_day),
-    category: r.category as "a" | "c",
+    category: r.category as Category,
     isInvoicedOrg: r.is_invoiced_org as boolean,
   };
 }
@@ -312,7 +326,7 @@ export async function modifyBookingDates(
         ), nb AS (
           INSERT INTO bookings (
             reference, organisation_id, organisation_name, booker_name, contact_person, contact_phone,
-            booker_email, contact_address, category, is_invoiced_org, status,
+            booker_email, contact_address, category, customer_code, is_invoiced_org, status,
             zone_id, zone_name, rate_per_day, additional_day_rate,
             start_date, end_date, pickup_time, dropoff_time, pickup_at, return_at,
             destination, purpose, passenger_count, amount_due,
@@ -322,7 +336,7 @@ export async function modifyBookingDates(
           )
           SELECT
             ${reference}, organisation_id, organisation_name, booker_name, contact_person, contact_phone,
-            booker_email, contact_address, category, is_invoiced_org, 'confirmed',
+            booker_email, contact_address, category, customer_code, is_invoiced_org, 'confirmed',
             zone_id, zone_name, rate_per_day, additional_day_rate,
             ${p.startDate}::date, ${p.endDate}::date, ${p.pickupTime}::time, ${p.returnTime}::time,
             ${pickupAt}::timestamptz, ${returnAt}::timestamptz,
@@ -394,7 +408,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
     sql`
       SELECT b.id, b.reference, b.contact_person, b.contact_phone, b.booker_email, b.contact_address, b.organisation_name,
              b.pickup_at, b.return_at, b.start_date, b.end_date, b.destination, b.zone_name, b.rate_per_day, b.amount_due,
-             b.category, b.is_invoiced_org, b.source, b.conditions_accepted_at, ob.reference AS replaces_reference,
+             b.category, b.customer_code, b.is_invoiced_org, b.source, b.conditions_accepted_at, ob.reference AS replaces_reference,
              -- Staff booking for a hirer with no email: the confirmation goes to the staff member.
              -- Only PII roles (admin, lions_staff) may see home addresses, as in canSeePii().
              (b.on_behalf AND LOWER(b.booker_email) = LOWER(u.email)
@@ -448,7 +462,8 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
     zoneName: r.zone_name as string,
     ratePerDay: Number(r.rate_per_day),
     amountDue: Number(r.amount_due),
-    category: r.category as "a" | "c",
+    category: r.category as Category,
+    customerCode: (r.customer_code as string | null) ?? null,
     isInvoicedOrg: r.is_invoiced_org as boolean,
     source: r.source as BookingEmailData["source"],
     replacesReference: (r.replaces_reference as string | null) ?? null,

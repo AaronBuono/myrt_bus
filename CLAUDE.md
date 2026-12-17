@@ -84,7 +84,7 @@ The full schema is in [db/schema.sql](db/schema.sql) (fresh installs); existing 
 - `audit_log` records every booking status change and admin edit (`logAudit()` in [lib/audit.ts](lib/audit.ts), or an audit CTE inside the booking statement). `email_log` records every send; the Resend webhook updates its status.
 - **Hire windows** ([lib/hours.ts](lib/hours.ts) `hireWindowError`): pick-up must be on an open day within that day's `opening_hours`; return within `system_settings.return_earliest`–`return_latest` (lockbox). Checked in the wizard, `submitBooking` and the manage route; admin date changes may override. No opening-hours rows at all = pick-up unrestricted.
 - **No smartphone** (`bookings.no_smartphone`, migration 006): staff (WAW or admin) tick it in the staff wizard, or toggle it in booking detail while `confirmed`; the public route can't set it. `applyNoSmartphoneTransitions()` ([lib/queries/no-smartphone.ts](lib/queries/no-smartphone.ts)) moves these bookings `confirmed → picked_up` once `pickup_at` passes and `picked_up → returned` once `return_at` passes, setting `auto_picked_up_at` / `auto_returned_at` and auditing as "Automatic (no smartphone)". It runs at the top of the `/admin`, `/coordinator` and `/waw` pages (no cron), so stored statuses lag until a staff page loads. Key-handover columns stay empty; `recordPickup` also accepts an auto-picked-up booking with no `keys_collected_at`.
-- **Paid tick** ([lib/payment.ts](lib/payment.ts)): `paid_at` / `payment_method` / `paid_recorded_by_user_id`. A hirer who pays at pickup (`isPayable()`: Cat A, not invoiced, amount > 0) can't be picked up until paid: the pickup form's Paid tick sets it, or an admin marks it paid early on the booking detail (`markPaid`, undo with `clearPaid`). Cat C and invoiced orgs get the key unpaid. Dashboard revenue sums `amount_due` by Melbourne month of `paid_at`.
+- **Paid tick** ([lib/payment.ts](lib/payment.ts)): `paid_at` / `payment_method` / `paid_recorded_by_user_id`. A hirer who pays at pickup (`isPayable()`: Cat A or B, not invoiced, amount > 0) can't be picked up until paid: the pickup form's Paid tick sets it, or an admin marks it paid early on the booking detail (`markPaid`, undo with `clearPaid`). Cat C and invoiced orgs get the key unpaid. Dashboard revenue sums `amount_due` by Melbourne month of `paid_at`.
 - `purpose` and `passenger_count` are no longer collected; the columns stay for historic rows.
 - `booking_drivers.position`: 0 = main driver, 1–3 additional drivers. Join with `d.position = 0` when you want one row per booking.
 - **Hirer check-in / check-out** (migration 007, [lib/queries/trip.ts](lib/queries/trip.ts)): recording the pickup emails a trip link (`trip_links`, hashed, several per booking; skipped for `no_smartphone`). The QR sticker page `/qr` turns a reference into a new link, only for a `picked_up`/`returned` booking from 3h before pickup to 2 days after return (rate-limited). Each check (`trip_checks`, one per kind) needs an odometer reading and five photos (`trip_photos`: front/back/left/right/dash, uploaded one per request via `/api/trip/[token]/photo`). Check-in writes `odometer_out`; check-out writes `odometer_in`/fuel/clean and moves `picked_up` → `returned`; `km_used` is a generated column. Damage at either step emails the booking-notices address with the photos (`notifyDamage`). Photos (and the staff return form's damage photo, kind `staff_return`) are stored as BYTEA and served only to signed-in staff by `/api/staff/trip-photo/[id]`, never public Blob. `purgeOldTripPhotos()` deletes check photos 90 days after return unless damage was reported; it runs after each check.
@@ -102,7 +102,7 @@ The full schema is in [db/schema.sql](db/schema.sql) (fresh installs); existing 
 
 Rate limiting ([lib/rate-limit.ts](lib/rate-limit.ts)) is a fixed-window counter in the `rate_limits` table, keyed by a hash of the client IP; it fails open.
 
-`GET /api/bookings/lookup?name=<org>` — used by the booking wizard to silently check whether a booker name matches a known organisation (returns `category` and `isInvoicedOrg`).
+`GET /api/bookings/lookup?code=<customer code>` — used by the booking wizard to check a customer code (returns the organisation `name`, `code`, `category` and `isInvoicedOrg`; 404 if unknown).
 
 ### Admin Portal
 
@@ -148,11 +148,12 @@ The multi-step booking form is in [components/booking/](components/booking/):
 
 ### Booking Categories
 
-Category is assigned silently from the `organisations` address book by the (optional) organisation name — the public booker never sees category codes:
-- **Cat A** — standard community rate (all individuals + most orgs)
-- **Cat C** — no charge (Lions Club, RSL, Legacy)
+Category comes from a **customer code** (migration 008, [lib/category.ts](lib/category.ts)), not the organisation name. Each zone has two rates, `pricing_zones.rate_a` / `rate_b` (`rate_per_day` there is unused, kept for old code during deploy):
+- **Cat A** — community rate: only when the booker enters a customer code for a Cat A organisation
+- **Cat B** — standard rate: everyone else, including individuals and anyone with no code
+- **Cat C** — no charge: a customer code for a Cat C organisation (Lions, RSL, Legacy)
 
-Name matching in `lookupOrganisation()` is a case-insensitive exact match (`LOWER(name) = LOWER($input)`).
+`organisations.customer_code` is unique case-insensitively (`UPPER(customer_code)` index); Cat A and Cat C organisations must have one (enforced in `upsertOrgAction`). The wizard's Customer code field calls `GET /api/bookings/lookup?code=` (rate-limited 20 per 10 min) to fill in and lock the organisation name; `submitBooking()` looks the code up again with `lookupCustomerCode()` and refuses an unknown code (400, field `customerCode`). With a code, the booking takes the organisation's own name, `organisation_id`, category and invoiced flag, and snapshots `bookings.customer_code` and the matching rate in `rate_per_day` (0 for Cat C). Typing an organisation name without a code is just text: Cat B. Hirer emails and the PDF show the rate ("Community rate (customer code X)", `rateText()`); staff notices and booking detail show `CATEGORY_LABELS`. `isPayable()` is now any non-Cat C booking that isn't invoiced.
 
 ### Email
 

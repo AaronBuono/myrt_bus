@@ -15,7 +15,7 @@ export default function Step3Confirmed({ result, staffSource }: { result: Bookin
     ? "There's nothing to pay for this booking."
     : isInvoicedOrg
     ? "Your organisation will be invoiced. Nothing to pay at pick-up."
-    : `$${amountDue}, paid at WAW when you pick up the key.`;
+    : `$${amountDue} (${category === "a" ? "community" : "standard"} rate), paid at WAW when you pick up the key.`;
 
   const place = pickupPlace ? `${pickupPlace.name}, ${pickupPlace.address}` : "WAW Credit Union, Myrtleford";
   const nextSteps: React.ReactNode[] = [

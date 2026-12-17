@@ -9,7 +9,7 @@ CREATE EXTENSION IF NOT EXISTS btree_gist;
 -- ── Enums ────────────────────────────────────────────────────
 
 CREATE TYPE user_role AS ENUM ('admin', 'lions_staff', 'bus_coordinator', 'waw_staff');
-CREATE TYPE booking_category AS ENUM ('a', 'c');
+CREATE TYPE booking_category AS ENUM ('a', 'c', 'b');  -- a community (customer code), b standard, c no charge
 CREATE TYPE booking_status AS ENUM ('confirmed', 'picked_up', 'returned', 'cancelled');
 CREATE TYPE payment_method AS ENUM ('cash', 'card', 'eft');
 CREATE TYPE flag_type AS ENUM ('empty_tank', 'late_return', 'returned_dirty', 'damage', 'other');
@@ -75,6 +75,7 @@ CREATE TABLE organisations (
   id                    UUID                 PRIMARY KEY DEFAULT gen_random_uuid(),
   name                  TEXT                 NOT NULL,
   category              booking_category     NOT NULL,
+  customer_code         TEXT,                           -- entered on the booking form to get this org's category
   authorised_contact    TEXT                 NOT NULL,
   contact_phone         TEXT                 NOT NULL,
   contact_email         TEXT                 NOT NULL,
@@ -88,6 +89,8 @@ CREATE TABLE organisations (
   created_at            TIMESTAMPTZ          NOT NULL DEFAULT NOW(),
   updated_at            TIMESTAMPTZ          NOT NULL DEFAULT NOW()
 );
+
+CREATE UNIQUE INDEX idx_organisations_customer_code ON organisations (UPPER(customer_code)) WHERE customer_code IS NOT NULL;
 
 -- ── Conditions of Use (versioned) ────────────────────────────
 
@@ -109,7 +112,9 @@ CREATE TABLE pricing_zones (
   id                  UUID           PRIMARY KEY DEFAULT gen_random_uuid(),
   zone_name           TEXT           NOT NULL,
   examples            TEXT,
-  rate_per_day        NUMERIC(10,2)  NOT NULL,
+  rate_per_day        NUMERIC(10,2),                  -- unused since migration 008 (see rate_a / rate_b)
+  rate_a              NUMERIC(10,2)  NOT NULL,        -- Cat A community rate (customer code)
+  rate_b              NUMERIC(10,2)  NOT NULL,        -- Cat B standard rate
   display_order       INT            NOT NULL,
   updated_at          TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
   updated_by_user_id  UUID           REFERENCES users(id)
@@ -118,6 +123,7 @@ CREATE TABLE pricing_zones (
 CREATE TABLE pricing_history (
   id                    UUID           PRIMARY KEY DEFAULT gen_random_uuid(),
   zone_id               UUID           NOT NULL REFERENCES pricing_zones(id),
+  category              TEXT           CHECK (category IN ('a', 'b')),
   old_rate              NUMERIC(10,2)  NOT NULL,
   new_rate              NUMERIC(10,2)  NOT NULL,
   changed_by_user_id    UUID           REFERENCES users(id),
@@ -137,6 +143,7 @@ CREATE TABLE bookings (
   booker_email                TEXT              NOT NULL,
   contact_address             TEXT,
   category                    booking_category  NOT NULL,
+  customer_code               TEXT,                                -- snapshot of the code entered (NULL = none)
   is_invoiced_org             BOOLEAN           NOT NULL DEFAULT FALSE,
   status                      booking_status    NOT NULL DEFAULT 'confirmed',
   zone_id                     UUID              REFERENCES pricing_zones(id),
@@ -621,13 +628,13 @@ CREATE INDEX idx_trip_photos_uploaded ON trip_photos(uploaded_at);
 
 -- ── Seed data ────────────────────────────────────────────────
 
-INSERT INTO pricing_zones (zone_name, examples, rate_per_day, display_order) VALUES
-  ('Local Area',         'Albury-Wodonga, Wangaratta, Yarrawonga, Benalla-Euroa',        68.00, 1),
-  ('Shepparton / Mansfield', NULL,                                                        88.00, 2),
-  ('Bendigo / Echuca',   NULL,                                                           108.00, 3),
-  ('Melbourne',          'CBD, MCG, Marvel Stadium, Airport',                            149.00, 4),
-  ('Melbourne Outer',    'SE Suburbs, Frankston, Geelong',                               216.00, 5),
-  ('Far Destinations',   'Mornington Peninsula, Surf Coast, Philip Island, Canberra',    311.00, 6);
+INSERT INTO pricing_zones (zone_name, examples, rate_a, rate_b, display_order) VALUES
+  ('Local Area',         'Albury-Wodonga, Wangaratta, Yarrawonga, Mulwala, Benalla-Euroa',  70.00,  90.00, 1),
+  ('Shepparton / Mansfield', NULL,                                                           90.00, 100.00, 2),
+  ('Bendigo / Echuca',   NULL,                                                              110.00, 125.00, 3),
+  ('Melbourne',          'CBD, MCG, Marvel Stadium, Airport',                               130.00, 190.00, 4),
+  ('Melbourne Outer',    'SE Suburbs, Frankston, Geelong',                                  200.00, 250.00, 5),
+  ('Far Destinations',   'Mornington Peninsula, Surf Coast, Philip Island, Canberra',       250.00, 300.00, 6);
 
 INSERT INTO system_settings (email_from_address, additional_day_rate)
   VALUES ('noreply@alpinecommunitybus.com.au', 68.00);

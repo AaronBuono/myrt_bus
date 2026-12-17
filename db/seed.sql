@@ -28,13 +28,13 @@ DELETE FROM organisations   WHERE notes = 'seed';
 
 -- ── Organisations ────────────────────────────────────────────
 
-INSERT INTO organisations (name, category, authorised_contact, contact_phone, contact_email, invoicing_frequency, has_public_liability, notes) VALUES
-  ('Lions Club of Myrtleford',        'c', 'Graham Wilson',   '+61400111222', 'lions@example.com',     NULL,        TRUE,  'seed'),
-  ('Myrtleford RSL',                  'c', 'Pat O''Connor',   '+61400222333', 'rsl@example.com',       NULL,        TRUE,  'seed'),
-  ('Legacy Albury Wodonga',           'c', 'Helen Nguyen',    '+61400333444', 'legacy@example.com',    NULL,        TRUE,  'seed'),
-  ('Myrtleford Senior Citizens',      'a', 'Margaret Brown',  '+61412345678', 'seniors@example.com',   NULL,        FALSE, 'seed'),
-  ('Bright P-12 College',             'a', 'Sam Patel',       '+61423456789', 'school@example.com',    'monthly',   TRUE,  'seed'),
-  ('Alpine Men''s Shed',              'a', 'Doug Harris',     '+61434567890', 'shed@example.com',      NULL,        FALSE, 'seed');
+INSERT INTO organisations (name, category, customer_code, authorised_contact, contact_phone, contact_email, invoicing_frequency, has_public_liability, notes) VALUES
+  ('Lions Club of Myrtleford',        'c', 'LIONS1', 'Graham Wilson',   '+61400111222', 'lions@example.com',     NULL,        TRUE,  'seed'),
+  ('Myrtleford RSL',                  'c', 'RSL1', 'Pat O''Connor',   '+61400222333', 'rsl@example.com',       NULL,        TRUE,  'seed'),
+  ('Legacy Albury Wodonga',           'c', 'LEG1', 'Helen Nguyen',    '+61400333444', 'legacy@example.com',    NULL,        TRUE,  'seed'),
+  ('Myrtleford Senior Citizens',      'a', 'MSC1', 'Margaret Brown',  '+61412345678', 'seniors@example.com',   NULL,        FALSE, 'seed'),
+  ('Bright P-12 College',             'a', 'BPC1', 'Sam Patel',       '+61423456789', 'school@example.com',    'monthly',   TRUE,  'seed'),
+  ('Alpine Men''s Shed',              'a', 'AMS1', 'Doug Harris',     '+61434567890', 'shed@example.com',      NULL,        FALSE, 'seed');
 
 -- ── Bookings ─────────────────────────────────────────────────
 
@@ -103,15 +103,15 @@ BEGIN
 
     INSERT INTO bookings (
       reference, organisation_id, organisation_name, booker_name, contact_person, contact_phone, booker_email,
-      contact_address, category, is_invoiced_org, status, zone_id, zone_name, rate_per_day, additional_day_rate,
+      contact_address, category, customer_code, is_invoiced_org, status, zone_id, zone_name, rate_per_day, additional_day_rate,
       start_date, end_date, pickup_time, dropoff_time, pickup_at, return_at, destination, amount_due,
       conditions_version_id, conditions_accepted_at, created_at
     ) VALUES (
       r.ref, o.id, r.org, COALESCE(r.org, r.contact), r.contact, r.phone, r.email,
-      r.address, COALESCE(o.category, 'a'), COALESCE(o.invoicing_frequency IS NOT NULL, FALSE), r.status,
-      z.id, z.zone_name, z.rate_per_day, 68,
+      r.address, COALESCE(o.category, 'b'), o.customer_code, COALESCE(o.invoicing_frequency IS NOT NULL, FALSE), r.status,
+      z.id, z.zone_name, CASE WHEN o.category = 'a' THEN z.rate_a ELSE z.rate_b END, 68,
       today + r.start_off, today + r.end_off, r.pickup, r.ret, p_at, r_at, r.dest,
-      CASE WHEN o.category = 'c' THEN 0 ELSE z.rate_per_day * days END,
+      CASE WHEN o.category = 'c' THEN 0 WHEN o.category = 'a' THEN z.rate_a * days ELSE z.rate_b * days END,
       cond, p_at - INTERVAL '14 days', p_at - INTERVAL '14 days'
     ) RETURNING id INTO b_id;
 
