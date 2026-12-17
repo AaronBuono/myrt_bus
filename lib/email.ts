@@ -555,6 +555,8 @@ export type StaffNoticeEvent =
   | { type: "damage"; at: "check_in" | "check_out"; notes: string | null; odometer: number; photoCount: number }
   /** Bus out: keys handed over at WAW (`by` = staff name), or marked out by the portal (no smartphone). */
   | { type: "picked_up"; by: string | null; auto?: boolean }
+  /** The hirer recorded their pick-up (odometer + photos) at the bus. */
+  | { type: "hirer_picked_up"; odometer: number; damageReported: boolean }
   /** Bus back: how it was recorded, with the readings when known. */
   | { type: "dropped_off"; how: "hirer" | "staff" | "keys_back" | "auto"; by: string | null; odometerIn: number | null; kmUsed: number | null; fuelFull: boolean | null; busCleaned: boolean | null };
 
@@ -605,12 +607,22 @@ export function renderStaffNotice(
         };
       }
       case "picked_up":
+        return e.auto
+          ? {
+              subject: `Picked up (automatic) ${d.reference}: ${d.contactName}`,
+              heading: "Bus marked out automatically",
+              note: "Marked out at the booked pick-up time (no smartphone, so no pick-up photos).",
+            }
+          : {
+              subject: `Keys handed over ${d.reference}: ${d.contactName}`,
+              heading: "Keys handed over at WAW",
+              note: `WAW${e.by ? ` (${e.by})` : ""} gave the hirer the key. The hirer has been sent the pick-up link; a "Picked up" email follows when they record it at the bus.`,
+            };
+      case "hirer_picked_up":
         return {
           subject: `Picked up ${d.reference}: ${d.contactName}`,
-          heading: "Bus picked up",
-          note: e.auto
-            ? "Marked out automatically at the booked pick-up time (no smartphone, so no pick-up photos)."
-            : `Keys handed over at WAW${e.by ? ` by ${e.by}` : ""}.`,
+          heading: "Bus picked up by the hirer",
+          note: `The hirer recorded the pick-up at the bus with photos. Odometer ${e.odometer.toLocaleString("en-AU")} km.${e.damageReported ? " They reported damage: see the separate damage email." : ""}`,
         };
       case "dropped_off": {
         const how = {
@@ -663,7 +675,7 @@ const STAFF_PDF_NOTE = "The full booking (every form detail, drivers and the con
 /** The PDF for a notice: the booking as it now stands, marked cancelled for a cancellation. */
 export async function staffNoticeAttachments(d: BookingEmailData, e: StaffNoticeEvent): Promise<EmailAttachment[]> {
   // Pick-up and drop-off pings stay short: the booking hasn't changed since the last PDF.
-  if (e.type === "picked_up" || e.type === "dropped_off") return [];
+  if (e.type === "picked_up" || e.type === "hirer_picked_up" || e.type === "dropped_off") return [];
   return bookingPdfAttachments(d, { cancelled: e.type === "cancelled" });
 }
 

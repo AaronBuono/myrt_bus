@@ -478,8 +478,12 @@ test("pick-up and drop-off notices: short, no PDF, readings when known", async (
   const { renderStaffNotice, staffNoticeAttachments } = await import("@/lib/email");
   const { sampleBooking } = await import("./email-fixture.ts");
   const up = renderStaffNotice(sampleBooking, { type: "picked_up", by: "Sam" }, "https://x/admin");
-  assert.match(up.subject, /^Picked up /);
-  assert.ok(up.text.includes("Keys handed over at WAW by Sam"));
+  assert.match(up.subject, /^Keys handed over /);
+  assert.ok(up.text.includes("WAW (Sam) gave the hirer the key"));
+  const hirer = renderStaffNotice(sampleBooking, { type: "hirer_picked_up", odometer: 12000, damageReported: false }, "https://x/admin");
+  assert.match(hirer.subject, /^Picked up /);
+  assert.ok(hirer.text.includes("12,000 km"));
+  assert.match(renderStaffNotice(sampleBooking, { type: "picked_up", by: null, auto: true }, "https://x/admin").subject, /^Picked up \(automatic\)/);
   const down = renderStaffNotice(sampleBooking, { type: "dropped_off", how: "hirer", by: null, odometerIn: 12345, kmUsed: 180, fuelFull: false, busCleaned: true }, "https://x/admin");
   assert.match(down.subject, /^Dropped off /);
   assert.ok(down.text.includes("12,345 km") && down.text.includes("180 km driven") && down.text.includes("fuel NOT full"));

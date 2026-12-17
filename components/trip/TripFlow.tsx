@@ -164,7 +164,17 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut, photosO
 
   const isOut = kind === "check_out";
   return (
-    <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 28 }}>
+    <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 28 }} aria-busy={pending || undefined}>
+      {pending && (
+        // Covers the filled-in form while it sends and until the "done" screen loads, so it doesn't look frozen.
+        <div role="status" aria-live="assertive"
+          style={{ position: "fixed", inset: 0, zIndex: 50, background: "var(--d-cream, #F7F2E8)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+          <div className="card" style={{ maxWidth: 440, width: "100%", textAlign: "center", display: "flex", flexDirection: "column", gap: 12 }}>
+            <p style={{ fontWeight: 700, fontSize: 22 }}>{isOut ? "Sending your drop-off…" : "Sending your pick-up…"}</p>
+            <p>This can take a few seconds on a slow connection. Please keep this page open and don&apos;t refresh.</p>
+          </div>
+        </div>
+      )}
       <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <h2 className="wiz-h2">1. Six photos of the bus</h2>
         {photosOptional && (
