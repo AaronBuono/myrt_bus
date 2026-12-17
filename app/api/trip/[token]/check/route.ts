@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { hashToken, looksLikeToken } from "@/lib/tokens";
 import { rateLimit, clientKey } from "@/lib/rate-limit";
 import { getTripByTokenHash, isCheckKind, submitTripCheck, purgeOldTripPhotos } from "@/lib/queries/trip";
-import { notifyDamage, notifyDroppedOff, sendDropOffLinkFor } from "@/lib/notifications";
+import { notifyDamage, notifyDroppedOff, notifyStaff, sendDropOffLinkFor } from "@/lib/notifications";
 import { TRIP_LINK_EXPIRED, PHOTO_LABELS } from "@/lib/trip-messages";
 import { IS_TEST_SITE } from "@/lib/site";
 
@@ -77,6 +77,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     if (damageReported) await notifyDamage(trip.id, kind, damageNotes, odometer);
     // In case they close the page: the link to use when they bring the bus back.
     if (kind === "check_in") await sendDropOffLinkFor(trip.id);
+    // The booking-notices address hears the hirer has the bus (separate from WAW's "Keys handed over").
+    if (kind === "check_in") await notifyStaff(trip.id, { type: "hirer_picked_up", odometer, damageReported });
     // The booking just moved to "dropped off": ping the booking-notices address.
     if (result.closed) await notifyDroppedOff(trip.id, "hirer");
     await purgeOldTripPhotos().catch((err) => console.error("Photo clean-up failed:", err));
