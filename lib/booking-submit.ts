@@ -1,6 +1,6 @@
 import "server-only";
 import { NextResponse, after } from "next/server";
-import { lookupOrganisation, getPricingSnapshot, getCurrentConditions, createBooking, getHireWindows, getPickupPlace } from "@/lib/queries/booking";
+import { lookupCustomerCode, getPricingSnapshot, getCurrentConditions, createBooking, getHireWindows, getPickupPlace } from "@/lib/queries/booking";
 import { hireWindowError } from "@/lib/hours";
 import { startsTooFarAhead, type BookingData, type StaffSource } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
@@ -28,9 +28,14 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
     const [{ zones, additionalDayRate }, conditions, org, windows] = await Promise.all([
       getPricingSnapshot(),
       getCurrentConditions(),
-      d.organisation ? lookupOrganisation(d.organisation) : Promise.resolve(null),
+      d.customerCode ? lookupCustomerCode(d.customerCode) : Promise.resolve(null),
       getHireWindows(),
     ]);
+
+    if (d.customerCode && !org) {
+      const message = "We don't recognise that customer code. Check it with your organisation, or leave it blank.";
+      return NextResponse.json({ error: message, fieldErrors: { customerCode: message } }, { status: 400 });
+    }
 
     const outside = staff?.source === "paper" ? null : hireWindowError(d, windows);
     if (outside) {
@@ -70,6 +75,7 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
       reference: created.reference,
       amountDue: created.amountDue,
       category: created.category,
+      customerCode: created.customerCode,
       isInvoicedOrg: created.isInvoicedOrg,
       startDate: d.startDate,
       endDate: d.endDate,

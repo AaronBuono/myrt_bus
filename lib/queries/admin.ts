@@ -65,7 +65,7 @@ export async function getBookingsList(filters: {
   return (await sql`
     SELECT
       b.id, b.reference, b.booker_name, b.contact_phone, b.booker_email,
-      b.category, b.is_invoiced_org, b.status, b.zone_name,
+      b.category, b.customer_code, b.is_invoiced_org, b.status, b.zone_name,
       b.start_date, b.end_date, b.pickup_time, b.dropoff_time,
       b.destination, b.amount_due, b.created_at, b.source, b.km_used, b.paid_at,
       EXISTS (SELECT 1 FROM trip_checks tc WHERE tc.booking_id = b.id AND tc.kind = 'check_in')  AS checked_in,
@@ -88,6 +88,7 @@ export async function getBookingsList(filters: {
             b.booker_name ILIKE ${`%${search}%`}
          OR b.reference   ILIKE ${`%${search}%`}
          OR b.booker_email ILIKE ${`%${search}%`}
+         OR b.customer_code ILIKE ${`%${search}%`}
       ))
       AND (${dateFrom}::date IS NULL OR b.start_date >= ${dateFrom}::date)
       AND (${dateTo}::date IS NULL OR b.start_date <= ${dateTo}::date)
@@ -102,7 +103,7 @@ export async function getBookingDetail(id: string) {
   const rows = (await sql`
     SELECT
       b.id, b.reference, b.booker_name, b.organisation_name, b.contact_person, b.contact_phone,
-      b.booker_email, b.contact_address, b.category, b.is_invoiced_org, b.status,
+      b.booker_email, b.contact_address, b.category, b.customer_code, b.is_invoiced_org, b.status,
       b.zone_name, b.rate_per_day, b.additional_day_rate,
       b.start_date::text AS start_date, b.end_date::text AS end_date,
       to_char(b.pickup_time, 'HH24:MI') AS pickup_time, to_char(b.dropoff_time, 'HH24:MI') AS dropoff_time,
@@ -265,7 +266,7 @@ export async function recordPickup(bookingId: string, data: {
       WHERE id = ${bookingId}::uuid
         AND (status = 'confirmed' OR (status = 'picked_up' AND auto_picked_up_at IS NOT NULL AND keys_collected_at IS NULL))
         AND (paid_at IS NOT NULL OR ${data.paymentMethod}::text IS NOT NULL
-             OR category <> 'a' OR is_invoiced_org OR amount_due <= 0)
+             OR category = 'c' OR is_invoiced_org OR amount_due <= 0)
       RETURNING id
     ), log AS (
       INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
@@ -453,23 +454,26 @@ export async function markKeysBack(bookingId: string, data: { userId: string; us
 
 export async function getPricingZones() {
   return (await sql`
-    SELECT id, zone_name, examples, rate_per_day, display_order
+    SELECT id, zone_name, examples, rate_a, rate_b, display_order
     FROM pricing_zones
     ORDER BY display_order
   `) as Row[];
 }
 
-// Single statements rather than BEGIN/COMMIT: Neon's HTTP driver runs each query in its own
-// transaction, so separate statements would not be atomic.
-export async function updateZoneRate(zoneId: string, newRate: number, userId: string) {
+// Single statement rather than BEGIN/COMMIT: Neon's HTTP driver runs each query in its own
+// transaction, so separate statements would not be atomic. One history row per rate that changed.
+export async function updateZoneRates(zoneId: string, rates: { a: number; b: number }, userId: string) {
   await sql`
-    WITH h AS (
-      INSERT INTO pricing_history (zone_id, old_rate, new_rate, changed_by_user_id)
-      SELECT id, rate_per_day, ${newRate}, ${userId}::uuid
-      FROM pricing_zones WHERE id = ${zoneId}::uuid
+    WITH z AS (
+      SELECT id, rate_a, rate_b FROM pricing_zones WHERE id = ${zoneId}::uuid
+    ), h AS (
+      INSERT INTO pricing_history (zone_id, category, old_rate, new_rate, changed_by_user_id)
+      SELECT id, 'a', rate_a, ${rates.a}::numeric, ${userId}::uuid FROM z WHERE rate_a <> ${rates.a}::numeric
+      UNION ALL
+      SELECT id, 'b', rate_b, ${rates.b}::numeric, ${userId}::uuid FROM z WHERE rate_b <> ${rates.b}::numeric
     )
     UPDATE pricing_zones
-    SET rate_per_day = ${newRate}, updated_at = NOW(), updated_by_user_id = ${userId}::uuid
+    SET rate_a = ${rates.a}::numeric, rate_b = ${rates.b}::numeric, updated_at = NOW(), updated_by_user_id = ${userId}::uuid
     WHERE id = ${zoneId}::uuid
   `;
 }
@@ -579,7 +583,7 @@ export async function updateOpeningHour(bankId: string, dayOfWeek: number, isOpe
 
 export async function getOrganisations() {
   return (await sql`
-    SELECT id, name, category, authorised_contact, contact_phone, contact_email,
+    SELECT id, name, category, customer_code, authorised_contact, contact_phone, contact_email,
            invoicing_frequency, has_public_liability, insurer_name, policy_number,
            policy_expiry_date::text AS policy_expiry_date, notes, created_at
     FROM organisations
@@ -591,6 +595,7 @@ export async function upsertOrganisation(data: {
   id?: string;
   name: string;
   category: string;
+  customerCode: string | null;
   authorisedContact: string;
   contactPhone: string;
   contactEmail: string;
@@ -606,6 +611,7 @@ export async function upsertOrganisation(data: {
       UPDATE organisations SET
         name                = ${data.name},
         category            = ${data.category}::booking_category,
+        customer_code       = ${data.customerCode}::text,
         authorised_contact  = ${data.authorisedContact},
         contact_phone       = ${data.contactPhone},
         contact_email       = ${data.contactEmail},
@@ -621,11 +627,11 @@ export async function upsertOrganisation(data: {
   } else {
     await sql`
       INSERT INTO organisations (
-        name, category, authorised_contact, contact_phone, contact_email,
+        name, category, customer_code, authorised_contact, contact_phone, contact_email,
         invoicing_frequency, has_public_liability, insurer_name, policy_number,
         policy_expiry_date, notes
       ) VALUES (
-        ${data.name}, ${data.category}::booking_category, ${data.authorisedContact},
+        ${data.name}, ${data.category}::booking_category, ${data.customerCode}::text, ${data.authorisedContact},
         ${data.contactPhone}, ${data.contactEmail},
         ${data.invoicingFrequency ?? null}::invoicing_frequency,
         ${data.hasPublicLiability},

@@ -18,6 +18,7 @@ import {
 import TimeSelect from "./TimeSelect";
 import { pickupWindow, hireWindowError, type HireWindows } from "@/lib/hours";
 import type { StaffSource } from "@/lib/validation/booking";
+import { normaliseCustomerCode, type Category } from "@/lib/category";
 
 function SectionHeader({ title }: { title: string }) {
   return <h2 className="wiz-h2" style={{ marginBottom: 18 }}>{title}</h2>;
@@ -67,7 +68,7 @@ const expiryOf = (day: string, month: string, year: string) =>
 
 const FIELD_ORDER = [
   "endDate",
-  "organisation", "contactName", "contactMobile", "contactEmail", "contactAddress",
+  "customerCode", "organisation", "contactName", "contactMobile", "contactEmail", "contactAddress",
   "driverName", "driverMobile", "licenceState", "licenceNumber", "licenceExpiry", "driverAddress", "ageConfirmed",
   "additionalDrivers",
   ...Array.from({ length: MAX_ADDITIONAL_DRIVERS }, (_, i) => DRIVER_KEYS.map((k) => `additionalDrivers.${i}.${k}`)).flat(),
@@ -93,7 +94,11 @@ export default function Step2Details({
   const [contactMobile, setContactMobile] = useState("");
   const [contactEmail, setContactEmail] = useState("");
   const [contactAddress, setContactAddress] = useState("");
-  const [categoryHint, setCategoryHint] = useState<string | null>(null);
+  const [customerCode, setCustomerCode] = useState("");
+  /** The organisation the code belongs to, once checked; its name replaces whatever was typed. */
+  const [codeOrg, setCodeOrg] = useState<{ code: string; name: string; category: Category; isInvoicedOrg: boolean } | null>(null);
+  const [codeChecking, setCodeChecking] = useState(false);
+  const clearCodeError = () => setErrors((e) => { const next = { ...e }; delete next.customerCode; return next; });
 
   // Section B — driver
   const [driverName, setDriverName] = useState("");
@@ -133,24 +138,47 @@ export default function Step2Details({
     setDriverAddress(contactAddress);
   }, [isDriver, contactName, contactMobile, contactAddress]);
 
-  async function handleOrganisationBlur() {
-    if (!organisation.trim()) { setCategoryHint(null); return; }
+  async function checkCustomerCode() {
+    const code = normaliseCustomerCode(customerCode);
+    if (!code) { setCodeOrg(null); clearCodeError(); return; }
+    if (codeOrg?.code.toUpperCase() === code) return;
+    setCodeChecking(true);
     try {
-      const res = await fetch(`/api/bookings/lookup?name=${encodeURIComponent(organisation)}`);
-      const data = await res.json();
-      if (data.category === "c") setCategoryHint("No charge for this organisation");
-      else if (data.isInvoicedOrg) setCategoryHint("Your organisation will be invoiced");
-      else setCategoryHint(null);
+      const res = await fetch(`/api/bookings/lookup?code=${encodeURIComponent(code)}`);
+      if (res.ok) {
+        const data = await res.json();
+        setCodeOrg({ code: data.code, name: data.name, category: data.category, isInvoicedOrg: !!data.isInvoicedOrg });
+        setOrganisation(data.name);
+        clearCodeError();
+      } else {
+        setCodeOrg(null);
+        setErrors((e) => ({
+          ...e,
+          customerCode: res.status === 429
+            ? "Too many tries. Please wait a few minutes."
+            : "We don't recognise that customer code. Check it with your organisation, or leave it blank.",
+        }));
+      }
     } catch {
-      // ignore lookup errors
+      // Network trouble: the server checks the code again when the booking is sent.
+    } finally {
+      setCodeChecking(false);
     }
   }
+
+  const codeHint = (() => {
+    if (!codeOrg) return null;
+    const rate = codeOrg.category === "c"
+      ? "No charge"
+      : codeOrg.category === "a" ? `Community rate${zone ? `, $${zone.rateA} a day` : ""}` : `Standard rate${zone ? `, $${zone.rateB} a day` : ""}`;
+    return `${codeOrg.name}: ${rate}${codeOrg.isInvoicedOrg && codeOrg.category !== "c" ? ". Your organisation will be invoiced" : ""}.`;
+  })();
 
   function buildPayload(): BookingInput {
     const licenceExpiry = expiryOf(licenceDay, licenceMonth, licenceYear);
     return {
       startDate, endDate, pickupTime, returnTime, zoneId, destination,
-      organisation, contactName, contactMobile, contactEmail, contactAddress,
+      organisation, customerCode, contactName, contactMobile, contactEmail, contactAddress,
       driverName, driverMobile, driverAddress,
       licenceNumber, licenceState: licenceState as BookingInput["licenceState"], licenceExpiry,
       ageConfirmed: ageConfirmed as true,
@@ -240,9 +268,20 @@ export default function Step2Details({
       <div className="card">
         <SectionHeader title={staffMode ? "Hirer's details" : "Your details"} />
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          <Field id="organisation" label="Organisation or group" hint="Leave blank if you're booking as an individual." error={errors.organisation}>
-            <input id="organisation" className="form-input form-input-lg" value={organisation} onChange={(e) => setOrganisation(e.target.value)} onBlur={handleOrganisationBlur} autoComplete="organization" placeholder="e.g. Myrtleford Senior Citizens" />
-            {categoryHint && <p className="wiz-ok">{categoryHint}</p>}
+          <Field id="customerCode" label="Customer code" error={errors.customerCode}
+            hint="Community groups with an account get a customer code from the Alpine Community Bus team. It gives the community rate. Leave blank if you don't have one.">
+            <input id="customerCode" className="form-input form-input-lg" value={customerCode}
+              onChange={(e) => { setCustomerCode(e.target.value.toUpperCase()); if (codeOrg) setCodeOrg(null); }}
+              onBlur={checkCustomerCode} autoComplete="off" autoCapitalize="characters" spellCheck={false}
+              style={{ textTransform: "uppercase", maxWidth: 260 }} maxLength={20}
+              aria-invalid={!!errors.customerCode || undefined} />
+            {codeChecking && <p className="wiz-sub">Checking the code…</p>}
+            {codeHint && <p className="wiz-ok">{codeHint}</p>}
+          </Field>
+          <Field id="organisation" label="Organisation or group" error={errors.organisation}
+            hint={codeOrg ? "Filled in from your customer code." : "Leave blank if you're booking as an individual."}>
+            <input id="organisation" className="form-input form-input-lg" value={organisation} onChange={(e) => setOrganisation(e.target.value)}
+              readOnly={!!codeOrg} autoComplete="organization" placeholder="e.g. Myrtleford Senior Citizens" />
           </Field>
           <Field id="contactName" label="Contact name" required error={errors.contactName}>
             <input id="contactName" className="form-input form-input-lg" value={contactName} onChange={(e) => setContactName(e.target.value)} autoComplete="name" aria-invalid={!!errors.contactName || undefined} />

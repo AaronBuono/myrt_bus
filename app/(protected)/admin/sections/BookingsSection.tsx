@@ -1,4 +1,5 @@
 import { getBookingsList } from "@/lib/queries/admin";
+import { CATEGORY_LABELS } from "@/lib/category";
 import StatusBadge, { SourceBadge } from "@/components/admin/StatusBadge";
 import CancelBookingBtn from "@/components/admin/CancelBookingBtn";
 import BookingDetailSection from "./BookingDetailSection";
@@ -41,8 +42,9 @@ const STATUS_OPTIONS = [
 
 const CAT_OPTIONS = [
   { value: "", label: "All categories" },
-  { value: "a", label: "Cat A — Standard" },
-  { value: "c", label: "Cat C — No Charge" },
+  { value: "a", label: CATEGORY_LABELS.a },
+  { value: "b", label: CATEGORY_LABELS.b },
+  { value: "c", label: CATEGORY_LABELS.c },
 ];
 
 const SOURCE_OPTIONS = [

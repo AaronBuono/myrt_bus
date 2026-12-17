@@ -15,8 +15,9 @@ import {
   getPricingSnapshot,
   getCurrentConditions,
   getHireWindows,
+  lookupCustomerCode,
 } from "@/lib/queries/booking";
-import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, getCalendarBookings, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
+import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, getCalendarBookings, publishNewConditions, updateZoneRates, getBookingDetail, getBookingsList,
   markPaid, clearPaid, getDashboardStats, undoPickup, undoReturn, markKeysBack,
   createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
 import { rateLimit } from "@/lib/rate-limit";
@@ -46,7 +47,8 @@ async function makeBooking(overrides: Partial<Record<string, unknown>> = {}, sta
     ...overrides,
   };
   const d = bookingSchema.parse(input) as BookingData;
-  return createBooking(d, { zone: zones[0], additionalDayRate, org: null, conditionsId: conditions!.id, staff: staffCtx });
+  const org = d.customerCode ? await lookupCustomerCode(d.customerCode) : null;
+  return createBooking(d, { zone: zones[0], additionalDayRate, org, conditionsId: conditions!.id, staff: staffCtx });
 }
 
 before(async () => {
@@ -68,7 +70,8 @@ test("create → manage link → unavailable dates", async () => {
   const b = await makeBooking();
   assert.match(b.reference, /^ACB-[A-Z2-9]{6}$/);
   const { zones } = await getPricingSnapshot();
-  assert.equal(b.amountDue, zones[0].ratePerDay * 2, "2 days at the zone rate");
+  assert.equal(b.amountDue, zones[0].rateB * 2, "2 days at the standard (Cat B) rate");
+  assert.equal(b.category, "b");
 
   const managed = await getManageableBooking(hashToken(b.token));
   assert.equal(managed?.reference, b.reference);
@@ -351,7 +354,7 @@ test("paid tick: a paying hirer can't get the key unpaid; admin can mark and und
   // Normal hirer: refused without payment, then picked up with it.
   const a = await makeBooking({ startDate: "2032-10-01", endDate: "2032-10-01" });
   const [ar] = await sql`SELECT category, is_invoiced_org, amount_due FROM bookings WHERE id = ${a.id}`;
-  assert.equal(ar.category, "a");
+  assert.equal(ar.category, "b");
   assert.ok(Number(ar.amount_due) > 0);
   assert.equal(await recordPickup(a.id, { ...pickup, paymentMethod: null }), "unpaid");
   const [still] = await sql`SELECT status, paid_at FROM bookings WHERE id = ${a.id}`;
@@ -466,10 +469,12 @@ test("publishing conditions and changing a rate are atomic single statements", a
   const current = await sql`SELECT version FROM conditions_of_use WHERE is_current`;
   assert.deepEqual(current, [{ version: 2 }]);
 
-  const [z] = await sql`SELECT id, rate_per_day FROM pricing_zones ORDER BY display_order LIMIT 1`;
-  await updateZoneRate(z.id as string, 99, staff.id);
-  const [h] = await sql`SELECT old_rate, new_rate FROM pricing_history WHERE zone_id = ${z.id}`;
-  assert.deepEqual(h, { old_rate: z.rate_per_day, new_rate: "99.00" });
+  const [z] = await sql`SELECT id, rate_a, rate_b FROM pricing_zones ORDER BY display_order LIMIT 1`;
+  await updateZoneRates(z.id as string, { a: Number(z.rate_a), b: 99 }, staff.id);
+  const h = await sql`SELECT category, old_rate, new_rate FROM pricing_history WHERE zone_id = ${z.id}`;
+  assert.deepEqual(h, [{ category: "b", old_rate: z.rate_b, new_rate: "99.00" }], "only the changed rate is logged");
+  const [after] = await sql`SELECT rate_a, rate_b FROM pricing_zones WHERE id = ${z.id}`;
+  assert.deepEqual(after, { rate_a: z.rate_a, rate_b: "99.00" });
 });
 
 test("staff login links only by verified email, and never for inactive staff", async () => {
@@ -909,4 +914,63 @@ test("migration 008 allows the inside-the-bus photo and can run twice", async ()
   const b = await makeBooking({ startDate: "2034-04-03", endDate: "2034-04-03", licenceExpiry: "2036-01-01" });
   assert.equal(await saveTripPhoto(b.id, "check_in", "cabin", "image/jpeg", Buffer.from([0xff, 0xd8, 0xff])), true);
   await assert.rejects(sql`INSERT INTO trip_photos (booking_id, kind, slot, content_type, data, bytes) VALUES (${b.id}, 'check_in', 'roof', 'image/jpeg', '\\x00', 1)`);
+});
+
+test("customer codes: Cat A only with a valid code, org name from the code, Cat C free, no code = Cat B", async () => {
+  const { zones } = await getPricingSnapshot();
+  const z = zones[0];
+
+  // Lookup is case-insensitive and ignores spaces.
+  const msc = await lookupCustomerCode(" msc1 ");
+  assert.equal(msc?.name, "Myrtleford Senior Citizens");
+  assert.equal(msc?.category, "a");
+  assert.equal(await lookupCustomerCode("NOPE99"), null);
+
+  // Cat A: the community rate, the org's own spelling, the code stored for invoicing.
+  const a = await makeBooking({ startDate: "2032-05-01", endDate: "2032-05-02", organisation: "senior citizens myrtleford", customerCode: "msc1" });
+  assert.equal(a.category, "a");
+  assert.equal(a.amountDue, z.rateA * 2);
+  const [ar] = await sql`SELECT category, customer_code, organisation_name, organisation_id IS NOT NULL AS linked, rate_per_day FROM bookings WHERE id = ${a.id}`;
+  assert.deepEqual(ar, { category: "a", customer_code: "MSC1", organisation_name: "Myrtleford Senior Citizens", linked: true, rate_per_day: z.rateA.toFixed(2) });
+
+  // Typing a Cat C org's name without its code is just Cat B now.
+  const named = await makeBooking({ startDate: "2032-05-04", endDate: "2032-05-04", organisation: "Myrtleford RSL" });
+  assert.equal(named.category, "b");
+  assert.equal(named.amountDue, z.rateB);
+
+  // Cat C by code: no charge, and pickup needs no payment.
+  const c = await makeBooking({ startDate: "2032-05-06", endDate: "2032-05-06", customerCode: "RSL1" });
+  assert.equal(c.category, "c");
+  assert.equal(c.amountDue, 0);
+  const pickup = { userId: staff.id, userLabel: "W", odometerOut: 500, licenceSighted: true, keyHandedOver: true, paymentMethod: null };
+  assert.equal(await recordPickup(c.id, pickup), "ok");
+
+  // Cat B pays at pickup like Cat A always did.
+  assert.equal(await recordPickup(named.id, pickup), "unpaid");
+
+  // A date change keeps the category, code and rate.
+  const r = await modifyBookingDates(a.id, { startDate: "2032-05-10", endDate: "2032-05-12", pickupTime: "09:00", returnTime: "17:00" }, "customer");
+  assert.ok(r.ok);
+  if (r.ok) {
+    const [nr] = await sql`SELECT category, customer_code, amount_due FROM bookings WHERE id = ${r.bookingId}`;
+    assert.deepEqual(nr, { category: "a", customer_code: "MSC1", amount_due: (z.rateA * 3).toFixed(2) });
+  }
+
+  // Codes are unique regardless of case.
+  await assert.rejects(sql`UPDATE organisations SET customer_code = 'msc1' WHERE name = 'Alpine Men''s Shed'`, (e: { code?: string }) => e.code === "23505");
+
+  // The bookings list finds a booking by its code.
+  const found = await getBookingsList({ search: "MSC1", status: "", category: "", source: "", dateFrom: "", dateTo: "" });
+  assert.ok(found.some((b) => b.customer_code === "MSC1"));
+});
+
+test("customer code validation: blank is fine, junk is refused", () => {
+  const base = { organisation: "" };
+  const ok = (code: unknown) => (bookingSchema as unknown as { safeParse: (v: unknown) => { success: boolean; error?: { issues: { path: unknown[] }[] } } })
+    .safeParse({ ...base, customerCode: code }).error?.issues.some((i) => i.path[0] === "customerCode") !== true;
+  assert.ok(ok(""));
+  assert.ok(ok(undefined));
+  assert.ok(ok("ah 01"));
+  assert.ok(!ok("A"));
+  assert.ok(!ok("bad code!"));
 });

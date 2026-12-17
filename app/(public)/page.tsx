@@ -118,7 +118,9 @@ export default async function HomePage() {
         <div className="d-wrap home-two">
           <div className="home-card">
             <h2 id="prices-title">Prices</h2>
-            <p className="home-muted" style={{ marginBottom: 20 }}>Per day, by how far you&apos;re going.</p>
+            <p className="home-muted" style={{ marginBottom: 20 }}>
+              Per day, by how far you&apos;re going. Alpine Shire community groups with a customer code pay the community rate.
+            </p>
             <ul className="home-prices">
               {zones.map((z) => (
                 <li key={z.id}>
@@ -126,7 +128,10 @@ export default async function HomePage() {
                     <span className="zone-name">{z.zoneName}</span>
                     {z.examples && <span className="zone-eg">{z.examples}</span>}
                   </span>
-                  <span className="zone-price">${z.ratePerDay} <small>a day</small></span>
+                  <span className="zone-price">
+                    ${z.rateB} <small>a day</small>
+                    <small style={{ display: "block", fontWeight: 400 }}>${z.rateA} community rate</small>
+                  </span>
                 </li>
               ))}
             </ul>

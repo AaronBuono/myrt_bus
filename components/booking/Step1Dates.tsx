@@ -21,8 +21,9 @@ export default function Step1Dates({
 }: Props) {
   const days = selectedDates.length;
   const selectedZone = zones.find((z) => z.id === zoneId);
+  // Standard rate; the community rate needs a customer code, entered on the next step.
   const estimate = selectedZone && days > 0
-    ? selectedZone.ratePerDay * days
+    ? selectedZone.rateB * days
     : null;
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -48,7 +49,7 @@ export default function Step1Dates({
 
       <section aria-labelledby="zone-title">
         <h2 id="zone-title" className="wiz-h2">Where are you going?</h2>
-        <p className="wiz-sub">The price is per day and depends on how far you go.</p>
+        <p className="wiz-sub">The price is per day and depends on how far you go. Community groups with a customer code pay the lower community rate.</p>
         <div className="wiz-zones" role="radiogroup" aria-labelledby="zone-title">
           {zones.map((z) => (
             <button type="button" key={z.id} role="radio" aria-checked={zoneId === z.id}
@@ -59,7 +60,10 @@ export default function Step1Dates({
                 <span className="zone-name">{z.zoneName}</span>
                 {z.examples && <span className="zone-eg">{z.examples}</span>}
               </span>
-              <span className="zone-rate">${z.ratePerDay} <small>a day</small></span>
+              <span className="zone-rate">
+                ${z.rateB} <small>a day</small>
+                <small style={{ display: "block", fontWeight: 400 }}>${z.rateA} with a code</small>
+              </span>
             </button>
           ))}
         </div>
@@ -70,7 +74,8 @@ export default function Step1Dates({
           <span>
             <span style={{ display: "block", fontWeight: 600 }}>Estimated cost</span>
             <span style={{ color: "var(--d-ink-2)", fontSize: 17 }}>
-              {days} day{days !== 1 ? "s" : ""}, {selectedZone?.zoneName}. Paid when you pick up the key.
+              {days} day{days !== 1 ? "s" : ""}, {selectedZone?.zoneName}, standard rate.
+              {selectedZone && <> ${selectedZone.rateA * days} with a customer code.</>} Paid when you pick up the key.
             </span>
           </span>
           <span className="amt">${estimate}</span>
