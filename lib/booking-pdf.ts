@@ -193,13 +193,13 @@ export async function renderBookingPdf(
 
   if (d.pickupLocation) {
     const loc = d.pickupLocation;
-    w.heading("Key pickup and return");
+    w.heading("Pick-up and drop-off");
     w.rows([
       ["Where", `${loc.name}\n${loc.address}`],
       ...(loc.phone ? [["Phone", loc.phone] as [string, string]] : []),
       ["Opening hours", loc.hoursText.replace(/; /g, "\n")],
       ["Bus parked at", `${BUS_PARKING.name}\n${BUS_PARKING.address}`],
-      ["Return", RETURN_INSTRUCTION],
+      ["Drop-off", RETURN_INSTRUCTION],
     ]);
   }
 

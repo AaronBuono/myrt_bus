@@ -5,7 +5,7 @@ type Row = Record<string, unknown>;
 export const AUTO_ACTOR_LABEL = "Automatic (no smartphone)";
 
 /**
- * "No smartphone" bookings (migration 006) can't do the photo check-in and check-out,
+ * "No smartphone" bookings (migration 006) can't do the pick-up and drop-off photos,
  * so the portal moves them along at the booked times:
  *   confirmed  -> picked_up  once pickup_at has passed (auto_picked_up_at = pickup_at)
  *   picked_up  -> returned   once return_at has passed (auto_returned_at = return_at)
@@ -20,7 +20,7 @@ export const AUTO_ACTOR_LABEL = "Automatic (no smartphone)";
  * The key-handover fields (keys_collected_at, keys_returned_at, who) stay empty: they
  * record what WAW actually did, and WAW can still record the handover afterwards.
  */
-export async function applyNoSmartphoneTransitions(now: Date = new Date()): Promise<{ pickedUp: number; returned: number }> {
+export async function applyNoSmartphoneTransitions(now: Date = new Date()): Promise<{ pickedUp: number; returned: number; pickedUpIds: string[]; returnedIds: string[] }> {
   const at = now.toISOString();
   const rows = (await sql`
     WITH due AS (
@@ -50,20 +50,23 @@ export async function applyNoSmartphoneTransitions(now: Date = new Date()): Prom
         SELECT id, 'returned', return_at FROM u WHERE now_status = 'returned'
       ) x
     )
-    SELECT was, now_status FROM u
+    SELECT id, was, now_status FROM u
   `) as Row[];
-  return {
-    pickedUp: rows.filter((r) => r.was === "confirmed").length,
-    returned: rows.filter((r) => r.now_status === "returned").length,
-  };
+  const pickedUpIds = rows.filter((r) => r.was === "confirmed").map((r) => r.id as string);
+  const returnedIds = rows.filter((r) => r.now_status === "returned").map((r) => r.id as string);
+  return { pickedUp: pickedUpIds.length, returned: returnedIds.length, pickedUpIds, returnedIds };
 }
 
 /** Same as above, but never breaks the page that called it. */
-export async function applyNoSmartphoneTransitionsSafely(): Promise<void> {
+export async function applyNoSmartphoneTransitionsSafely(
+  /** Told which bookings moved, e.g. to email the booking-notices address. Errors are logged, never thrown. */
+  onMoved?: (moved: { pickedUpIds: string[]; returnedIds: string[] }) => void,
+): Promise<void> {
   try {
-    await applyNoSmartphoneTransitions();
+    const r = await applyNoSmartphoneTransitions();
+    if (onMoved && (r.pickedUpIds.length || r.returnedIds.length)) onMoved(r);
   } catch (err) {
-    console.error("No-smartphone auto check-in/out failed:", err);
+    console.error("No-smartphone automatic pick-up/drop-off failed:", err);
   }
 }
 

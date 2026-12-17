@@ -1,7 +1,7 @@
 const STATUS_MAP: Record<string, { cls: string; label: string }> = {
   confirmed: { cls: "badge-blue",  label: "Confirmed" },
   picked_up: { cls: "badge-amber", label: "Picked up" },
-  returned:  { cls: "badge-green", label: "Returned" },
+  returned:  { cls: "badge-green", label: "Dropped off" },
   cancelled: { cls: "badge-red",   label: "Cancelled" },
 };
 

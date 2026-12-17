@@ -5,7 +5,7 @@ import { getTripByTokenHash, isCheckKind, isPhotoSlot, saveTripPhoto } from "@/l
 import { readUploadedPhoto } from "@/lib/trip-photo";
 import { TRIP_LINK_EXPIRED } from "@/lib/trip-messages";
 
-// One photo per request, so a dropout in the car park loses one photo, not all five.
+// One photo per request, so a dropout in the car park loses one photo, not all six.
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   if (!(await rateLimit(`trip-photo:${clientKey(req.headers)}`, 80, 600))) {
     return NextResponse.json({ error: "Too many uploads. Please wait a few minutes and try again." }, { status: 429 });

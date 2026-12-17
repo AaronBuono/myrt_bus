@@ -610,7 +610,7 @@ CREATE TABLE trip_photos (
   booking_id    UUID        NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
   -- staff_return: the damage photo from the staff return form (slot 'damage')
   kind          TEXT        NOT NULL CHECK (kind IN ('check_in', 'check_out', 'staff_return')),
-  slot          TEXT        NOT NULL CHECK (slot IN ('front', 'back', 'left', 'right', 'dash', 'damage')),
+  slot          TEXT        NOT NULL CHECK (slot IN ('front', 'back', 'left', 'right', 'dash', 'cabin', 'damage')),
   content_type  TEXT        NOT NULL,
   data          BYTEA       NOT NULL,
   bytes         INT         NOT NULL,

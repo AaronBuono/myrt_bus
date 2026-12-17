@@ -1,6 +1,6 @@
 import { requireRole, canSeePii, canUseCounter } from "@/lib/auth";
 import Link from "next/link";
-import { applyNoSmartphoneTransitionsSafely } from "@/lib/queries/no-smartphone";
+import { runNoSmartphoneSweep } from "@/lib/notifications";
 import DashboardSection from "../admin/sections/DashboardSection";
 import BookingsSection from "../admin/sections/BookingsSection";
 import DaySection from "../admin/sections/DaySection";
@@ -30,7 +30,7 @@ type CoordSection = (typeof TABS)[number]["key"];
 
 export default async function CoordinatorPage({ searchParams }: { searchParams: SearchParams }) {
   const user = await requireRole("bus_coordinator", "waw_staff", "lions_staff");
-  await applyNoSmartphoneTransitionsSafely();
+  await runNoSmartphoneSweep();
   const params = await searchParams;
   const section = (params.section ?? (user.role === "waw_staff" ? "day" : "dashboard")) as CoordSection;
   const showPii = canSeePii(user);

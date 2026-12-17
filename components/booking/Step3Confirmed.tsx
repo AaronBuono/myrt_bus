@@ -24,7 +24,7 @@ export default function Step3Confirmed({ result, staffSource }: { result: Bookin
       : `A confirmation email has been sent to ${contactEmail}. It has your booking details and a link to change or cancel.`,
     <>Pick up the key on <strong>{fmtIsoDateLong(startDate)}</strong> at <strong>{fmtWallTime(pickupTime)}</strong> from WAW staff at {place}. Please bring the driver&apos;s licence.</>,
     <>Collect the bus from <strong>{BUS_PARKING.name}, {BUS_PARKING.address}</strong>.</>,
-    `Return the bus with a full tank and clean inside. ${RETURN_INSTRUCTION}`,
+    `Drop the bus off with a full tank and clean inside. ${RETURN_INSTRUCTION}`,
   ];
 
   return (
@@ -43,7 +43,7 @@ export default function Step3Confirmed({ result, staffSource }: { result: Bookin
         <dl className="wiz-rows">
           {[
             { label: "Pick up", value: `${fmtIsoDateLong(startDate)}, ${fmtWallTime(pickupTime)}` },
-            { label: "Return", value: `${fmtIsoDateLong(endDate)}, ${fmtWallTime(returnTime)}` },
+            { label: "Drop-off", value: `${fmtIsoDateLong(endDate)}, ${fmtWallTime(returnTime)}` },
             { label: "Going to", value: `${destination} (${zoneName})` },
             { label: "Cost", value: paymentText },
           ].map(({ label, value }) => (

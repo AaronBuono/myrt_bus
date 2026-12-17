@@ -1,5 +1,5 @@
 import { requireRole } from "@/lib/auth";
-import { applyNoSmartphoneTransitionsSafely } from "@/lib/queries/no-smartphone";
+import { runNoSmartphoneSweep } from "@/lib/notifications";
 import DaySection from "./sections/DaySection";
 import AdminNav, { type AdminSection } from "@/components/admin/AdminNav";
 import DashboardSection from "./sections/DashboardSection";
@@ -32,7 +32,7 @@ type SearchParams = Promise<{
 
 export default async function AdminPage({ searchParams }: { searchParams: SearchParams }) {
   await requireRole("admin");
-  await applyNoSmartphoneTransitionsSafely();
+  await runNoSmartphoneSweep();
   const params = await searchParams;
   const section = (params.section ?? "dashboard") as AdminSection;
 

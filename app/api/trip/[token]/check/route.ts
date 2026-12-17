@@ -2,7 +2,7 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { hashToken, looksLikeToken } from "@/lib/tokens";
 import { rateLimit, clientKey } from "@/lib/rate-limit";
 import { getTripByTokenHash, isCheckKind, submitTripCheck, purgeOldTripPhotos } from "@/lib/queries/trip";
-import { notifyDamage } from "@/lib/notifications";
+import { notifyDamage, notifyDroppedOff, sendDropOffLinkFor } from "@/lib/notifications";
 import { TRIP_LINK_EXPIRED, PHOTO_LABELS } from "@/lib/trip-messages";
 
 function parseOdometer(v: unknown): number | null {
@@ -54,7 +54,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   if (!result.ok) {
     switch (result.error) {
       case "already_done":
-        return NextResponse.json({ error: `You've already ${kind === "check_in" ? "checked in" : "checked out"} for this booking.` }, { status: 409 });
+        return NextResponse.json({ error: `You've already ${kind === "check_in" ? "done the pick-up" : "dropped off the bus"} for this booking.` }, { status: 409 });
       case "missing_photos":
         return NextResponse.json({
           error: `Please add the ${result.missing!.map((s) => PHOTO_LABELS[s].title.toLowerCase()).join(", ")} photo${result.missing!.length === 1 ? "" : "s"}.`,
@@ -63,7 +63,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
         }, { status: 400 });
       case "odometer_lower":
         return NextResponse.json({
-          error: `That reading is lower than at check-in (${result.odometerOut!.toLocaleString("en-AU")} km). Please check the odometer again.`,
+          error: `That reading is lower than at pick-up (${result.odometerOut!.toLocaleString("en-AU")} km). Please check the odometer again.`,
           field: "odometer",
         }, { status: 400 });
       default:
@@ -73,6 +73,10 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
 
   after(async () => {
     if (damageReported) await notifyDamage(trip.id, kind, damageNotes, odometer);
+    // In case they close the page: the link to use when they bring the bus back.
+    if (kind === "check_in") await sendDropOffLinkFor(trip.id);
+    // The booking just moved to "dropped off": ping the booking-notices address.
+    if (result.closed) await notifyDroppedOff(trip.id, "hirer");
     await purgeOldTripPhotos().catch((err) => console.error("Photo clean-up failed:", err));
   });
   return NextResponse.json({ ok: true, closed: result.closed, kmUsed: result.kmUsed });

@@ -1,5 +1,5 @@
 import { requireRole } from "@/lib/auth";
-import { applyNoSmartphoneTransitionsSafely } from "@/lib/queries/no-smartphone";
+import { runNoSmartphoneSweep } from "@/lib/notifications";
 import { getActiveBankWithHours, getBookingsList } from "@/lib/queries/admin";
 import StatusBadge from "@/components/admin/StatusBadge";
 
@@ -30,7 +30,7 @@ function fmtTime(t: unknown) {
 
 export default async function WAWPage() {
   await requireRole("admin");
-  await applyNoSmartphoneTransitionsSafely();
+  await runNoSmartphoneSweep();
 
   const [bankData, confirmed] = await Promise.all([
     getActiveBankWithHours(),
@@ -121,7 +121,7 @@ export default async function WAWPage() {
                 <tr className="bg-[#F8F9FC] border-b border-[#DDE1EA]">
                   <th className="text-left px-4 py-3 text-xs font-bold text-[#5E6470] uppercase tracking-wide">Ref</th>
                   <th className="text-left px-4 py-3 text-xs font-bold text-[#5E6470] uppercase tracking-wide">Booker</th>
-                  <th className="text-left px-4 py-3 text-xs font-bold text-[#5E6470] uppercase tracking-wide">Return</th>
+                  <th className="text-left px-4 py-3 text-xs font-bold text-[#5E6470] uppercase tracking-wide">Drop-off</th>
                   <th className="text-left px-4 py-3 text-xs font-bold text-[#5E6470] uppercase tracking-wide">Amount</th>
                   <th className="text-left px-4 py-3 text-xs font-bold text-[#5E6470] uppercase tracking-wide">Status</th>
                 </tr>

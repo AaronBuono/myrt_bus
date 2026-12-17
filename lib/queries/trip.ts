@@ -3,7 +3,7 @@ import { createManageToken } from "@/lib/tokens";
 
 type Row = Record<string, unknown>;
 
-export const PHOTO_SLOTS = ["front", "back", "left", "right", "dash"] as const;
+export const PHOTO_SLOTS = ["front", "back", "left", "right", "dash", "cabin"] as const;
 export type PhotoSlot = (typeof PHOTO_SLOTS)[number];
 export type CheckKind = "check_in" | "check_out";
 export const CHECK_KINDS: readonly CheckKind[] = ["check_in", "check_out"];
@@ -208,7 +208,7 @@ export async function submitTripCheck(bookingId: string, data: {
         bus_cleaned  = CASE WHEN ${isOut}::boolean THEN ${busCleaned}::boolean ELSE b.bus_cleaned END,
         damage_notes = CASE WHEN ${data.damageReported}::boolean AND ${data.damageNotes}::text IS NOT NULL
                             THEN concat_ws(E'\n', b.damage_notes,
-                                   CASE WHEN ${isOut}::boolean THEN 'Check-out: ' ELSE 'Check-in: ' END || ${data.damageNotes}::text)
+                                   CASE WHEN ${isOut}::boolean THEN 'Drop-off: ' ELSE 'Pick-up: ' END || ${data.damageNotes}::text)
                             ELSE b.damage_notes END,
         status       = CASE WHEN ${isOut}::boolean AND b.status = 'picked_up' THEN 'returned'::booking_status ELSE b.status END
       FROM c
@@ -223,7 +223,7 @@ export async function submitTripCheck(bookingId: string, data: {
              NULL::uuid, 'Hirer (trip link)', ${JSON.stringify(audit)}::jsonb
       FROM c
       UNION ALL
-      SELECT 'booking', ${bookingId}::text, ${bookingId}::uuid, 'returned', NULL::uuid, 'Hirer check-out',
+      SELECT 'booking', ${bookingId}::text, ${bookingId}::uuid, 'returned', NULL::uuid, 'Hirer drop-off',
              jsonb_build_object('odometer_in', ${data.odometer}::int)
       FROM u WHERE ${isOut}::boolean AND u.status = 'returned' AND ${trip.status} = 'picked_up'
     )
@@ -327,4 +327,17 @@ export async function wantsTripLinkEmail(bookingId: string): Promise<boolean> {
     FROM bookings b WHERE id = ${bookingId}::uuid
   `) as Row[];
   return Boolean(rows[0]) && !rows[0].no_phone && Boolean(rows[0].booker_email);
+}
+
+/** Drop-off readings for the staff "Bus dropped off" notice. */
+export async function getDropOffReadings(bookingId: string): Promise<{ odometerIn: number | null; kmUsed: number | null; fuelFull: boolean | null; busCleaned: boolean | null }> {
+  const rows = (await sql`SELECT odometer_in, km_used, fuel_full, bus_cleaned FROM bookings WHERE id = ${bookingId}::uuid`) as Row[];
+  const r = rows[0] ?? {};
+  const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
+  return {
+    odometerIn: num(r.odometer_in),
+    kmUsed: num(r.km_used),
+    fuelFull: (r.fuel_full as boolean | null | undefined) ?? null,
+    busCleaned: (r.bus_cleaned as boolean | null | undefined) ?? null,
+  };
 }
