@@ -83,7 +83,8 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath }: {
       <div className="divide-y divide-[#F0F1F4]">
         <Detail label="Booker">{b.booker_name as string}</Detail>
         <Detail label="Contact">
-          {b.contact_person as string} · <a href={`tel:${phone}`} className="text-brand-blue underline">{formatAuMobile(phone)}</a>
+          {b.contact_person as string}
+          {phone && <> · <a href={`tel:${phone}`} className="text-brand-blue underline">{formatAuMobile(phone)}</a></>}
         </Detail>
         {!!b.driver_name && (
           <Detail label="Driver">
@@ -93,7 +94,7 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath }: {
         )}
         {showPii && !!b.licence_number && (
           <Detail label="Licence">
-            {(b.licence_state as string) ?? "—"} {b.licence_number as string}, expires {fmtIsoDateLong(String(b.licence_expiry))}
+            {(b.licence_state as string) ?? "—"} {b.licence_number as string}{b.licence_expiry ? `, expires ${fmtIsoDateLong(String(b.licence_expiry))}` : ""}
           </Detail>
         )}
         {showPii && !!b.home_address && <Detail label="Address">{b.home_address as string}</Detail>}

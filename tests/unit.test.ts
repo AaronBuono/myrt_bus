@@ -4,6 +4,9 @@ import { inflateSync } from "node:zlib";
 import { melbourneToUtc, todayInMelbourne, daysInclusive, fmtDateTime } from "@/lib/time";
 import {
   bookingSchema,
+  staffBookingSchema,
+  paperBookingSchema,
+  maskLicence,
   periodSchema,
   normaliseAuMobile,
   normaliseLicenceNumber,
@@ -80,6 +83,30 @@ const valid: BookingInput = {
   licenceNumber: " vic 12345 ", licenceState: "VIC", licenceExpiry: "2031-01-01",
   ageConfirmed: true, conditionsAccepted: true, conditionsVersionId: "c1",
 };
+
+test("paper booking: only who, when and where are required", () => {
+  const bare = {
+    startDate: "2030-03-01", endDate: "2030-03-02", pickupTime: "09:00", returnTime: "17:00",
+    zoneId: "zone-1", destination: "Wangaratta", contactName: "Margaret Brown", contactEmail: "",
+    conditionsAccepted: true, conditionsVersionId: "c1",
+  };
+  const r = paperBookingSchema.safeParse(bare);
+  assert.ok(r.success, JSON.stringify(r.error?.issues));
+  assert.equal(r.data.contactMobile, "");
+  assert.equal(r.data.licenceExpiry, "");
+  assert.equal(r.data.licenceState, "");
+  assert.equal(r.data.ageConfirmed, false);
+  // A landline from the paper form is kept as written; a mobile is normalised.
+  const p = paperBookingSchema.safeParse({ ...bare, contactMobile: "(03) 5752 1234", driverMobile: "0412 345 678" });
+  assert.equal(p.data?.contactMobile, "(03) 5752 1234");
+  assert.equal(p.data?.driverMobile, "+61412345678");
+  // What is given is still checked.
+  assert.equal(paperBookingSchema.safeParse({ ...bare, licenceExpiry: "2030-02-31" }).success, false);
+  assert.equal(paperBookingSchema.safeParse({ ...bare, contactName: "" }).success, false);
+  // Other staff bookings still need the details.
+  assert.equal(staffBookingSchema.safeParse(bare).success, false);
+  assert.equal(maskLicence(""), "not recorded");
+});
 
 test("valid booking parses and normalises", () => {
   const r = bookingSchema.safeParse(valid);

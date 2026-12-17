@@ -907,8 +907,8 @@ test("keys back: frees a bus still out, ticks one already dropped off, and the n
   assert.equal(await markKeysBack(c.id, actor), "not_out", "never picked up");
 });
 
-test("migration 008 allows the inside-the-bus photo and can run twice", async () => {
-  const m = readFileSync("db/migrations/008_cabin_photo.sql", "utf8");
+test("migration 009 allows the inside-the-bus photo and can run twice", async () => {
+  const m = readFileSync("db/migrations/009_cabin_photo_paper_licence.sql", "utf8");
   await (pg as PgHandle).exec(m);
   await (pg as PgHandle).exec(m);
   const b = await makeBooking({ startDate: "2034-04-03", endDate: "2034-04-03", licenceExpiry: "2036-01-01" });
@@ -973,4 +973,28 @@ test("customer code validation: blank is fine, junk is refused", () => {
   assert.ok(ok("ah 01"));
   assert.ok(!ok("A"));
   assert.ok(!ok("bad code!"));
+});
+
+test("paper booking with no phone, address, licence or email details is stored", async () => {
+  const { paperBookingSchema } = await import("@/lib/validation/booking");
+  const { zones, additionalDayRate } = await getPricingSnapshot();
+  const conditions = await getCurrentConditions();
+  const d = paperBookingSchema.parse({
+    startDate: "2034-05-02", endDate: "2034-05-02", pickupTime: "09:00", returnTime: "17:00",
+    zoneId: zones[0].id, destination: "Bright", contactName: "Old Paper", contactEmail: "staff@example.com",
+    conditionsAccepted: true, conditionsVersionId: conditions!.id,
+  });
+  const b = await createBooking(d as unknown as BookingData, { zone: zones[0], additionalDayRate, org: null, conditionsId: conditions!.id, staff: { userId: staff.id, label: "AJ", source: "paper" } });
+  const [row] = await sql`SELECT b.contact_phone, b.contact_address, d.full_name, d.mobile, d.licence_number, d.licence_state, d.licence_expiry, d.home_address
+    FROM bookings b JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0 WHERE b.id = ${b.id}`;
+  assert.deepEqual(row, { contact_phone: "", contact_address: null, full_name: "Old Paper", mobile: "", licence_number: "", licence_state: null, licence_expiry: null, home_address: "" });
+  // The day view, booking detail and emails cope with the gaps.
+  assert.ok((await getDayView("2034-05-02")).some((r) => r.id === b.id));
+  assert.ok(await getBookingDetail(b.id));
+  const email = await getBookingEmailData(b.id);
+  assert.equal(email?.drivers[0].licenceExpiry, "Not recorded");
+  assert.match(email!.drivers[0].licence, /not recorded/);
+  const { bookingPdf, renderBookingConfirmation } = await import("@/lib/email");
+  assert.ok((await bookingPdf(email!)).length > 1000, "PDF renders");
+  assert.ok(renderBookingConfirmation(email!, "https://x/manage/t").html.length > 0);
 });
