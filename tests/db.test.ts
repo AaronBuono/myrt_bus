@@ -902,8 +902,8 @@ test("keys back: frees a bus still out, ticks one already dropped off, and the n
   assert.equal(await markKeysBack(c.id, actor), "not_out", "never picked up");
 });
 
-test("migration 008 allows the inside-the-bus photo and can run twice", async () => {
-  const m = readFileSync("db/migrations/008_cabin_photo_paper_licence.sql", "utf8");
+test("migration 009 allows the inside-the-bus photo and can run twice", async () => {
+  const m = readFileSync("db/migrations/009_cabin_photo_paper_licence.sql", "utf8");
   await (pg as PgHandle).exec(m);
   await (pg as PgHandle).exec(m);
   const b = await makeBooking({ startDate: "2034-04-03", endDate: "2034-04-03", licenceExpiry: "2036-01-01" });
