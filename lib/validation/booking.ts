@@ -30,6 +30,7 @@ export function normaliseLicenceNumber(input: string): string {
 /** "AB1234" → "ending 234". A full licence number doesn't belong in an email that can be forwarded. */
 export function maskLicence(licenceNumber: string): string {
   const s = licenceNumber.trim();
+  if (!s) return "not recorded"; // paper bookings may have none
   return s.length > 3 ? `ending ${s.slice(-3)}` : "on file";
 }
 
@@ -118,7 +119,7 @@ function checkPeriod(d: Period, ctx: z.RefinementCtx) {
   if (d.endDate < d.startDate) {
     ctx.addIssue({ code: "custom", path: ["endDate"], message: "Drop-off date must be on or after the pick-up date" });
   } else if (d.endDate === d.startDate && d.returnTime <= d.pickupTime) {
-    ctx.addIssue({ code: "custom", path: ["returnTime"], message: "Return time must be after the pick-up time" });
+    ctx.addIssue({ code: "custom", path: ["returnTime"], message: "Drop-off time must be after the pick-up time" });
   } else if (daysInclusive(d.startDate, d.endDate) > MAX_HIRE_DAYS) {
     ctx.addIssue({ code: "custom", path: ["endDate"], message: `The bus can be hired for up to ${MAX_HIRE_DAYS} days at a time` });
   }
@@ -184,51 +185,98 @@ const optionalEmail = z
   .toLowerCase()
   .refine((v) => v === "" || z.email().safeParse(v).success, "Enter a valid email address, or leave it blank");
 
-const makeBookingSchema = (email: typeof contactEmail | typeof optionalEmail) => z
-  .object({
-    ...periodFields,
-    zoneId: requiredText("Destination zone", 64),
-    destination: requiredText("Destination"),
+// ── Paper bookings: old forms often lack details, so only who, when and where are required ──
+// Blank text comes out as "" (stored as "", or NULL where the column allows it).
 
-    organisation,
-    customerCode,
-    contactName: requiredText("Contact name", 120),
-    contactMobile: auMobile("Contact mobile"),
-    contactEmail: email,
-    contactAddress: requiredText("Contact address", 300),
+const optionalText = (label: string, max: number) =>
+  z.string().trim().max(max, `${label} is too long`).optional().transform((v) => v ?? "");
 
-    driverName: requiredText("Driver's full name", 120),
-    driverMobile: auMobile("Driver's mobile"),
-    driverAddress: requiredText("Driver's home address", 300),
-    licenceNumber,
-    licenceState,
-    licenceExpiry: isoDate("Licence expiry date"),
-    ageConfirmed,
-    additionalDrivers: z
-      .array(additionalDriverSchema)
-      .max(MAX_ADDITIONAL_DRIVERS, `Up to ${MAX_ADDITIONAL_DRIVERS} additional drivers`)
-      .default([]),
+/** Any phone number from the paper form: an Australian mobile is normalised, anything else kept as written. */
+const optionalPhone = (label: string) =>
+  z.string().trim().max(30, `${label} is too long`).optional().transform((v) => (v ? normaliseAuMobile(v) ?? v : ""));
 
-    conditionsAccepted: z.literal(true, { message: "You must agree to the conditions of use" }),
-    conditionsVersionId: z
-      .string({ message: "The conditions of use couldn't be loaded. Please contact us before booking." })
-      .min(1, "The conditions of use couldn't be loaded. Please contact us before booking."),
-  })
-  .superRefine((d, ctx) => {
-    checkPeriod(d, ctx);
-    if (ISO_DATE.test(d.licenceExpiry) && ISO_DATE.test(d.endDate) && d.licenceExpiry < d.endDate) {
-      ctx.addIssue({ code: "custom", path: ["licenceExpiry"], message: "The driver's licence expires before the drop-off date" });
+const optionalLicenceNumber = z
+  .string()
+  .optional()
+  .transform((v) => normaliseLicenceNumber(v ?? ""))
+  .refine((v) => v.length === 0 || LICENCE_NUMBER.test(v), "Licence number should be 4–15 letters or numbers");
+
+const optionalLicenceState = z
+  .union([z.enum(LICENCE_STATES), z.literal("")], { message: "Select where the licence was issued" })
+  .optional()
+  .transform((v) => v ?? "");
+
+const optionalDate = (label: string) =>
+  z.string().optional().transform((v) => v ?? "")
+    .refine((v) => v === "" || (ISO_DATE.test(v) && isRealDate(v)), `${label} isn't a real date`);
+
+const requiredFields = {
+  contactMobile: auMobile("Contact mobile"),
+  contactAddress: requiredText("Contact address", 300),
+  driverName: requiredText("Driver's full name", 120),
+  driverMobile: auMobile("Driver's mobile"),
+  driverAddress: requiredText("Driver's home address", 300),
+  licenceNumber,
+  licenceState,
+  licenceExpiry: isoDate("Licence expiry date"),
+  ageConfirmed,
+};
+
+const paperFields = {
+  contactMobile: optionalPhone("Contact phone"),
+  contactAddress: optionalText("Contact address", 300),
+  driverName: optionalText("Driver's full name", 120),
+  driverMobile: optionalPhone("Driver's phone"),
+  driverAddress: optionalText("Driver's home address", 300),
+  licenceNumber: optionalLicenceNumber,
+  licenceState: optionalLicenceState,
+  licenceExpiry: optionalDate("Licence expiry date"),
+  ageConfirmed: z.boolean().optional().transform((v) => v ?? false),
+};
+
+const sharedFields = (email: typeof contactEmail | typeof optionalEmail) => ({
+  ...periodFields,
+  zoneId: requiredText("Destination zone", 64),
+  destination: requiredText("Destination"),
+
+  organisation,
+  customerCode,
+  contactName: requiredText("Contact name", 120),
+  contactEmail: email,
+
+  additionalDrivers: z
+    .array(additionalDriverSchema)
+    .max(MAX_ADDITIONAL_DRIVERS, `Up to ${MAX_ADDITIONAL_DRIVERS} additional drivers`)
+    .default([]),
+
+  conditionsAccepted: z.literal(true, { message: "You must agree to the conditions of use" }),
+  conditionsVersionId: z
+    .string({ message: "The conditions of use couldn't be loaded. Please contact us before booking." })
+    .min(1, "The conditions of use couldn't be loaded. Please contact us before booking."),
+});
+
+function checkBooking(d: Period & { licenceExpiry: string; additionalDrivers: Array<{ licenceExpiry: string }> }, ctx: z.RefinementCtx) {
+  checkPeriod(d, ctx);
+  if (ISO_DATE.test(d.licenceExpiry) && ISO_DATE.test(d.endDate) && d.licenceExpiry < d.endDate) {
+    ctx.addIssue({ code: "custom", path: ["licenceExpiry"], message: "The driver's licence expires before the drop-off date" });
+  }
+  d.additionalDrivers.forEach((a, i) => {
+    if (ISO_DATE.test(a.licenceExpiry) && ISO_DATE.test(d.endDate) && a.licenceExpiry < d.endDate) {
+      ctx.addIssue({ code: "custom", path: ["additionalDrivers", i, "licenceExpiry"], message: "This driver's licence expires before the drop-off date" });
     }
-    d.additionalDrivers.forEach((a, i) => {
-      if (ISO_DATE.test(a.licenceExpiry) && ISO_DATE.test(d.endDate) && a.licenceExpiry < d.endDate) {
-        ctx.addIssue({ code: "custom", path: ["additionalDrivers", i, "licenceExpiry"], message: "This driver's licence expires before the drop-off date" });
-      }
-    });
   });
+}
 
-export const bookingSchema = makeBookingSchema(contactEmail);
+export const bookingSchema = z.object({ ...sharedFields(contactEmail), ...requiredFields }).superRefine(checkBooking);
 /** Same as bookingSchema, but contactEmail may be "" (the server fills in the staff member's email). */
-export const staffBookingSchema = makeBookingSchema(optionalEmail);
+export const staffBookingSchema = z.object({ ...sharedFields(optionalEmail), ...requiredFields }).superRefine(checkBooking);
+/**
+ * An admin copying an old paper form: only contact name, dates, zone and destination are required.
+ * Phone, address, driver and licence details may be blank ("" out; a blank driver name means the
+ * contact). The output fits BookingData except that those fields can be "" and ageConfirmed false;
+ * createBooking stores blanks as "" or NULL.
+ */
+export const paperBookingSchema = z.object({ ...sharedFields(optionalEmail), ...paperFields }).superRefine(checkBooking);
 
 export type BookingInput = z.input<typeof bookingSchema>;
 export type BookingData = z.output<typeof bookingSchema>;

@@ -223,7 +223,7 @@ CREATE TABLE booking_drivers (
   mobile          TEXT        NOT NULL,
   licence_number  TEXT        NOT NULL,
   licence_state   TEXT        CHECK (licence_state IN ('VIC','ACT','NSW','NT','QLD','SA','TAS','WA','NZ')),
-  licence_expiry  DATE        NOT NULL,
+  licence_expiry  DATE,                    -- NULL only on paper bookings without one
   home_address    TEXT        NOT NULL,
   age_confirmed   BOOLEAN     NOT NULL DEFAULT FALSE,
   CONSTRAINT booking_drivers_booking_position_key UNIQUE (booking_id, position)

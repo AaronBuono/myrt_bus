@@ -75,7 +75,7 @@ export default function BookingWizard({ zones, unavailableDates, conditions, win
               <h1>{staffSource === "paper" ? "Copy a paper booking" : "New booking for a hirer"}</h1>
               <p>
                 {staffSource === "paper"
-                  ? "Enter the booking exactly as it is on the paper form. Opening-hours limits don't apply."
+                  ? "Enter the booking as it is on the paper form. Opening-hours limits don't apply, and anything the form doesn't have (email, phone, address, licence) can be left blank."
                   : <>Book the bus on someone else&apos;s behalf. Enter the hirer&apos;s details, not your own.</>}
               </p>
             </div>
