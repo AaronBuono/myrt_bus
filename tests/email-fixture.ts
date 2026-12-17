@@ -22,6 +22,7 @@ export const sampleBooking: BookingEmailData = {
   ratePerDay: 88,
   amountDue: 176,
   category: "a",
+  customerCode: "PROBUS1",
   isInvoicedOrg: false,
   source: "online",
   pickupLocation: {

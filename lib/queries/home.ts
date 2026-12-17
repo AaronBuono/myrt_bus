@@ -5,7 +5,10 @@ export interface PricingZone {
   id: string;
   zoneName: string;
   examples: string | null;
-  ratePerDay: number;
+  /** Cat A community rate (with a customer code). */
+  rateA: number;
+  /** Cat B standard rate. */
+  rateB: number;
   displayOrder: number;
 }
 
@@ -26,7 +29,7 @@ type Row = Record<string, unknown>;
 
 export async function getHomePageData() {
   const [zones, bank, hours, settings] = await Promise.all([
-    sql`SELECT id, zone_name, examples, rate_per_day, display_order
+    sql`SELECT id, zone_name, examples, rate_a, rate_b, display_order
         FROM pricing_zones ORDER BY display_order ASC` as Promise<Row[]>,
     sql`SELECT bank_name, street_address, phone
         FROM bank_records WHERE is_active = TRUE LIMIT 1` as Promise<Row[]>,
@@ -43,7 +46,8 @@ export async function getHomePageData() {
       id: r.id as string,
       zoneName: r.zone_name as string,
       examples: r.examples as string | null,
-      ratePerDay: Number(r.rate_per_day),
+      rateA: Number(r.rate_a),
+      rateB: Number(r.rate_b),
       displayOrder: Number(r.display_order),
     })) as PricingZone[],
     bank: bank[0]

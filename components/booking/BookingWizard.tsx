@@ -7,11 +7,13 @@ import Step3Confirmed from "./Step3Confirmed";
 import type { PricingZone } from "@/lib/queries/home";
 import { closedWeekdays, type HireWindows } from "@/lib/hours";
 import type { StaffSource } from "@/lib/validation/booking";
+import type { Category } from "@/lib/category";
 
 export interface BookingResult {
   reference: string;
   amountDue: number;
-  category: "a" | "c";
+  category: Category;
+  customerCode: string | null;
   isInvoicedOrg: boolean;
   startDate: string;
   endDate: string;

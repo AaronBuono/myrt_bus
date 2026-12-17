@@ -21,8 +21,9 @@ export default function Step1Dates({
 }: Props) {
   const days = selectedDates.length;
   const selectedZone = zones.find((z) => z.id === zoneId);
+  // Standard rate. A customer code (next step) can change it; the community rate is never shown before that (AJ).
   const estimate = selectedZone && days > 0
-    ? selectedZone.ratePerDay * days
+    ? selectedZone.rateB * days
     : null;
   const [problem, setProblem] = useState<string | null>(null);
 
@@ -48,7 +49,7 @@ export default function Step1Dates({
 
       <section aria-labelledby="zone-title">
         <h2 id="zone-title" className="wiz-h2">Where are you going?</h2>
-        <p className="wiz-sub">The price is per day and depends on how far you go.</p>
+        <p className="wiz-sub">The price is per day and depends on how far you go. If your group has a customer code, you can enter it on the next step.</p>
         <div className="wiz-zones" role="radiogroup" aria-labelledby="zone-title">
           {zones.map((z) => (
             <button type="button" key={z.id} role="radio" aria-checked={zoneId === z.id}
@@ -59,7 +60,7 @@ export default function Step1Dates({
                 <span className="zone-name">{z.zoneName}</span>
                 {z.examples && <span className="zone-eg">{z.examples}</span>}
               </span>
-              <span className="zone-rate">${z.ratePerDay} <small>a day</small></span>
+              <span className="zone-rate">${z.rateB} <small>a day</small></span>
             </button>
           ))}
         </div>
