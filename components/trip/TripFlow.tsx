@@ -6,7 +6,8 @@ import { shrinkImage } from "./shrink";
 import { PHOTO_LABELS } from "@/lib/trip-messages";
 
 type Kind = "check_in" | "check_out";
-const SLOTS = ["front", "back", "left", "right", "dash"] as const;
+// Same order as PHOTO_SLOTS in lib/queries/trip.ts (server-only, so not imported here).
+const SLOTS = ["front", "back", "left", "right", "dash", "cabin"] as const;
 type Slot = (typeof SLOTS)[number];
 
 type SlotState = { status: "empty" | "saved" | "uploading" | "failed"; preview?: string; error?: string };
@@ -16,6 +17,8 @@ export interface TripFlowProps {
   kind: Kind;
   savedSlots: Slot[];
   odometerOut: number | null;
+  /** Test site only (staging, local): photos may be skipped. Always false in production. */
+  photosOptional?: boolean;
 }
 
 function YesNo({ label, value, onChange, id }: { label: string; value: boolean | null; onChange: (v: boolean) => void; id: string }) {
@@ -83,7 +86,7 @@ function PhotoSlot({ slot, state, onPick, onRetry }: { slot: Slot; state: SlotSt
   );
 }
 
-export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripFlowProps) {
+export default function TripFlow({ token, kind, savedSlots, odometerOut, photosOptional = false }: TripFlowProps) {
   const router = useRouter();
   const [slots, setSlots] = useState<Record<Slot, SlotState>>(() =>
     Object.fromEntries(SLOTS.map((s) => [s, { status: savedSlots.includes(s) ? "saved" : "empty" }])) as Record<Slot, SlotState>,
@@ -126,7 +129,7 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (missing.length) {
+    if (missing.length && !photosOptional) {
       setError(`Please add the ${missing.map((s) => PHOTO_LABELS[s].title.toLowerCase()).join(", ")} photo${missing.length === 1 ? "" : "s"}.`);
       return;
     }
@@ -150,7 +153,9 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
         setPending(false);
         return;
       }
-      router.refresh();
+      // Show the "done" screen from the top of the page, so they can see it worked.
+      router.replace(`/trip/${token}?done=${kind === "check_in" ? "pickup" : "dropoff"}`, { scroll: true });
+      window.scrollTo(0, 0);
     } catch {
       setError("No signal. Your photos are saved; move to where you have signal and press the button again.");
       setPending(false);
@@ -159,11 +164,24 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
 
   const isOut = kind === "check_out";
   return (
-    <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 28 }}>
+    <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 28 }} aria-busy={pending || undefined}>
+      {pending && (
+        // Covers the filled-in form while it sends and until the "done" screen loads, so it doesn't look frozen.
+        <div role="status" aria-live="assertive"
+          style={{ position: "fixed", inset: 0, zIndex: 50, background: "var(--d-cream, #F7F2E8)", display: "flex", alignItems: "center", justifyContent: "center", padding: 24 }}>
+          <div className="card" style={{ maxWidth: 440, width: "100%", textAlign: "center", display: "flex", flexDirection: "column", gap: 12 }}>
+            <p style={{ fontWeight: 700, fontSize: 22 }}>{isOut ? "Sending your drop-off…" : "Sending your pick-up…"}</p>
+            <p>This can take a few seconds on a slow connection. Please keep this page open and don&apos;t refresh.</p>
+          </div>
+        </div>
+      )}
       <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <h2 className="wiz-h2">1. Five photos of the bus</h2>
+        <h2 className="wiz-h2">1. Six photos of the bus</h2>
+        {photosOptional && (
+          <p className="field-hint" style={{ color: "#B42318", fontWeight: 600 }}>Test site: photos are optional here. They are required on the live site.</p>
+        )}
         <p className="wiz-summary" style={{ display: "block" }}>
-          These photos are the record of the bus&apos;s condition and fuel {isOut ? "when you returned it" : "when you took it"}, if
+          These photos are the record of the bus&apos;s condition and fuel {isOut ? "when you dropped it off" : "when you picked it up"}, if
           there&apos;s ever a question about damage or fuel. Please photograph the bus, not people.
         </p>
         {SLOTS.map((slot) => (
@@ -193,7 +211,7 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
           />
           <p className="field-hint" style={{ marginTop: 8 }}>
             Whole kilometres, as shown on the dashboard.
-            {isOut && odometerOut !== null ? ` At check-in it read ${odometerOut.toLocaleString("en-AU")} km.` : ""}
+            {isOut && odometerOut !== null ? ` At pick-up it read ${odometerOut.toLocaleString("en-AU")} km.` : ""}
           </p>
         </div>
         {isOut && <YesNo id="fuel" label="Is the fuel tank full?" value={fuelFull} onChange={setFuelFull} />}
@@ -210,7 +228,7 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
 
       {error && <p className="field-error" role="alert">{error}</p>}
       <button type="submit" disabled={pending || uploading} className="btn-primary" style={{ width: "100%" }}>
-        {pending ? "Sending…" : uploading ? "Waiting for photos…" : isOut ? "Check out and finish" : "Check in"}
+        {pending ? "Sending…" : uploading ? "Waiting for photos…" : isOut ? "Drop off and finish" : "Confirm pick-up"}
       </button>
     </form>
   );

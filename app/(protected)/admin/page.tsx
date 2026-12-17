@@ -1,5 +1,5 @@
 import { requireRole } from "@/lib/auth";
-import { applyNoSmartphoneTransitionsSafely } from "@/lib/queries/no-smartphone";
+import { runNoSmartphoneSweep } from "@/lib/notifications";
 import DaySection from "./sections/DaySection";
 import AdminNav, { type AdminSection } from "@/components/admin/AdminNav";
 import DashboardSection from "./sections/DashboardSection";
@@ -32,7 +32,7 @@ type SearchParams = Promise<{
 
 export default async function AdminPage({ searchParams }: { searchParams: SearchParams }) {
   await requireRole("admin");
-  await applyNoSmartphoneTransitionsSafely();
+  await runNoSmartphoneSweep();
   const params = await searchParams;
   const section = (params.section ?? "dashboard") as AdminSection;
 
@@ -41,7 +41,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
       <AdminNav section={section} />
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
         {section === "dashboard" && <DashboardSection basePath="/admin" />}
-        {section === "day" && <DaySection date={params.date} month={params.month} showPii canAct basePath="/admin" />}
+        {section === "day" && <DaySection date={params.date} month={params.month} showPii canAct adminTools basePath="/admin" />}
         {section === "bookings" && (
           <BookingsSection
             source={params.source}

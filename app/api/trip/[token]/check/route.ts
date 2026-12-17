@@ -2,8 +2,9 @@ import { NextRequest, NextResponse, after } from "next/server";
 import { hashToken, looksLikeToken } from "@/lib/tokens";
 import { rateLimit, clientKey } from "@/lib/rate-limit";
 import { getTripByTokenHash, isCheckKind, submitTripCheck, purgeOldTripPhotos } from "@/lib/queries/trip";
-import { notifyDamage } from "@/lib/notifications";
+import { notifyDamage, notifyDroppedOff, notifyStaff, sendDropOffLinkFor } from "@/lib/notifications";
 import { TRIP_LINK_EXPIRED, PHOTO_LABELS } from "@/lib/trip-messages";
+import { IS_TEST_SITE } from "@/lib/site";
 
 function parseOdometer(v: unknown): number | null {
   const n = Number(String(v ?? "").replace(/[\s,]/g, ""));
@@ -50,11 +51,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const trip = await getTripByTokenHash(hashToken(token));
   if (!trip) return NextResponse.json({ error: TRIP_LINK_EXPIRED }, { status: 404 });
 
-  const result = await submitTripCheck(trip.id, { kind, odometer, damageReported, damageNotes, fuelFull, busCleaned });
+  // Photos are optional on the test site only (staging, local), so AJ can test quickly. Never in production.
+  const result = await submitTripCheck(trip.id, { kind, odometer, damageReported, damageNotes, fuelFull, busCleaned, requirePhotos: !IS_TEST_SITE });
   if (!result.ok) {
     switch (result.error) {
       case "already_done":
-        return NextResponse.json({ error: `You've already ${kind === "check_in" ? "checked in" : "checked out"} for this booking.` }, { status: 409 });
+        return NextResponse.json({ error: `You've already ${kind === "check_in" ? "done the pick-up" : "dropped off the bus"} for this booking.` }, { status: 409 });
       case "missing_photos":
         return NextResponse.json({
           error: `Please add the ${result.missing!.map((s) => PHOTO_LABELS[s].title.toLowerCase()).join(", ")} photo${result.missing!.length === 1 ? "" : "s"}.`,
@@ -63,7 +65,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
         }, { status: 400 });
       case "odometer_lower":
         return NextResponse.json({
-          error: `That reading is lower than at check-in (${result.odometerOut!.toLocaleString("en-AU")} km). Please check the odometer again.`,
+          error: `That reading is lower than at pick-up (${result.odometerOut!.toLocaleString("en-AU")} km). Please check the odometer again.`,
           field: "odometer",
         }, { status: 400 });
       default:
@@ -73,6 +75,12 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
 
   after(async () => {
     if (damageReported) await notifyDamage(trip.id, kind, damageNotes, odometer);
+    // In case they close the page: the link to use when they bring the bus back.
+    if (kind === "check_in") await sendDropOffLinkFor(trip.id);
+    // The booking-notices address hears the hirer has the bus (separate from WAW's "Keys handed over").
+    if (kind === "check_in") await notifyStaff(trip.id, { type: "hirer_picked_up", odometer, damageReported });
+    // The booking just moved to "dropped off": ping the booking-notices address.
+    if (result.closed) await notifyDroppedOff(trip.id, "hirer");
     await purgeOldTripPhotos().catch((err) => console.error("Photo clean-up failed:", err));
   });
   return NextResponse.json({ ok: true, closed: result.closed, kmUsed: result.kmUsed });

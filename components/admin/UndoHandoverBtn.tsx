@@ -6,10 +6,10 @@ import { undoHandoverAction, type ActionState } from "@/app/actions/admin";
 /** Admin fallback for a pickup or return recorded by mistake. */
 export default function UndoHandoverBtn({ bookingId, which }: { bookingId: string; which: "pickup" | "return" }) {
   const [state, formAction, pending] = useActionState<ActionState, FormData>(undoHandoverAction, null);
-  const label = which === "pickup" ? "Undo pickup" : "Undo return";
+  const label = which === "pickup" ? "Undo pick-up" : "Undo drop-off";
   const question = which === "pickup"
     ? "Undo the pickup? The booking goes back to Confirmed. Payment stays as it is."
-    : "Undo the return? The booking goes back to Picked up.";
+    : "Undo the drop-off? The booking goes back to Picked up.";
   return (
     <form
       action={formAction}

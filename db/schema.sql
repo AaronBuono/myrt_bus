@@ -223,7 +223,7 @@ CREATE TABLE booking_drivers (
   mobile          TEXT        NOT NULL,
   licence_number  TEXT        NOT NULL,
   licence_state   TEXT        CHECK (licence_state IN ('VIC','ACT','NSW','NT','QLD','SA','TAS','WA','NZ')),
-  licence_expiry  DATE        NOT NULL,
+  licence_expiry  DATE,                    -- NULL only on paper bookings without one
   home_address    TEXT        NOT NULL,
   age_confirmed   BOOLEAN     NOT NULL DEFAULT FALSE,
   CONSTRAINT booking_drivers_booking_position_key UNIQUE (booking_id, position)
@@ -617,7 +617,7 @@ CREATE TABLE trip_photos (
   booking_id    UUID        NOT NULL REFERENCES bookings(id) ON DELETE CASCADE,
   -- staff_return: the damage photo from the staff return form (slot 'damage')
   kind          TEXT        NOT NULL CHECK (kind IN ('check_in', 'check_out', 'staff_return')),
-  slot          TEXT        NOT NULL CHECK (slot IN ('front', 'back', 'left', 'right', 'dash', 'damage')),
+  slot          TEXT        NOT NULL CHECK (slot IN ('front', 'back', 'left', 'right', 'dash', 'cabin', 'damage')),
   content_type  TEXT        NOT NULL,
   data          BYTEA       NOT NULL,
   bytes         INT         NOT NULL,

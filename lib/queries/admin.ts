@@ -197,6 +197,8 @@ export async function getDayView(date: string) {
       b.paid_at, b.payment_method::text AS payment_method,
       b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at,
       nxt.reference AS replaced_by_reference,
+      prev.id AS prev_keys_id, prev.reference AS prev_keys_reference, prev.contact_person AS prev_keys_contact,
+      kb.display_name AS keys_back_by,
       d.full_name AS driver_name, d.mobile AS driver_mobile,
       d.licence_number, d.licence_state, d.licence_expiry::text AS licence_expiry, d.home_address,
       (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date AS is_pickup_day,
@@ -206,9 +208,21 @@ export async function getDayView(date: string) {
     FROM bookings b
     LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     LEFT JOIN bookings nxt ON nxt.replaces_booking_id = b.id
+    LEFT JOIN users kb ON kb.id = b.returned_by_user_id
+    -- The hire before this one, if its keys were never ticked back (warned about at the next handover).
+    LEFT JOIN LATERAL (
+      SELECT p.id, p.reference, p.contact_person, p.keys_returned_at
+      FROM bookings p
+      WHERE p.id <> b.id AND p.status IN ('picked_up', 'returned') AND p.pickup_at < b.pickup_at
+      ORDER BY p.pickup_at DESC
+      LIMIT 1
+    ) prev ON prev.keys_returned_at IS NULL
     WHERE (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date
        OR (b.return_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date
        OR (b.status = 'picked_up' AND (b.return_at AT TIME ZONE 'Australia/Melbourne')::date < ${date}::date)
+       -- Dropped off in the last week but keys not ticked back yet: keep it on the list.
+       OR (b.status = 'returned' AND b.keys_returned_at IS NULL
+           AND (b.return_at AT TIME ZONE 'Australia/Melbourne')::date BETWEEN ${date}::date - 7 AND ${date}::date)
     ORDER BY b.pickup_at ASC
   `) as Row[];
 }
@@ -402,6 +416,38 @@ export async function recordReturn(bookingId: string, data: {
     SELECT id FROM u
   `) as Row[];
   return rows.length > 0 ? "ok" : "not_out";
+}
+
+/**
+ * WAW (or an admin) ticks that the keys are back in the lockbox. Sets keys_returned_at and who.
+ * A booking still out (the hirer didn't record a drop-off) moves to returned, so the bus is free.
+ * Returns "returned" when it moved the booking, "ok" when it was already dropped off, or
+ * "not_out" (cancelled, never picked up, or the keys were already ticked back).
+ */
+export async function markKeysBack(bookingId: string, data: { userId: string; userLabel: string }): Promise<"ok" | "returned" | "not_out"> {
+  const rows = (await sql`
+    WITH old AS (
+      SELECT id, status FROM bookings
+      WHERE id = ${bookingId}::uuid AND status IN ('picked_up', 'returned') AND keys_returned_at IS NULL
+      FOR UPDATE
+    ), u AS (
+      UPDATE bookings b SET keys_returned_at = NOW(), returned_by_user_id = ${data.userId}::uuid, status = 'returned'
+      FROM old WHERE b.id = old.id
+      RETURNING b.id
+    ), log AS (
+      INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
+      SELECT 'booking', old.id::text, old.id, x.action, ${data.userId}::uuid, ${data.userLabel}, x.details
+      FROM old JOIN u ON u.id = old.id
+      CROSS JOIN LATERAL (
+        SELECT 'keys_back' AS action, jsonb_build_object('status_before', old.status::text) AS details
+        UNION ALL
+        SELECT 'returned', jsonb_build_object('via', 'keys_back') WHERE old.status = 'picked_up'
+      ) x
+    )
+    SELECT old.status::text AS was FROM old JOIN u ON u.id = old.id
+  `) as Row[];
+  if (!rows[0]) return "not_out";
+  return rows[0].was === "picked_up" ? "returned" : "ok";
 }
 
 // ── Pricing ──────────────────────────────────────────────────

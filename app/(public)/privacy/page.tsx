@@ -21,7 +21,7 @@ export default async function PrivacyPage() {
         <li>Your name, phone number, email and organisation (if any).</li>
         <li>For each driver: name, mobile, licence number, licence state and the address on the licence.</li>
         <li>Your trip: dates, times and destination.</li>
-        <li>When you pick up and return the bus: odometer readings and photos of the bus.</li>
+        <li>When you pick up and drop off the bus: odometer readings and photos of the bus.</li>
         <li>Whether you have paid.</li>
       </ul>
 
@@ -35,10 +35,10 @@ export default async function PrivacyPage() {
       <p>On the secure online services that run this website: website hosting and photo storage, the booking database, and the service that sends our emails. Some of these may store data outside Australia. Licence numbers are hidden on the emails and PDFs we send.</p>
 
       <h2>How long we keep it</h2>
-      <p>Photos of the bus are deleted 90 days after the bus is returned, unless they show damage, in which case we keep them until the matter is settled. Booking records are kept for as long as the club needs them for its records and insurance.</p>
+      <p>Photos of the bus are deleted 90 days after the bus is dropped off, unless they show damage, in which case we keep them until the matter is settled. Booking records are kept for as long as the club needs them for its records and insurance.</p>
 
-      <h2>Photos at pick-up and return</h2>
-      <p>The photos you take when you pick up and return the bus are the record of its condition, fuel and kilometres. If there is a question about damage, fuel or cleaning, the club will use these photos to decide what happened.</p>
+      <h2>Photos at pick-up and drop-off</h2>
+      <p>The photos you take when you pick up and drop off the bus are the record of its condition, fuel and kilometres. If there is a question about damage, fuel or cleaning, the club will use these photos to decide what happened.</p>
 
       <h2>Seeing or correcting your details</h2>
       <p>Please contact {HELP_TEAM} at <a href={`mailto:${email}`}>{email}</a> to ask what we hold about you, to correct it, or to raise a privacy concern. If you are not happy with our answer, you can contact the Office of the Australian Information Commissioner at oaic.gov.au.</p>

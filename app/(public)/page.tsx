@@ -20,7 +20,7 @@ const STEPS = [
   },
   {
     title: "Bring it back",
-    body: `Return it clean with a full tank. ${RETURN_INSTRUCTION}`,
+    body: `Drop it off clean with a full tank. ${RETURN_INSTRUCTION}`,
   },
 ];
 
@@ -29,7 +29,7 @@ const CONDITIONS_SUMMARY = [
   "The driver must be 21 or over with a full Australian or New Zealand car licence.",
   "Up to 12 people including the driver. Seatbelts on at all times.",
   "No smoking or alcohol on board.",
-  "Return the bus clean and with a full tank, or fees apply.",
+  "Drop the bus off clean and with a full tank, or fees apply.",
   "Report any damage or incident straight away.",
 ];
 
@@ -81,7 +81,7 @@ export default async function HomePage() {
             <div className="home-hero-card">
               <h1 id="hero-title">Hire the community bus</h1>
               <p className="home-lede">
-                A 12-seat bus for clubs, groups and families in the Alpine Shire. Book online in about five minutes.
+                A 12-seat bus for clubs, groups and families in the Alpine Shire. Book online today.
               </p>
               <Link href="/book" className="d-btn">Check dates and book</Link>
             </div>

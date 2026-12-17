@@ -150,7 +150,7 @@ export async function createBooking(
             source, created_by_user_id, on_behalf, no_smartphone
           ) VALUES (
             ${reference}, ${ctx.org?.id ?? null}::uuid, ${organisationName}::text, ${bookerName}, ${d.contactName}, ${d.contactMobile},
-            ${d.contactEmail}, ${d.contactAddress}, ${category}::booking_category, ${customerCode}::text, ${isInvoicedOrg}, 'confirmed',
+            ${d.contactEmail}, ${d.contactAddress || null}::text, ${category}::booking_category, ${customerCode}::text, ${isInvoicedOrg}, 'confirmed',
             ${ctx.zone.id}::uuid, ${ctx.zone.zoneName}, ${ratePerDay}, ${ctx.additionalDayRate},
             ${d.startDate}::date, ${d.endDate}::date, ${d.pickupTime}::time, ${d.returnTime}::time,
             ${pickupAt}::timestamptz, ${returnAt}::timestamptz,
@@ -160,7 +160,7 @@ export async function createBooking(
           RETURNING id
         ), drv AS (
           INSERT INTO booking_drivers (booking_id, position, full_name, mobile, licence_number, licence_state, licence_expiry, home_address, age_confirmed)
-          SELECT id, 0, ${d.driverName}, ${d.driverMobile}, ${d.licenceNumber}, ${d.licenceState}, ${d.licenceExpiry}::date, ${d.driverAddress}, ${d.ageConfirmed}
+          SELECT id, 0, ${d.driverName || d.contactName}, ${d.driverMobile}, ${d.licenceNumber}, ${d.licenceState || null}::text, ${d.licenceExpiry || null}::date, ${d.driverAddress}, ${d.ageConfirmed}
           FROM b
           UNION ALL
           SELECT b.id, a.position, a.name, a.mobile, a."licenceNumber", a."licenceState", a."licenceExpiry", a.address, a."ageConfirmed"

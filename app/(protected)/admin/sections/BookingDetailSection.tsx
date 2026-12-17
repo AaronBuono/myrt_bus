@@ -3,6 +3,7 @@ import { CATEGORY_LABELS, isCategory } from "@/lib/category";
 import { getBookingDetail, getBookingAudit, getBookingEmails } from "@/lib/queries/admin";
 import { getTripForStaff, PHOTO_RETENTION_DAYS, type StaffTripView, type TripCheck } from "@/lib/queries/trip";
 import { PHOTO_LABELS } from "@/lib/trip-messages";
+import KeysBackBtn from "@/components/admin/KeysBackBtn";
 import StatusBadge from "@/components/admin/StatusBadge";
 import CancelBookingBtn from "@/components/admin/CancelBookingBtn";
 import ResendConfirmationBtn from "@/components/admin/ResendConfirmationBtn";
@@ -49,15 +50,16 @@ const AUDIT_LABELS: Record<string, string> = {
   cancelled: "Cancelled",
   dates_changed: "Dates changed",
   picked_up: "Picked up",
-  returned: "Returned",
+  returned: "Dropped off",
   updated: "Updated",
   paid: "Marked paid",
   payment_cleared: "Paid tick undone",
-  pickup_undone: "Pickup undone",
-  return_undone: "Return undone",
+  pickup_undone: "Pick-up undone",
+  keys_back: "Keys back (ticked)",
+  return_undone: "Drop-off undone",
   confirmation_resent: "Confirmation resent",
-  hirer_check_in: "Hirer checked in",
-  hirer_check_out: "Hirer checked out",
+  hirer_check_in: "Hirer pick-up (photos)",
+  hirer_check_out: "Hirer drop-off (photos)",
 };
 
 const EMAIL_STATUS_CLS: Record<string, string> = {
@@ -154,7 +156,7 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
       {/* Booking */}
       <SectionCard title="Booking">
         <Row label="Pick up" value={fmtDateTime(b.pickup_at)} />
-        <Row label="Return" value={<>{fmtDateTime(b.return_at)} <span className="text-[#5E6470]">({days} day{days !== 1 ? "s" : ""})</span></>} />
+        <Row label="Drop-off" value={<>{fmtDateTime(b.return_at)} <span className="text-[#5E6470]">({days} day{days !== 1 ? "s" : ""})</span></>} />
         <Row label="Zone" value={b.zone_name as string} />
         <Row label="Destination" value={b.destination as string} />
         <Row label="Booked" value={
@@ -170,7 +172,7 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
           <span className="flex flex-wrap items-center gap-3">
             <span>
               {b.no_smartphone
-                ? "Yes: the portal marks the bus out at the pick-up time and back at the return time"
+                ? "Yes: the portal marks the bus out at the pick-up time and back at the drop-off time"
                 : "No: the hirer checks in and out with their phone"}
             </span>
             {viewer.canFlag && status === "confirmed" && (
@@ -256,18 +258,21 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
 
       {/* Handover */}
       {(status === "picked_up" || status === "returned" || !!b.keys_collected_at) && (
-        <SectionCard title="Pickup and return">
+        <SectionCard title="Handover (WAW)">
           {!!b.auto_picked_up_at && (
             <Row label="Out (automatic)" value={`${fmtDateTime(b.auto_picked_up_at)}, marked by the portal (no smartphone)`} />
           )}
-          <Row label="Picked up" value={b.keys_collected_at ? `${fmtDateTime(b.keys_collected_at)} by ${(b.picked_up_by as string) ?? "—"}` : "—"} />
+          <Row label="Keys handed over" value={b.keys_collected_at ? `${fmtDateTime(b.keys_collected_at)} by ${(b.picked_up_by as string) ?? "—"}` : "—"} />
           <Row label="Licence sighted" value={yesNo(b.licence_sighted)} />
           <Row label="Key handed over" value={yesNo(b.key_handed_over)} />
           <Row label="Odometer out" value={b.odometer_out !== null ? `${b.odometer_out} km` : "—"} />
           {!!b.auto_returned_at && (
             <Row label="Back (automatic)" value={`${fmtDateTime(b.auto_returned_at)}, marked by the portal (no smartphone)`} />
           )}
-          <Row label="Returned" value={b.keys_returned_at ? `${fmtDateTime(b.keys_returned_at)} by ${(b.returned_by as string) ?? "—"}` : "—"} />
+          <Row label="Keys back" value={b.keys_returned_at ? `${fmtDateTime(b.keys_returned_at)} by ${(b.returned_by as string) ?? "—"}` : "Not ticked yet"} />
+          {(viewer.canManage || viewer.canFlag) && !b.keys_returned_at && (status === "picked_up" || status === "returned") && (
+            <div className="py-3"><KeysBackBtn bookingId={b.id as string} stillOut={status === "picked_up"} /></div>
+          )}
           <Row label="Odometer in" value={b.odometer_in !== null ? `${b.odometer_in} km (${Number(b.odometer_in) - Number(b.odometer_out)} km travelled)` : "—"} />
           <Row label="Fuel full" value={yesNo(b.fuel_full)} />
           <Row label="Bus cleaned" value={yesNo(b.bus_cleaned)} />
@@ -278,7 +283,7 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
         </SectionCard>
       )}
 
-      {/* Hirer check-in / check-out */}
+      {/* Hirer pick-up / drop-off photos */}
       {trip && (status === "picked_up" || status === "returned" || trip.checks.check_in || trip.checks.check_out) && <TripCard trip={trip} />}
 
       {/* Timeline */}
@@ -336,19 +341,19 @@ function CheckRows({ c, label }: { c: TripCheck | undefined; label: string }) {
 function TripCard({ trip }: { trip: StaffTripView }) {
   const groups = (["check_in", "check_out"] as const).map((k) => ({ k, photos: trip.photos.filter((p) => p.kind === k) }));
   return (
-    <SectionCard title="Hirer check-in and check-out">
-      <CheckRows c={trip.checks.check_in} label="Checked in" />
-      <CheckRows c={trip.checks.check_out} label="Checked out" />
+    <SectionCard title="Hirer pick-up and drop-off photos">
+      <CheckRows c={trip.checks.check_in} label="Picked up" />
+      <CheckRows c={trip.checks.check_out} label="Dropped off" />
       <Row label="Km used" value={trip.kmUsed !== null ? `${trip.kmUsed.toLocaleString("en-AU")} km` : "—"} />
       {groups.map(({ k, photos }) =>
         photos.length === 0 ? null : (
           <div key={k} className="py-3 border-b border-[#F0F1F4] last:border-0">
-            <p className="text-xs font-semibold text-[#5E6470] uppercase tracking-wide mb-2">{k === "check_in" ? "Check-in photos" : "Check-out photos"}</p>
+            <p className="text-xs font-semibold text-[#5E6470] uppercase tracking-wide mb-2">{k === "check_in" ? "Pick-up photos" : "Drop-off photos"}</p>
             <div className="grid grid-cols-3 sm:grid-cols-5 gap-2">
               {photos.map((p) => (
                 <a key={p.id} href={`/api/staff/trip-photo/${p.id}`} target="_blank" rel="noreferrer" className="block">
                   {/* eslint-disable-next-line @next/next/no-img-element */}
-                  <img src={`/api/staff/trip-photo/${p.id}`} alt={`${PHOTO_LABELS[p.slot]?.title} (${k === "check_in" ? "check-in" : "check-out"})`} loading="lazy"
+                  <img src={`/api/staff/trip-photo/${p.id}`} alt={`${PHOTO_LABELS[p.slot]?.title} (${k === "check_in" ? "pick-up" : "drop-off"})`} loading="lazy"
                     className="w-full aspect-square object-cover rounded-lg border border-[#DDE1EA]" />
                   <span className="text-xs text-[#5E6470]">{PHOTO_LABELS[p.slot]?.title}</span>
                 </a>

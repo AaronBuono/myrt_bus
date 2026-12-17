@@ -10,12 +10,12 @@ import { getBookingSettings } from "@/lib/queries/booking";
 import { helpAddress } from "@/lib/email";
 import { fmtDateTime } from "@/lib/time";
 import { TRIP_LINK_EXPIRED } from "@/lib/trip-messages";
-import { HELP_TEAM, RETURN_INSTRUCTION } from "@/lib/site";
+import { HELP_TEAM, BUS_PARKING, IS_TEST_SITE } from "@/lib/site";
 import TripFlow from "@/components/trip/TripFlow";
 
 // The URL holds a secret token: keep it out of search engines and Referer headers.
 export const metadata: Metadata = {
-  title: "Check in or out",
+  title: "Pick up or drop off",
   robots: { index: false, follow: false },
   referrer: "no-referrer",
 };
@@ -39,8 +39,8 @@ function Shell({ title, sub, help, children }: { title: string; sub?: string; he
   );
 }
 
-export default async function TripPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ step?: string }> }) {
-  const [{ token }, { step }] = await Promise.all([params, searchParams]);
+export default async function TripPage({ params, searchParams }: { params: Promise<{ token: string }>; searchParams: Promise<{ step?: string; done?: string }> }) {
+  const [{ token }, { step, done }] = await Promise.all([params, searchParams]);
   const allowed = await rateLimit(`trip-view:${clientKey(await headers())}`, 120, 600);
   const [trip, settings] = await Promise.all([
     allowed && looksLikeToken(token) ? getTripByTokenHash(hashToken(token)) : Promise.resolve(null),
@@ -64,18 +64,45 @@ export default async function TripPage({ params, searchParams }: { params: Promi
 
   if (cout || (trip.status === "returned" && !cin)) {
     return (
-      <Shell title="All done, thank you" sub={sub} help={help}>
+      <Shell title={cout ? "Drop-off done ✓" : "All done, thank you"} sub={sub} help={help}>
         <div className="card" style={{ textAlign: "center", display: "flex", flexDirection: "column", gap: 12 }}>
-          <p style={{ fontWeight: 700, fontSize: 20 }}>{cout ? "You've checked out." : "This booking is finished."}</p>
+          <p style={{ fontWeight: 700, fontSize: 20 }}>{cout ? "Thank you. Your drop-off is recorded." : "This booking is finished."}</p>
           {cout && (
             <p>
               Odometer {cout.odometer?.toLocaleString("en-AU")} km
               {cin?.odometer != null && cout.odometer != null ? `, ${(cout.odometer - cin.odometer).toLocaleString("en-AU")} km driven` : ""}.
             </p>
           )}
-          <p>
-            Lock the bus. {RETURN_INSTRUCTION} Thanks for using the Alpine Community Bus.
+          <p style={{ fontWeight: 700 }}>
+            Lock the bus, then put the key in the lockbox at WAW.
           </p>
+          <p>There&apos;s nothing more to do. Thanks for using the Alpine Community Bus.</p>
+        </div>
+      </Shell>
+    );
+  }
+
+  // After the pick-up: a clear "done" screen (straight after submitting, or when they reopen the
+  // link later) with a button to start the drop-off, rather than landing part way down that form.
+  if (cin && step !== "out") {
+    const justDone = done === "pickup";
+    return (
+      <Shell title={justDone ? "Pick-up done ✓" : "You've picked up the bus"} sub={sub} help={help}>
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          {justDone && <p style={{ fontWeight: 700, fontSize: 20 }}>Thank you. Your pick-up is recorded. Enjoy your trip.</p>}
+          <p>
+            Picked up {fmtDateTime(cin.createdAt)}{cin.odometer != null ? ` at ${cin.odometer.toLocaleString("en-AU")} km` : ""}.
+          </p>
+          <p>
+            <strong>Drop off by {fmtDateTime(trip.returnAt)}</strong> at {BUS_PARKING.name}, {BUS_PARKING.address}.
+          </p>
+          <p>
+            When you&apos;re back, open this same link again (we&apos;ve also emailed it to you), or scan the QR code inside the bus.
+            Then press the button below.
+          </p>
+          <Link href={`/trip/${token}?step=out`} className="btn-primary" style={{ width: "100%", textAlign: "center" }}>
+            I&apos;m back: ready to drop off
+          </Link>
         </div>
       </Shell>
     );
@@ -83,22 +110,22 @@ export default async function TripPage({ params, searchParams }: { params: Promi
 
   const kind = cin || step === "out" ? "check_out" : "check_in";
   return (
-    <Shell title={kind === "check_in" ? "Check in before you drive" : "Check out after your trip"} sub={sub} help={help}>
+    <Shell title={kind === "check_in" ? "Pick up: before you drive" : "Drop off: after your trip"} sub={sub} help={help}>
       <div style={{ display: "flex", flexDirection: "column", gap: 16 }}>
         <p>Hi {trip.contactName.split(" ")[0]}. This takes about 3 minutes.</p>
         {cin && (
           <p className="wiz-summary" style={{ display: "block" }}>
-            Checked in {fmtDateTime(cin.createdAt)}{cin.odometer != null ? ` at ${cin.odometer.toLocaleString("en-AU")} km` : ""}. Use this page again when you bring the bus back.
+            Picked up {fmtDateTime(cin.createdAt)}{cin.odometer != null ? ` at ${cin.odometer.toLocaleString("en-AU")} km` : ""}. Now record the drop-off below.
           </p>
         )}
         {!cin && kind === "check_in" && (
           <p style={{ fontSize: 17 }}>
-            Already back from your trip and forgot to check in? <Link href={`/trip/${token}?step=out`} className="d-link">Check out instead</Link>.
+            Already back from your trip and missed the pick-up photos? <Link href={`/trip/${token}?step=out`} className="d-link">Drop off instead</Link>.
           </p>
         )}
         {!cin && kind === "check_out" && (
           <p style={{ fontSize: 17 }}>
-            Haven&apos;t left yet? <Link href={`/trip/${token}`} className="d-link">Check in instead</Link>.
+            Haven&apos;t left yet? <Link href={`/trip/${token}`} className="d-link">Pick up instead</Link>.
           </p>
         )}
         <div className="card">
@@ -108,6 +135,7 @@ export default async function TripPage({ params, searchParams }: { params: Promi
             kind={kind}
             savedSlots={trip.photos[kind]}
             odometerOut={cin?.odometer ?? trip.odometerOut}
+            photosOptional={IS_TEST_SITE}
           />
         </div>
       </div>

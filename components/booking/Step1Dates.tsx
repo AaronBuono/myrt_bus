@@ -28,7 +28,7 @@ export default function Step1Dates({
   const [problem, setProblem] = useState<string | null>(null);
 
   function next() {
-    if (days === 0) { setProblem("Choose your pick-up and return days on the calendar first."); return; }
+    if (days === 0) { setProblem("Choose your pick-up and drop-off days on the calendar first."); return; }
     if (zoneId === "") { setProblem("Choose where you're going."); return; }
     setProblem(null);
     onNext();

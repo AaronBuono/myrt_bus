@@ -12,7 +12,7 @@ export type BookingViewer = {
   /** Licence numbers and addresses */
   showPii: boolean;
   basePath: string;
-  /** Admin and WAW: turn "No smartphone" on or off */
+  /** Admin and WAW (counter roles): turn "No smartphone" on or off, tick keys back */
   canFlag?: boolean;
 };
 
@@ -36,7 +36,7 @@ const STATUS_OPTIONS = [
   { value: "", label: "All statuses" },
   { value: "confirmed", label: "Confirmed" },
   { value: "picked_up", label: "Picked up" },
-  { value: "returned", label: "Returned" },
+  { value: "returned", label: "Dropped off" },
   { value: "cancelled", label: "Cancelled" },
 ];
 
@@ -165,7 +165,7 @@ export default async function BookingsSection({
           <>
             {" · "}
             <a href={allStatusesHref} className="text-brand-blue font-semibold hover:underline">
-              Include returned and cancelled
+              Include dropped off and cancelled
             </a>
           </>
         )}
@@ -197,7 +197,7 @@ export default async function BookingsSection({
                       <>
                         {" "}
                         <a href={allStatusesHref} className="text-brand-blue font-semibold hover:underline">
-                          Search returned and cancelled bookings too
+                          Search dropped-off and cancelled bookings too
                         </a>
                       </>
                     )}
@@ -274,7 +274,7 @@ export default async function BookingsSection({
 
 /** Whether the hirer sent their before / after photos. */
 function TripBadge({ checkedIn, checkedOut }: { checkedIn: boolean; checkedOut: boolean }) {
-  const label = checkedIn && checkedOut ? "Photos: before + after" : checkedIn ? "Photos: before only" : checkedOut ? "Photos: after only" : "No photos";
+  const label = checkedIn && checkedOut ? "Photos: pick-up + drop-off" : checkedIn ? "Photos: pick-up only" : checkedOut ? "Photos: drop-off only" : "No photos";
   const cls = checkedIn && checkedOut ? "text-[#1B4332]" : "text-[#B42318]";
   return <p className={`text-xs ${cls}`}>{label}</p>;
 }

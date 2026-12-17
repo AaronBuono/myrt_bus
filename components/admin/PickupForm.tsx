@@ -1,6 +1,7 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { recordPickupAction, type CounterState } from "@/app/actions/counter";
 import { PAYMENT_METHODS, PAYMENT_METHOD_LABELS } from "@/lib/payment";
 
@@ -8,18 +9,63 @@ function fmtAUD(n: number) {
   return new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(n);
 }
 
-/** `owing` = amount the hirer must pay before getting the key (null when nothing is owed at pickup). */
-export default function PickupForm({ bookingId, owing }: { bookingId: string; owing: number | null }) {
+export type PrevKeys = { id: string; reference: string; contact: string | null };
+
+/**
+ * `owing` = amount the hirer must pay before getting the key (null when nothing is owed at pickup).
+ * `prevKeys` = the hire before this one, when its keys were never ticked back: WAW get a pop-up
+ * before handing over, and can mark them back and carry on (it doesn't block).
+ */
+export default function PickupForm({ bookingId, owing, prevKeys = null }: { bookingId: string; owing: number | null; prevKeys?: PrevKeys | null }) {
   const [state, formAction, pending] = useActionState<CounterState, FormData>(recordPickupAction, null);
   const [paid, setPaid] = useState(false);
+  const [askPrev, setAskPrev] = useState(false);
+  const [prevConfirmed, setPrevConfirmed] = useState(false);
+  const formRef = useRef<HTMLFormElement>(null);
+  const continueRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => { if (askPrev) continueRef.current?.focus(); }, [askPrev]);
 
   if (state?.ok) {
-    return <p className="counter-ok">✓ Pickup recorded</p>;
+    return <p className="counter-ok">✓ Keys handed over</p>;
   }
 
   return (
-    <form action={formAction} className="space-y-4">
+    <form
+      ref={formRef}
+      action={formAction}
+      onSubmit={(e) => { if (prevKeys && !prevConfirmed) { e.preventDefault(); setAskPrev(true); } }}
+      className="space-y-4"
+    >
       <input type="hidden" name="bookingId" value={bookingId} />
+      {prevKeys && prevConfirmed && <input type="hidden" name="prev_keys_back" value={prevKeys.id} />}
+      {askPrev && prevKeys && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4">
+          <div role="alertdialog" aria-modal="true" aria-labelledby="prev-keys-title" aria-describedby="prev-keys-body"
+               className="w-full max-w-md space-y-4 rounded-xl bg-white p-5 shadow-xl">
+            <h3 id="prev-keys-title" className="text-xl font-bold text-brand-blue">Keys not ticked back last time</h3>
+            <p id="prev-keys-body" className="text-base">
+              The last hire, <span className="font-mono font-bold">{prevKeys.reference}</span>
+              {prevKeys.contact ? ` (${prevKeys.contact})` : ""}, wasn&apos;t ticked as keys back. If you have the keys,
+              mark them back and carry on with this handover.
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                ref={continueRef}
+                type="button"
+                className="btn-primary btn-lg w-full"
+                onClick={() => {
+                  flushSync(() => { setPrevConfirmed(true); setAskPrev(false); });
+                  formRef.current?.requestSubmit();
+                }}
+              >
+                Mark keys back and continue
+              </button>
+              <button type="button" className="btn-secondary w-full" onClick={() => setAskPrev(false)}>Go back</button>
+            </div>
+          </div>
+        </div>
+      )}
       <label className="counter-check">
         <input type="checkbox" name="licence_sighted" className="form-checkbox" />
         <span>I have seen the driver&apos;s licence and it matches the booking</span>
@@ -52,7 +98,7 @@ export default function PickupForm({ bookingId, owing }: { bookingId: string; ow
       </label>
       {state?.error && <p className="field-error" role="alert">{state.error}</p>}
       <button type="submit" disabled={pending} className="btn-primary btn-lg w-full">
-        {pending ? "Saving…" : "Confirm pickup"}
+        {pending ? "Saving…" : "Confirm keys handed over"}
       </button>
     </form>
   );

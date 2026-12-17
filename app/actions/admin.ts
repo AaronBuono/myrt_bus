@@ -91,7 +91,7 @@ export async function undoHandoverAction(_prev: ActionState, formData: FormData)
   try {
     const ok = which === "pickup" ? await undoPickup(id, actor) : await undoReturn(id, actor);
     revalidateBookings();
-    if (!ok) return { error: which === "pickup" ? "This booking isn't picked up." : "This booking isn't returned." };
+    if (!ok) return { error: which === "pickup" ? "This booking isn't picked up." : "This booking isn't dropped off." };
     return { ok: true };
   } catch (err) {
     if (isOverlapViolation(err)) return { error: "Can't undo: another booking now has these dates. Move or cancel it first." };

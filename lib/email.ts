@@ -263,7 +263,7 @@ function tripRows(d: BookingEmailData): Rows {
   return [
     ["Reference", d.reference],
     ["Pick up", d.pickupText],
-    ["Return", d.returnText],
+    ["Drop off", d.returnText],
     ["Hire length", plural(d.hireDays, "day")],
     ["Destination", d.destination],
     ["Area", d.zoneName],
@@ -316,7 +316,7 @@ function pickupRows(d: BookingEmailData): Rows {
   return [
     ["Reference", d.reference],
     ["Pick up", d.pickupText],
-    ["Return", d.returnText],
+    ["Drop off", d.returnText],
     ["Destination", d.destination],
     ["Cost", d.category === "c" ? "No charge" : money(d.amountDue)],
   ];
@@ -429,7 +429,7 @@ export function renderBookingCancelled(d: BookingEmailData, by: "customer" | "st
   const rows: Array<[string, string]> = [
     ["Reference", d.reference],
     ["Was picking up", d.pickupText],
-    ["Was returning", d.returnText],
+    ["Was dropping off", d.returnText],
   ];
   const help = d.replyTo ? `Questions? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
   const html = layout(
@@ -459,41 +459,51 @@ export async function sendBookingCancelled(d: BookingEmailData, by: "customer" |
   });
 }
 
-// ── Trip link (sent when WAW hands over the key) ────────────
+// ── Trip link (sent when WAW hands over the key, and again after the pick-up photos) ──
 
-/** "You have the keys: check in before you drive." Built without sending, for tests and previews. */
+/** "Can't find this email at the bus?" line, shared by both trip emails. */
+function qrFallback(reference: string): { html: string; text: string } {
+  const lead = "Can't open this email at the bus? Scan the QR code sticker inside the bus, then type your booking reference";
+  return {
+    html: `<p style="margin:0;font-size:16px;color:${INK2};">${esc(lead)} <strong style="color:${INK};white-space:nowrap;">${esc(reference)}</strong>.</p>`,
+    text: `${lead} ${reference}.`,
+  };
+}
+
+/** "You have the keys: pick up the bus before you drive." Built without sending, for tests and previews. */
 export function renderTripLink(d: BookingEmailData, tripUrl: string): { subject: string; html: string; text: string } {
-  const subject = `Check in before you drive: ${d.reference}`;
+  const subject = `Pick up the bus before you drive: ${d.reference}`;
   const steps = [
     "At the bus, open the link below on your phone.",
-    "Type the odometer reading and take 5 photos: front, back, left side, right side and the dashboard.",
-    `When you bring the bus back, open the same link again and check out the same way. ${RETURN_INSTRUCTION}`,
+    "Type the odometer reading and take 6 photos: front, back, left side, right side, the dashboard and inside the bus.",
+    `When you drop the bus off, open the same link again and do the same. ${RETURN_INSTRUCTION}`,
   ];
-  const note = "Your photos are the record of the bus's condition and fuel when you took it and when you returned it. Please photograph the bus, not people.";
-  const help = d.replyTo ? `Problem checking in? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
+  const note = "Your photos are the record of the bus's condition and fuel when you picked it up and when you dropped it off. Please photograph the bus, not people.";
+  const help = d.replyTo ? `Problem with the pick-up? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
+  const qr = qrFallback(d.reference);
   const html = layout(
     subject,
     `${heading1("You have the keys")}
      <p style="margin:0 0 8px;">Hi ${esc(d.contactName)},</p>
-     <p style="margin:0;">Before you drive off, please check the bus in. It takes about 3 minutes.</p>
+     <p style="margin:0;">Before you drive off, please record the pick-up. It takes about 3 minutes.</p>
      <ol style="margin:12px 0;padding-left:22px;">${steps.map((s) => `<li style="margin:6px 0;">${esc(s)}</li>`).join("")}</ol>
-     ${button(tripUrl, "Check in now")}
+     ${button(tripUrl, "Pick up the bus")}
      <p style="margin:0 0 10px;font-size:16px;color:${INK2};">${esc(note)}</p>
-     <p style="margin:0;font-size:16px;color:${INK2};">No email to hand? Scan the QR code inside the bus and enter your reference <strong style="color:${INK};white-space:nowrap;">${esc(d.reference)}</strong>.</p>`,
+     ${qr.html}`,
     d.replyTo,
   );
   const text = [
     "YOU HAVE THE KEYS",
     "",
     `Hi ${d.contactName},`,
-    "Before you drive off, please check the bus in. It takes about 3 minutes.",
+    "Before you drive off, please record the pick-up. It takes about 3 minutes.",
     "",
     ...steps.map((s, i) => `${i + 1}. ${s}`),
     "",
-    `Check in: ${tripUrl}`,
+    `Pick up the bus: ${tripUrl}`,
     "",
     note,
-    `No email to hand? Scan the QR code inside the bus and enter your reference ${d.reference}.`,
+    qr.text,
     help,
   ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
   return { subject, html, text };
@@ -504,6 +514,48 @@ export async function sendTripLink(d: BookingEmailData, tripUrl: string) {
   await sendEmail({ kind: "trip_link", to: d.contactEmail, subject, html, text, bookingId: d.bookingId, replyTo: d.replyTo });
 }
 
+/** After the pick-up photos: the link to use when they drop the bus off (in case they closed the page). */
+export function renderDropOffLink(d: BookingEmailData, tripUrl: string): { subject: string; html: string; text: string } {
+  const subject = `Drop-off link for your trip: ${d.reference}`;
+  const steps = [
+    "Park the bus and open the link below on your phone.",
+    "Type the odometer reading and take the same 6 photos.",
+    "Tell us if the fuel tank is full and the bus is clean inside.",
+    `Lock the bus. ${RETURN_INSTRUCTION}`,
+  ];
+  const help = d.replyTo ? `Problem with the drop-off? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
+  const qr = qrFallback(d.reference);
+  const html = layout(
+    subject,
+    `${heading1("Thanks, your pick-up is recorded")}
+     <p style="margin:0 0 8px;">Hi ${esc(d.contactName)},</p>
+     <p style="margin:0;">Keep this email. When you bring the bus back by <strong>${esc(d.returnText)}</strong>, use this link to record the drop-off.</p>
+     <ol style="margin:12px 0;padding-left:22px;">${steps.map((s) => `<li style="margin:6px 0;">${esc(s)}</li>`).join("")}</ol>
+     ${button(tripUrl, "Drop off the bus")}
+     ${qr.html}`,
+    d.replyTo,
+  );
+  const text = [
+    "THANKS, YOUR PICK-UP IS RECORDED",
+    "",
+    `Hi ${d.contactName},`,
+    `Keep this email. When you bring the bus back by ${d.returnText}, use this link to record the drop-off.`,
+    "",
+    ...steps.map((s, i) => `${i + 1}. ${s}`),
+    "",
+    `Drop off the bus: ${tripUrl}`,
+    "",
+    qr.text,
+    help,
+  ].filter((l, i, a) => l !== "" || a[i - 1] !== "").join("\n");
+  return { subject, html, text };
+}
+
+export async function sendDropOffLink(d: BookingEmailData, tripUrl: string) {
+  const { subject, html, text } = renderDropOffLink(d, tripUrl);
+  await sendEmail({ kind: "trip_link", to: d.contactEmail, subject, html, text, bookingId: d.bookingId, replyTo: d.replyTo });
+}
+
 // ── Staff notices (shared inbox) ────────────────────────────
 
 export type StaffNoticeEvent =
@@ -511,7 +563,13 @@ export type StaffNoticeEvent =
   | { type: "changed"; by: "customer" | "staff" }
   | { type: "cancelled"; by: "customer" | "staff" }
   | { type: "bounced"; to: string; error: string | null }
-  | { type: "damage"; at: "check_in" | "check_out"; notes: string | null; odometer: number; photoCount: number };
+  | { type: "damage"; at: "check_in" | "check_out"; notes: string | null; odometer: number; photoCount: number }
+  /** Bus out: keys handed over at WAW (`by` = staff name), or marked out by the portal (no smartphone). */
+  | { type: "picked_up"; by: string | null; auto?: boolean }
+  /** The hirer recorded their pick-up (odometer + photos) at the bus. */
+  | { type: "hirer_picked_up"; odometer: number; damageReported: boolean }
+  /** Bus back: how it was recorded, with the readings when known. */
+  | { type: "dropped_off"; how: "hirer" | "staff" | "keys_back" | "auto"; by: string | null; odometerIn: number | null; kmUsed: number | null; fuelFull: boolean | null; busCleaned: boolean | null };
 
 export const SOURCE_LABELS: Record<BookingEmailData["source"], string> = {
   online: "Online (public)",
@@ -552,11 +610,49 @@ export function renderStaffNotice(
           note: `The confirmation email to ${e.to} bounced${e.error ? ` (${e.error})` : ""}. Please phone the hirer to check their email address, then resend the confirmation from admin.`,
         };
       case "damage": {
-        const at = e.at === "check_in" ? "check-in (before the trip)" : "check-out (after the trip)";
+        const at = e.at === "check_in" ? "pick-up (before the trip)" : "drop-off (after the trip)";
         return {
-          subject: `Damage reported ${d.reference} at ${e.at === "check_in" ? "check-in" : "check-out"}`,
+          subject: `Damage reported ${d.reference} at ${e.at === "check_in" ? "pick-up" : "drop-off"}`,
           heading: `Damage reported at ${at}`,
-          note: `The hirer said: "${e.notes || "(no description)"}". Odometer ${e.odometer} km. ${e.photoCount ? `Their ${e.photoCount} photos are attached.` : "No photos were attached."}${e.at === "check_in" ? " This may be damage from the previous hire: compare with the previous booking's check-out photos." : ""}`,
+          note: `The hirer said: "${e.notes || "(no description)"}". Odometer ${e.odometer} km. ${e.photoCount ? `Their ${e.photoCount} photos are attached.` : "No photos were attached."}${e.at === "check_in" ? " This may be damage from the previous hire: compare with the previous booking's drop-off photos." : ""}`,
+        };
+      }
+      case "picked_up":
+        return e.auto
+          ? {
+              subject: `Picked up (automatic) ${d.reference}: ${d.contactName}`,
+              heading: "Bus marked out automatically",
+              note: "Marked out at the booked pick-up time (no smartphone, so no pick-up photos).",
+            }
+          : {
+              subject: `Keys handed over ${d.reference}: ${d.contactName}`,
+              heading: "Keys handed over at WAW",
+              note: `WAW${e.by ? ` (${e.by})` : ""} gave the hirer the key. The hirer has been sent the pick-up link; a "Picked up" email follows when they record it at the bus.`,
+            };
+      case "hirer_picked_up":
+        return {
+          subject: `Picked up ${d.reference}: ${d.contactName}`,
+          heading: "Bus picked up by the hirer",
+          note: `The hirer recorded the pick-up at the bus with photos. Odometer ${e.odometer.toLocaleString("en-AU")} km.${e.damageReported ? " They reported damage: see the separate damage email." : ""}`,
+        };
+      case "dropped_off": {
+        const how = {
+          hirer: "The hirer recorded the drop-off with photos.",
+          staff: `Drop-off recorded by staff${e.by ? ` (${e.by})` : ""}.`,
+          keys_back: `Keys ticked back${e.by ? ` by ${e.by}` : ""} before the hirer recorded a drop-off, so there are no drop-off photos.`,
+          auto: "Marked back automatically at the booked drop-off time (no smartphone, so no drop-off photos).",
+        }[e.how];
+        const yn = (v: boolean | null, yes: string, no: string) => (v === null ? null : v ? yes : no);
+        const facts = [
+          e.odometerIn !== null ? `Odometer ${e.odometerIn.toLocaleString("en-AU")} km` : null,
+          e.kmUsed !== null ? `${e.kmUsed.toLocaleString("en-AU")} km driven` : null,
+          yn(e.fuelFull, "fuel full", "fuel NOT full"),
+          yn(e.busCleaned, "clean inside", "NOT clean inside"),
+        ].filter(Boolean).join(", ");
+        return {
+          subject: `Dropped off ${d.reference}: ${d.contactName}`,
+          heading: "Bus dropped off",
+          note: `${how}${facts ? ` ${facts}.` : ""}${e.how === "hirer" || e.how === "auto" ? " WAW still need to tick the keys back once they're in the lockbox." : ""}`,
         };
       }
     }
@@ -589,7 +685,9 @@ export function renderStaffNotice(
 const STAFF_PDF_NOTE = "The full booking (every form detail, drivers and the conditions agreed to) is in the attached PDF.";
 
 /** The PDF for a notice: the booking as it now stands, marked cancelled for a cancellation. */
-export function staffNoticeAttachments(d: BookingEmailData, e: StaffNoticeEvent): Promise<EmailAttachment[]> {
+export async function staffNoticeAttachments(d: BookingEmailData, e: StaffNoticeEvent): Promise<EmailAttachment[]> {
+  // Pick-up and drop-off pings stay short: the booking hasn't changed since the last PDF.
+  if (e.type === "picked_up" || e.type === "hirer_picked_up" || e.type === "dropped_off") return [];
   return bookingPdfAttachments(d, { cancelled: e.type === "cancelled" });
 }
 

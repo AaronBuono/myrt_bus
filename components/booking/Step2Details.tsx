@@ -9,6 +9,7 @@ import { fmtDateLong } from "./Calendar";
 import {
   bookingSchema,
   staffBookingSchema,
+  paperBookingSchema,
   fieldErrors,
   LICENCE_STATES,
   LICENCE_STATE_LABELS,
@@ -80,6 +81,8 @@ export default function Step2Details({
   selectedDates, zoneId, zones, initialConditions, windows, staffSource, onBack, onConfirmed,
 }: Props) {
   const staffMode = !!staffSource;
+  // Copying an old paper form: phone, address, driver and licence details may be missing.
+  const paper = staffSource === "paper";
   const router = useRouter();
   const sortedDates = [...selectedDates].sort();
   const startDate = sortedDates[0];
@@ -216,7 +219,7 @@ export default function Step2Details({
     setDatesTaken(false);
 
     const payload = buildPayload();
-    const parsed = (staffMode ? staffBookingSchema : bookingSchema).safeParse(payload);
+    const parsed = (paper ? paperBookingSchema : staffMode ? staffBookingSchema : bookingSchema).safeParse(payload);
     if (!parsed.success) {
       showErrors(fieldErrors(parsed.error));
       setFormError("Please check the highlighted fields.");
@@ -299,7 +302,7 @@ export default function Step2Details({
             <input id="contactName" className="form-input form-input-lg" value={contactName} onChange={(e) => setContactName(e.target.value)} autoComplete="name" aria-invalid={!!errors.contactName || undefined} />
           </Field>
           <div style={grid2}>
-            <Field id="contactMobile" label="Mobile" required error={errors.contactMobile}>
+            <Field id="contactMobile" label={paper ? "Phone" : "Mobile"} required={!paper} error={errors.contactMobile}>
               <input id="contactMobile" className="form-input form-input-lg" type="tel" inputMode="tel" value={contactMobile} onChange={(e) => setContactMobile(e.target.value)} autoComplete="tel" placeholder="04XX XXX XXX" aria-invalid={!!errors.contactMobile || undefined} />
             </Field>
             <Field id="contactEmail" label="Email" required={!staffMode} error={errors.contactEmail}
@@ -307,7 +310,7 @@ export default function Step2Details({
               <input id="contactEmail" className="form-input form-input-lg" type="email" inputMode="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} autoComplete={staffMode ? "off" : "email"} placeholder="name@example.com" aria-invalid={!!errors.contactEmail || undefined} />
             </Field>
           </div>
-          <Field id="contactAddress" label="Address" required error={errors.contactAddress}>
+          <Field id="contactAddress" label="Address" required={!paper} error={errors.contactAddress}>
             <input id="contactAddress" className="form-input form-input-lg" value={contactAddress}
               onChange={(e) => setContactAddress(e.target.value)}
               autoComplete="street-address" placeholder="Street, town, postcode" aria-invalid={!!errors.contactAddress || undefined} />
@@ -327,26 +330,26 @@ export default function Step2Details({
             <span style={{ fontWeight: 600 }}>{staffMode ? "The hirer is the driver" : "I am the driver"}</span>
           </label>
           <div style={grid2}>
-            <Field id="driverName" label="Driver's full name" required error={errors.driverName}>
+            <Field id="driverName" label="Driver's full name" required={!paper} hint={paper ? "Leave blank if the contact is the driver." : undefined} error={errors.driverName}>
               <input id="driverName" className="form-input form-input-lg" value={driverName} onChange={(e) => setDriverName(e.target.value)} aria-invalid={!!errors.driverName || undefined} />
             </Field>
-            <Field id="driverMobile" label="Driver's mobile" required error={errors.driverMobile}>
+            <Field id="driverMobile" label={paper ? "Driver's phone" : "Driver's mobile"} required={!paper} error={errors.driverMobile}>
               <input id="driverMobile" className="form-input form-input-lg" type="tel" inputMode="tel" value={driverMobile} onChange={(e) => setDriverMobile(e.target.value)} placeholder="04XX XXX XXX" aria-invalid={!!errors.driverMobile || undefined} />
             </Field>
           </div>
           <div style={grid2}>
-            <Field id="licenceState" label="Licence issued in" required error={errors.licenceState}>
+            <Field id="licenceState" label="Licence issued in" required={!paper} error={errors.licenceState}>
               <select id="licenceState" className="form-input form-input-lg" value={licenceState} onChange={(e) => setLicenceState(e.target.value)} aria-invalid={!!errors.licenceState || undefined}>
                 <option value="">Select state or country</option>
                 {LICENCE_STATES.map((s) => <option key={s} value={s}>{LICENCE_STATE_LABELS[s]}</option>)}
               </select>
             </Field>
-            <Field id="licenceNumber" label="Licence number" required error={errors.licenceNumber}>
+            <Field id="licenceNumber" label="Licence number" required={!paper} error={errors.licenceNumber}>
               <input id="licenceNumber" className="form-input form-input-lg" value={licenceNumber} onChange={(e) => setLicenceNumber(e.target.value)}
                 autoCapitalize="characters" autoComplete="off" spellCheck={false} aria-invalid={!!errors.licenceNumber || undefined} />
             </Field>
           </div>
-          <Field id="licenceExpiry" label="Licence expiry" required error={errors.licenceExpiry}>
+          <Field id="licenceExpiry" label="Licence expiry" required={!paper} error={errors.licenceExpiry}>
             <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr", gap: 10, maxWidth: 380 }}>
               <select aria-label="Expiry day" id="licenceExpiry" className="form-input form-input-lg" value={licenceDay} onChange={(e) => setLicenceDay(e.target.value)}>
                 <option value="">Day</option>
@@ -362,7 +365,7 @@ export default function Step2Details({
               </select>
             </div>
           </Field>
-          <Field id="driverAddress" label="Address" required hint={LICENCE_ADDRESS_HINT} error={errors.driverAddress}>
+          <Field id="driverAddress" label="Address" required={!paper} hint={LICENCE_ADDRESS_HINT} error={errors.driverAddress}>
             <input id="driverAddress" className="form-input form-input-lg" value={driverAddress}
               onChange={(e) => setDriverAddress(e.target.value)}
               autoComplete={NO_AUTOFILL} placeholder="Street, town, postcode" aria-invalid={!!errors.driverAddress || undefined} />
@@ -461,7 +464,7 @@ export default function Step2Details({
               <TimeSelect id="pickupTime" value={pickupTime} onChange={setPickupTime} invalid={!!errors.pickupTime}
                 from={pick?.from} to={pick?.to} placeholder={pick ? "Select time" : "No pick-up this day"} />
             </Field>
-            <Field id="returnTime" label={`Return time, ${fmtDateLong(endDate)}`} required error={errors.returnTime}>
+            <Field id="returnTime" label={`Drop-off time, ${fmtDateLong(endDate)}`} required error={errors.returnTime}>
               <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} invalid={!!errors.returnTime}
                 from={windows.returnFrom} to={windows.returnTo} />
             </Field>
@@ -480,7 +483,7 @@ export default function Step2Details({
             <span>
               <span style={{ fontWeight: 700 }}>No smartphone</span>
               <span style={{ display: "block", fontSize: 15, color: "var(--text-muted, #5E6470)", marginTop: 4 }}>
-                Tick if the hirer can&apos;t do the photo check-in and check-out at the bus. The portal will mark the bus
+                Tick if the hirer can&apos;t do the pick-up and drop-off photos at the bus. The portal will mark the bus
                 out at the pick-up time and back at the return time by itself.
               </span>
             </span>

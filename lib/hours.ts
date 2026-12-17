@@ -91,7 +91,7 @@ export function hireWindowError(
     return { field: "pickupTime", message: `Pick-up must be between ${fmtWallTime(pick.from)} and ${fmtWallTime(pick.to)} on that day` };
   }
   if (p.returnTime < w.returnFrom || p.returnTime > w.returnTo) {
-    return { field: "returnTime", message: `Return must be between ${fmtWallTime(w.returnFrom)} and ${fmtWallTime(w.returnTo)}` };
+    return { field: "returnTime", message: `Drop-off must be between ${fmtWallTime(w.returnFrom)} and ${fmtWallTime(w.returnTo)}` };
   }
   return null;
 }
