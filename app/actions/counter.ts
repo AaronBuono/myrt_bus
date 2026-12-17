@@ -63,8 +63,9 @@ export async function recordPickupAction(_prev: CounterState, formData: FormData
   return { ok: true };
 }
 
+/** Admin fallback when a hirer skipped the drop-off photos. WAW tick "Keys back" instead (they never see the bus). */
 export async function recordReturnAction(_prev: CounterState, formData: FormData): Promise<CounterState> {
-  const user = await requireRole(...COUNTER_ROLES);
+  const user = await requireRole("admin");
   const bookingId = formData.get("bookingId") as string;
   const odometerIn = parseOdometer(formData.get("odometer_in"));
   const fuel = formData.get("fuel_full");

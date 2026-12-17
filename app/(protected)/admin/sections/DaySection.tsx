@@ -32,8 +32,8 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
-function BookingCard({ b, mode, showPii, canAct, basePath }: {
-  b: Row; mode: "pickup" | "return"; showPii: boolean; canAct: boolean; basePath: string;
+function BookingCard({ b, mode, showPii, canAct, adminTools, basePath }: {
+  b: Row; mode: "pickup" | "return"; showPii: boolean; canAct: boolean; adminTools: boolean; basePath: string;
 }) {
   const status = b.status as string;
   const cancelled = status === "cancelled";
@@ -145,9 +145,10 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
       {canAct && mode === "return" && !cancelled && !b.keys_returned_at && (status === "returned" || status === "picked_up") && (
         <KeysBackBtn bookingId={b.id as string} stillOut={status === "picked_up"} />
       )}
-      {canAct && mode === "return" && status === "picked_up" && (
+      {/* Admin fallback only (hirer skipped the drop-off photos): WAW never see the bus, so they just tick keys back. */}
+      {adminTools && mode === "return" && status === "picked_up" && (
         <details className="rounded-lg border border-[#DDE1EA] p-3 open:bg-[#F8F9FC]">
-          <summary className="cursor-pointer text-base font-bold text-brand-blue">Record drop-off for the hirer (odometer, fuel, cleaning)</summary>
+          <summary className="cursor-pointer text-base font-bold text-brand-blue">Admin: record drop-off for the hirer (odometer, fuel, cleaning)</summary>
           <div className="mt-3"><ReturnForm bookingId={b.id as string} /></div>
         </details>
       )}
@@ -161,8 +162,10 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
   );
 }
 
-export default async function DaySection({ date, month, showPii, canAct, basePath }: {
-  date?: string; month?: string; showPii: boolean; canAct: boolean; basePath: string;
+export default async function DaySection({ date, month, showPii, canAct, adminTools = false, basePath }: {
+  date?: string; month?: string; showPii: boolean; canAct: boolean;
+  /** Admin only: the old staff drop-off form, kept as a fallback. */
+  adminTools?: boolean; basePath: string;
 }) {
   const today = todayInMelbourne();
   const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
@@ -213,7 +216,7 @@ export default async function DaySection({ date, month, showPii, canAct, basePat
         <h3 className="text-lg font-bold">Pick-ups ({pickups.length})</h3>
         {pickups.length === 0 && <p className="card text-[15px] text-[#5E6470]">No pick-ups on this day.</p>}
         {pickups.map((b) => (
-          <BookingCard key={`p-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} basePath={basePath} />
+          <BookingCard key={`p-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} />
         ))}
       </section>
 
@@ -221,7 +224,7 @@ export default async function DaySection({ date, month, showPii, canAct, basePat
         <h3 className="text-lg font-bold">Drop-offs ({returns.length})</h3>
         {returns.length === 0 && <p className="card text-[15px] text-[#5E6470]">No drop-offs due on this day.</p>}
         {returns.map((b) => (
-          <BookingCard key={`r-${b.id as string}`} b={b} mode="return" showPii={showPii} canAct={canAct} basePath={basePath} />
+          <BookingCard key={`r-${b.id as string}`} b={b} mode="return" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} />
         ))}
       </section>
     </div>
