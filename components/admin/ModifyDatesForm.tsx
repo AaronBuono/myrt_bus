@@ -35,11 +35,11 @@ export default function ModifyDatesForm({ bookingId, startDate, endDate, pickupT
           <TimeSelect id="m-pt" name="pickupTime" value={pt} onChange={setPt} />
         </div>
         <div>
-          <label htmlFor="m-end" className="form-label">Return date</label>
+          <label htmlFor="m-end" className="form-label">Drop-off date</label>
           <input id="m-end" type="date" name="endDate" defaultValue={endDate} required className="form-input" />
         </div>
         <div>
-          <label htmlFor="m-rt" className="form-label">Return time</label>
+          <label htmlFor="m-rt" className="form-label">Drop-off time</label>
           <TimeSelect id="m-rt" name="returnTime" value={rt} onChange={setRt} />
         </div>
       </div>

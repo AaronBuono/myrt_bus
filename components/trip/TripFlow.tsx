@@ -6,7 +6,8 @@ import { shrinkImage } from "./shrink";
 import { PHOTO_LABELS } from "@/lib/trip-messages";
 
 type Kind = "check_in" | "check_out";
-const SLOTS = ["front", "back", "left", "right", "dash"] as const;
+// Same order as PHOTO_SLOTS in lib/queries/trip.ts (server-only, so not imported here).
+const SLOTS = ["front", "back", "left", "right", "dash", "cabin"] as const;
 type Slot = (typeof SLOTS)[number];
 
 type SlotState = { status: "empty" | "saved" | "uploading" | "failed"; preview?: string; error?: string };
@@ -161,9 +162,9 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
   return (
     <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 28 }}>
       <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
-        <h2 className="wiz-h2">1. Five photos of the bus</h2>
+        <h2 className="wiz-h2">1. Six photos of the bus</h2>
         <p className="wiz-summary" style={{ display: "block" }}>
-          These photos are the record of the bus&apos;s condition and fuel {isOut ? "when you returned it" : "when you took it"}, if
+          These photos are the record of the bus&apos;s condition and fuel {isOut ? "when you dropped it off" : "when you picked it up"}, if
           there&apos;s ever a question about damage or fuel. Please photograph the bus, not people.
         </p>
         {SLOTS.map((slot) => (
@@ -193,7 +194,7 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
           />
           <p className="field-hint" style={{ marginTop: 8 }}>
             Whole kilometres, as shown on the dashboard.
-            {isOut && odometerOut !== null ? ` At check-in it read ${odometerOut.toLocaleString("en-AU")} km.` : ""}
+            {isOut && odometerOut !== null ? ` At pick-up it read ${odometerOut.toLocaleString("en-AU")} km.` : ""}
           </p>
         </div>
         {isOut && <YesNo id="fuel" label="Is the fuel tank full?" value={fuelFull} onChange={setFuelFull} />}
@@ -210,7 +211,7 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
 
       {error && <p className="field-error" role="alert">{error}</p>}
       <button type="submit" disabled={pending || uploading} className="btn-primary" style={{ width: "100%" }}>
-        {pending ? "Sending…" : uploading ? "Waiting for photos…" : isOut ? "Check out and finish" : "Check in"}
+        {pending ? "Sending…" : uploading ? "Waiting for photos…" : isOut ? "Drop off and finish" : "Confirm pick-up"}
       </button>
     </form>
   );

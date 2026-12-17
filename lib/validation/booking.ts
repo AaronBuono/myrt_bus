@@ -98,9 +98,9 @@ const auMobile = (label: string) =>
 
 const periodFields = {
   startDate: isoDate("Pick-up date"),
-  endDate: isoDate("Return date"),
+  endDate: isoDate("Drop-off date"),
   pickupTime: time("Pick-up time"),
-  returnTime: time("Return time"),
+  returnTime: time("Drop-off time"),
 };
 
 type Period = { startDate: string; endDate: string; pickupTime: string; returnTime: string };
@@ -115,7 +115,7 @@ export function startsTooFarAhead(startDate: string, now = new Date()): boolean 
 function checkPeriod(d: Period, ctx: z.RefinementCtx) {
   if (!ISO_DATE.test(d.startDate) || !ISO_DATE.test(d.endDate)) return; // field errors already reported
   if (d.endDate < d.startDate) {
-    ctx.addIssue({ code: "custom", path: ["endDate"], message: "Return date must be on or after the pick-up date" });
+    ctx.addIssue({ code: "custom", path: ["endDate"], message: "Drop-off date must be on or after the pick-up date" });
   } else if (d.endDate === d.startDate && d.returnTime <= d.pickupTime) {
     ctx.addIssue({ code: "custom", path: ["returnTime"], message: "Return time must be after the pick-up time" });
   } else if (daysInclusive(d.startDate, d.endDate) > MAX_HIRE_DAYS) {
@@ -207,11 +207,11 @@ const makeBookingSchema = (email: typeof contactEmail | typeof optionalEmail) =>
   .superRefine((d, ctx) => {
     checkPeriod(d, ctx);
     if (ISO_DATE.test(d.licenceExpiry) && ISO_DATE.test(d.endDate) && d.licenceExpiry < d.endDate) {
-      ctx.addIssue({ code: "custom", path: ["licenceExpiry"], message: "The driver's licence expires before the return date" });
+      ctx.addIssue({ code: "custom", path: ["licenceExpiry"], message: "The driver's licence expires before the drop-off date" });
     }
     d.additionalDrivers.forEach((a, i) => {
       if (ISO_DATE.test(a.licenceExpiry) && ISO_DATE.test(d.endDate) && a.licenceExpiry < d.endDate) {
-        ctx.addIssue({ code: "custom", path: ["additionalDrivers", i, "licenceExpiry"], message: "This driver's licence expires before the return date" });
+        ctx.addIssue({ code: "custom", path: ["additionalDrivers", i, "licenceExpiry"], message: "This driver's licence expires before the drop-off date" });
       }
     });
   });

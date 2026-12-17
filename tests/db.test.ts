@@ -17,7 +17,7 @@ import {
   getHireWindows,
 } from "@/lib/queries/booking";
 import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, getCalendarBookings, publishNewConditions, updateZoneRate, getBookingDetail, getBookingsList,
-  markPaid, clearPaid, getDashboardStats, undoPickup, undoReturn,
+  markPaid, clearPaid, getDashboardStats, undoPickup, undoReturn, markKeysBack,
   createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
 import { rateLimit } from "@/lib/rate-limit";
 import { createBlockout, updateBlockout, deleteBlockout, getBlockoutsBetween, getBookingsClashingWith, getBusDetails, updateBusDetails } from "@/lib/queries/bus";
@@ -692,12 +692,12 @@ test("trip link: photos, check-in, check-out closes the booking and stores km", 
   assert.equal(await getTripByTokenHash(hashToken("x".repeat(43))), null);
 
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
-  // Check-in refuses until all five photos are in.
-  for (const slot of PHOTO_SLOTS.slice(0, 4)) assert.equal(await saveTripPhoto(b.id, "check_in", slot, "image/jpeg", jpeg), true);
+  // Check-in refuses until all six photos are in.
+  for (const slot of PHOTO_SLOTS.slice(0, 5)) assert.equal(await saveTripPhoto(b.id, "check_in", slot, "image/jpeg", jpeg), true);
   const missing = await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: false, damageNotes: null });
-  assert.deepEqual(missing, { ok: false, error: "missing_photos", missing: ["dash"] });
-  assert.equal(await saveTripPhoto(b.id, "check_in", "dash", "image/jpeg", jpeg), true);
-  assert.equal(await saveTripPhoto(b.id, "check_in", "dash", "image/jpeg", jpeg), true, "a retake replaces the photo");
+  assert.deepEqual(missing, { ok: false, error: "missing_photos", missing: ["cabin"] });
+  assert.equal(await saveTripPhoto(b.id, "check_in", "cabin", "image/jpeg", jpeg), true);
+  assert.equal(await saveTripPhoto(b.id, "check_in", "cabin", "image/jpeg", jpeg), true, "a retake replaces the photo");
 
   const cin = await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: true, damageNotes: "Dent on rear bumper" });
   assert.deepEqual(cin, { ok: true, closed: false, kmUsed: null });
@@ -711,12 +711,12 @@ test("trip link: photos, check-in, check-out closes the booking and stores km", 
   assert.deepEqual(cout, { ok: true, closed: true, kmUsed: 180 });
 
   const [row] = await sql`SELECT status, odometer_out, odometer_in, km_used, fuel_full, bus_cleaned, damage_notes FROM bookings WHERE id = ${b.id}`;
-  assert.deepEqual(row, { status: "returned", odometer_out: 1000, odometer_in: 1180, km_used: 180, fuel_full: false, bus_cleaned: true, damage_notes: "Check-in: Dent on rear bumper" });
+  assert.deepEqual(row, { status: "returned", odometer_out: 1000, odometer_in: 1180, km_used: 180, fuel_full: false, bus_cleaned: true, damage_notes: "Pick-up: Dent on rear bumper" });
   const audit = await sql`SELECT action FROM audit_log WHERE booking_id = ${b.id} ORDER BY created_at, action`;
   assert.deepEqual(audit.map((a) => a.action).sort(), ["created", "hirer_check_in", "hirer_check_out", "picked_up", "returned"]);
 
   const view = await getTripForStaff(b.id);
-  assert.equal(view.photos.length, 10);
+  assert.equal(view.photos.length, 12);
   assert.equal(view.kmUsed, 180);
   assert.equal(view.checks.check_in?.damageReported, true);
 
@@ -725,7 +725,7 @@ test("trip link: photos, check-in, check-out closes the booking and stores km", 
   assert.equal(await purgeOldTripPhotos(), 0, "damage reported: kept");
   await sql`UPDATE trip_checks SET damage_reported = FALSE WHERE booking_id = ${b.id}`;
   await sql`UPDATE bookings SET damage_notes = NULL WHERE id = ${b.id}`;
-  assert.equal(await purgeOldTripPhotos() >= 10, true);
+  assert.equal(await purgeOldTripPhotos() >= 12, true);
   assert.equal((await getTripForStaff(b.id)).photosExpired, true);
 });
 
@@ -797,6 +797,7 @@ test("no smartphone: the portal marks the bus out and back at the booked times",
   // At pick-up time: out, manage link gone. Running twice changes nothing more.
   const first = await applyNoSmartphoneTransitions(new Date(pickupAt.getTime() + 60_000));
   assert.ok(first.pickedUp >= 1);
+  assert.equal(first.pickedUpIds.length, first.pickedUp, "ids come back for the pick-up email");
   await applyNoSmartphoneTransitions(new Date(pickupAt.getTime() + 120_000));
   let s = await state();
   assert.equal(s.status, "picked_up");
@@ -867,4 +868,45 @@ test("migration 006 applies to an existing database and can run twice", async ()
   const m = readFileSync("db/migrations/006_no_smartphone.sql", "utf8");
   await (pg as PgHandle).exec(m);
   await (pg as PgHandle).exec(m);
+});
+
+test("keys back: frees a bus still out, ticks one already dropped off, and the next handover is warned", async () => {
+  const pay = { userId: staff.id, userLabel: staff.displayName, licenceSighted: true, keyHandedOver: true, paymentMethod: "cash" as const };
+  const actor = { userId: staff.id, userLabel: staff.displayName };
+  const a = await makeBooking({ startDate: "2034-03-06", endDate: "2034-03-06", licenceExpiry: "2036-01-01" });
+  const b = await makeBooking({ startDate: "2034-03-08", endDate: "2034-03-08", licenceExpiry: "2036-01-01" });
+  assert.equal(await recordPickup(a.id, pay), "ok");
+
+  // The next booking's handover knows the keys for A aren't back.
+  const next = (await getDayView("2034-03-08")).find((r) => r.id === b.id)!;
+  assert.equal(next.prev_keys_id, a.id);
+  assert.equal(next.prev_keys_reference, a.reference);
+
+  // A is still out (no drop-off recorded): ticking keys back drops it off.
+  assert.equal(await markKeysBack(a.id, actor), "returned");
+  const [ra] = await sql`SELECT status, returned_by_user_id FROM bookings WHERE id = ${a.id}`;
+  assert.deepEqual(ra, { status: "returned", returned_by_user_id: staff.id });
+  const audit = (await sql`SELECT action FROM audit_log WHERE booking_id = ${a.id}`).map((r) => r.action).sort();
+  assert.ok(audit.includes("keys_back") && audit.includes("returned"));
+  assert.equal(await markKeysBack(a.id, actor), "not_out", "only once");
+  assert.equal((await getDayView("2034-03-08")).find((r) => r.id === b.id)!.prev_keys_id, null, "no warning once ticked");
+
+  // Already dropped off by the hirer: the tick only records the keys.
+  assert.equal(await recordPickup(b.id, pay), "ok");
+  await sql`UPDATE bookings SET status = 'returned' WHERE id = ${b.id}`;
+  assert.ok((await getDayView("2034-03-10")).some((r) => r.id === b.id), "stays on the list until the keys are ticked");
+  assert.equal(await markKeysBack(b.id, actor), "ok");
+  assert.ok(!(await getDayView("2034-03-10")).some((r) => r.id === b.id));
+
+  const c = await makeBooking({ startDate: "2034-03-13", endDate: "2034-03-13", licenceExpiry: "2036-01-01" });
+  assert.equal(await markKeysBack(c.id, actor), "not_out", "never picked up");
+});
+
+test("migration 008 allows the inside-the-bus photo and can run twice", async () => {
+  const m = readFileSync("db/migrations/008_cabin_photo.sql", "utf8");
+  await (pg as PgHandle).exec(m);
+  await (pg as PgHandle).exec(m);
+  const b = await makeBooking({ startDate: "2034-04-03", endDate: "2034-04-03", licenceExpiry: "2036-01-01" });
+  assert.equal(await saveTripPhoto(b.id, "check_in", "cabin", "image/jpeg", Buffer.from([0xff, 0xd8, 0xff])), true);
+  await assert.rejects(sql`INSERT INTO trip_photos (booking_id, kind, slot, content_type, data, bytes) VALUES (${b.id}, 'check_in', 'roof', 'image/jpeg', '\\x00', 1)`);
 });

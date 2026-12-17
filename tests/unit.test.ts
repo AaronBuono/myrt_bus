@@ -431,13 +431,40 @@ test("trip link email: one link, the reference for the QR, help by email, no pho
   assert.ok(e.text.includes(sampleBooking.reference), "reference given for the QR sticker");
   assert.ok(e.text.includes("Please contact the Alpine Community Bus team at help@example.test"));
   assert.ok(!/phone number|call us|\b0[2-9]\d{2} ?\d{3} ?\d{3}\b/i.test(e.text), "email only, no phone number");
+  assert.ok(!/check.?(in|out)/i.test(e.text + e.subject), "says pick up and drop off, not check in / check out");
+  assert.ok(e.text.includes("6 photos") && e.text.includes("inside the bus"));
+  assert.ok(e.text.includes("Can't open this email at the bus?"));
+});
+
+test("drop-off link email: link, reference and drop-off time", async () => {
+  const { renderDropOffLink } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const url = "https://example.test/trip/def";
+  const e = renderDropOffLink({ ...sampleBooking, replyTo: "help@example.test" }, url);
+  assert.match(e.subject, /^Drop-off link/);
+  assert.ok(e.html.includes(url) && e.text.includes(url));
+  assert.ok(e.text.includes(sampleBooking.reference) && e.text.includes(sampleBooking.returnText));
+  assert.ok(!/check.?(in|out)/i.test(e.text));
+});
+
+test("pick-up and drop-off notices: short, no PDF, readings when known", async () => {
+  const { renderStaffNotice, staffNoticeAttachments } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const up = renderStaffNotice(sampleBooking, { type: "picked_up", by: "Sam" }, "https://x/admin");
+  assert.match(up.subject, /^Picked up /);
+  assert.ok(up.text.includes("Keys handed over at WAW by Sam"));
+  const down = renderStaffNotice(sampleBooking, { type: "dropped_off", how: "hirer", by: null, odometerIn: 12345, kmUsed: 180, fuelFull: false, busCleaned: true }, "https://x/admin");
+  assert.match(down.subject, /^Dropped off /);
+  assert.ok(down.text.includes("12,345 km") && down.text.includes("180 km driven") && down.text.includes("fuel NOT full"));
+  assert.ok(down.text.includes("tick the keys back"));
+  assert.deepEqual(await staffNoticeAttachments(sampleBooking, { type: "picked_up", by: null }), []);
 });
 
 test("damage notice names when it was reported and that photos are attached", async () => {
   const { renderStaffNotice } = await import("@/lib/email");
   const { sampleBooking } = await import("./email-fixture.ts");
   const n = renderStaffNotice(sampleBooking, { type: "damage", at: "check_in", notes: "Dent <rear>", odometer: 1234, photoCount: 5 }, "https://x/admin");
-  assert.match(n.subject, /Damage reported .* at check-in/);
+  assert.match(n.subject, /Damage reported .* at pick-up/);
   assert.ok(n.text.includes("Dent <rear>") && n.html.includes("Dent &lt;rear&gt;"), "escaped in HTML");
   assert.ok(n.text.includes("5 photos are attached"));
   assert.ok(n.text.includes("previous hire"));
@@ -451,10 +478,10 @@ test("trip photos: only real JPEG/PNG/WebP bytes are accepted", async () => {
   assert.equal(sniffImageType(Buffer.from("<svg onload=alert(1)>")), null);
 });
 
-test("QR messages give the help address and say a finished trip is checked out", async () => {
+test("QR messages give the help address and say a finished trip is dropped off", async () => {
   const { qrMessage } = await import("@/lib/trip-messages");
   const m = qrMessage("checked_out", "help@example.test");
-  assert.match(m, /^This trip has been checked out/);
+  assert.match(m, /^The bus has already been dropped off/);
   assert.ok(m.includes("Any queries, please contact the Alpine Community Bus team at help@example.test."));
   assert.match(qrMessage("replaced", "x@y"), /reference in your latest email/);
 });

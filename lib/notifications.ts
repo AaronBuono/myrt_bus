@@ -1,8 +1,10 @@
 import "server-only";
+import { after } from "next/server";
+import { applyNoSmartphoneTransitionsSafely } from "@/lib/queries/no-smartphone";
 import { SITE_URL } from "@/lib/site";
 import { getBookingEmailData, getAdminNotifyEmails } from "@/lib/queries/booking";
-import { sendBookingConfirmation, sendBookingCancelled, sendStaffNotice, staffNoticeAttachments, sendTripLink, type StaffNoticeEvent, type EmailAttachment } from "@/lib/email";
-import { createTripLink, wantsTripLinkEmail, getTripPhotosForCheck, PHOTO_SLOTS, type CheckKind } from "@/lib/queries/trip";
+import { sendBookingConfirmation, sendBookingCancelled, sendStaffNotice, staffNoticeAttachments, sendTripLink, sendDropOffLink, type StaffNoticeEvent, type EmailAttachment } from "@/lib/email";
+import { createTripLink, wantsTripLinkEmail, getTripPhotosForCheck, getDropOffReadings, PHOTO_SLOTS, type CheckKind } from "@/lib/queries/trip";
 
 // Each of these swallows errors after logging: the booking change has already happened,
 // and a failed send is recorded in email_log for the admin to see and resend.
@@ -80,17 +82,63 @@ export async function sendTripLinkFor(bookingId: string): Promise<boolean> {
   }
 }
 
-/** Damage reported at check-in or check-out: tell staff, with the hirer's photos attached. */
+/** Damage reported at pick-up or drop-off: tell staff, with the hirer's photos attached. */
 export async function notifyDamage(bookingId: string, at: CheckKind, notes: string | null, odometer: number) {
   try {
     const photos = await getTripPhotosForCheck(bookingId, at);
     const ext = (t: string) => (t === "image/png" ? "png" : t === "image/webp" ? "webp" : "jpg");
     const attachments: EmailAttachment[] = photos.map((p) => ({
-      filename: `${at === "check_in" ? "check-in" : "check-out"}-${PHOTO_SLOTS.indexOf(p.slot) + 1}-${p.slot}.${ext(p.contentType)}`,
+      filename: `${at === "check_in" ? "pick-up" : "drop-off"}-${PHOTO_SLOTS.indexOf(p.slot) + 1}-${p.slot}.${ext(p.contentType)}`,
       content: p.data,
     }));
     await notifyStaff(bookingId, { type: "damage", at, notes, odometer, photoCount: attachments.length }, attachments);
   } catch (err) {
     console.error("notifyDamage failed:", err);
   }
+}
+
+/**
+ * After the hirer's pick-up photos: a fresh link for the drop-off, in case they closed the page.
+ * Returns whether it was sent.
+ */
+export async function sendDropOffLinkFor(bookingId: string): Promise<boolean> {
+  try {
+    if (!(await wantsTripLinkEmail(bookingId))) return false;
+    const [d, token] = await Promise.all([getBookingEmailData(bookingId), createTripLink(bookingId, "email")]);
+    if (!d || !token) return false;
+    await sendDropOffLink(d, tripUrl(token));
+    return true;
+  } catch (err) {
+    console.error("Drop-off link email failed:", err);
+    return false;
+  }
+}
+
+/** "Bus picked up" to the booking-notices address (keys handed over, or marked out automatically). */
+export async function notifyPickedUp(bookingId: string, by: string | null, opts: { auto?: boolean } = {}) {
+  await notifyStaff(bookingId, { type: "picked_up", by, auto: opts.auto });
+}
+
+/** "Bus dropped off" to the booking-notices address, with the drop-off readings when known. */
+export async function notifyDroppedOff(bookingId: string, how: "hirer" | "staff" | "keys_back" | "auto", by: string | null = null) {
+  try {
+    const r = await getDropOffReadings(bookingId);
+    await notifyStaff(bookingId, { type: "dropped_off", how, by, ...r });
+  } catch (err) {
+    console.error("notifyDroppedOff failed:", err);
+  }
+}
+
+/**
+ * Moves no-smartphone bookings along (see applyNoSmartphoneTransitions) and, after the page
+ * has been sent, pings the booking-notices address for each automatic pick-up and drop-off.
+ * Call at the top of every staff page.
+ */
+export async function runNoSmartphoneSweep(): Promise<void> {
+  await applyNoSmartphoneTransitionsSafely(({ pickedUpIds, returnedIds }) => {
+    after(async () => {
+      for (const id of pickedUpIds) await notifyPickedUp(id, null, { auto: true });
+      for (const id of returnedIds) await notifyDroppedOff(id, "auto");
+    });
+  });
 }

@@ -410,7 +410,7 @@ export default function Step2Details({
               <TimeSelect id="pickupTime" value={pickupTime} onChange={setPickupTime} invalid={!!errors.pickupTime}
                 from={pick?.from} to={pick?.to} placeholder={pick ? "Select time" : "No pick-up this day"} />
             </Field>
-            <Field id="returnTime" label={`Return time, ${fmtDateLong(endDate)}`} required error={errors.returnTime}>
+            <Field id="returnTime" label={`Drop-off time, ${fmtDateLong(endDate)}`} required error={errors.returnTime}>
               <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} invalid={!!errors.returnTime}
                 from={windows.returnFrom} to={windows.returnTo} />
             </Field>
@@ -429,7 +429,7 @@ export default function Step2Details({
             <span>
               <span style={{ fontWeight: 700 }}>No smartphone</span>
               <span style={{ display: "block", fontSize: 15, color: "var(--text-muted, #5E6470)", marginTop: 4 }}>
-                Tick if the hirer can&apos;t do the photo check-in and check-out at the bus. The portal will mark the bus
+                Tick if the hirer can&apos;t do the pick-up and drop-off photos at the bus. The portal will mark the bus
                 out at the pick-up time and back at the return time by itself.
               </span>
             </span>

@@ -5,6 +5,7 @@ import { BLOCKOUT_REASONS, blockoutDates } from "@/lib/bus";
 import StatusBadge from "@/components/admin/StatusBadge";
 import PickupForm from "@/components/admin/PickupForm";
 import ReturnForm from "@/components/admin/ReturnForm";
+import KeysBackBtn from "@/components/admin/KeysBackBtn";
 import MonthCalendar from "@/components/admin/MonthCalendar";
 import { isMonth } from "@/lib/month-calendar";
 import { fmtInstantTime, fmtDateTime, fmtIsoDateLong, todayInMelbourne } from "@/lib/time";
@@ -55,7 +56,7 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
             {b.reference as string}
           </Link>
           <p className={`text-lg font-bold ${cancelled ? "line-through" : ""}`}>
-            {mode === "pickup" ? "Pick up" : "Return"} {mode === "pickup" ? fmtInstantTime(b.pickup_at) : fmtInstantTime(b.return_at)}
+            {mode === "pickup" ? "Pick up" : "Drop off"} {mode === "pickup" ? fmtInstantTime(b.pickup_at) : fmtInstantTime(b.return_at)}
             {overdue && <span className="ml-2 text-base text-red-700">overdue since {fmtDateTime(b.return_at)}</span>}
           </p>
         </div>
@@ -67,7 +68,7 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
 
       {!!b.no_smartphone && !cancelled && (
         <p className="text-[15px] text-[#5E6470]">
-          No smartphone: the portal marks the bus out at {fmtInstantTime(b.pickup_at)} and back at {fmtInstantTime(b.return_at)}. No photo check-in or check-out.
+          No smartphone: the portal marks the bus out at {fmtInstantTime(b.pickup_at)} and back at {fmtInstantTime(b.return_at)}. No pick-up or drop-off photos.
         </p>
       )}
 
@@ -97,7 +98,7 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
         )}
         {showPii && !!b.home_address && <Detail label="Address">{b.home_address as string}</Detail>}
         <Detail label="Trip">{b.destination as string} ({b.zone_name as string})</Detail>
-        <Detail label={mode === "pickup" ? "Returns" : "Went out"}>
+        <Detail label={mode === "pickup" ? "Drops off" : "Went out"}>
           {mode === "pickup" ? fmtDateTime(b.return_at) : fmtDateTime(b.keys_collected_at ?? b.pickup_at)}
         </Detail>
         {!cancelled && (mode === "pickup" || owing !== null) && (
@@ -110,14 +111,19 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
               : "Nothing to pay"}
           </Detail>
         )}
-        {status === "returned" && mode === "return" && !!b.auto_returned_at && !b.keys_returned_at && (
-          <Detail label="Returned">Marked back automatically at {fmtDateTime(b.auto_returned_at)} (no smartphone)</Detail>
+        {status === "returned" && mode === "return" && !!b.auto_returned_at && (
+          <Detail label="Dropped off">Marked back automatically at {fmtDateTime(b.auto_returned_at)} (no smartphone)</Detail>
         )}
-        {status === "returned" && mode === "return" && !!b.keys_returned_at && (
-          <Detail label="Returned">
-            {fmtDateTime(b.keys_returned_at)} · {Number(b.odometer_in) - Number(b.odometer_out)} km ·
-            fuel {b.fuel_full ? "full" : "NOT full"} · {b.bus_cleaned ? "cleaned" : "NOT cleaned"}
+        {status === "returned" && mode === "return" && b.odometer_in !== null && (
+          <Detail label="Dropped off">
+            {b.odometer_out !== null ? <>{Number(b.odometer_in) - Number(b.odometer_out)} km · </> : null}
+            fuel {b.fuel_full ? "full" : "NOT full"} · {b.bus_cleaned ? "clean" : "NOT clean"}
             {!!b.damage_notes && <> · damage: {b.damage_notes as string}</>}
+          </Detail>
+        )}
+        {mode === "return" && !!b.keys_returned_at && (
+          <Detail label="Keys back">
+            <span className="text-green-800">✓ {fmtDateTime(b.keys_returned_at)}{b.keys_back_by ? ` by ${b.keys_back_by as string}` : ""}</span>
           </Detail>
         )}
       </div>
@@ -125,19 +131,28 @@ function BookingCard({ b, mode, showPii, canAct, basePath }: {
       {canAct && mode === "pickup" && (status === "confirmed" || autoOutNoHandover) && b.is_pickup_day === true && (
         <details className="rounded-lg border border-[#DDE1EA] p-3 open:bg-[#F8F9FC]">
           <summary className="cursor-pointer text-base font-bold text-brand-blue">
-            Record pickup{owing !== null ? `: collect ${fmtAUD(owing)}` : ""}
+            Hand over keys{owing !== null ? `: collect ${fmtAUD(owing)}` : ""}
           </summary>
-          <div className="mt-3"><PickupForm bookingId={b.id as string} owing={owing} /></div>
+          <div className="mt-3">
+            <PickupForm
+              bookingId={b.id as string}
+              owing={owing}
+              prevKeys={b.prev_keys_id ? { id: b.prev_keys_id as string, reference: b.prev_keys_reference as string, contact: (b.prev_keys_contact as string | null) ?? null } : null}
+            />
+          </div>
         </details>
+      )}
+      {canAct && mode === "return" && !cancelled && !b.keys_returned_at && (status === "returned" || status === "picked_up") && (
+        <KeysBackBtn bookingId={b.id as string} stillOut={status === "picked_up"} />
       )}
       {canAct && mode === "return" && status === "picked_up" && (
         <details className="rounded-lg border border-[#DDE1EA] p-3 open:bg-[#F8F9FC]">
-          <summary className="cursor-pointer text-base font-bold text-brand-blue">Record return</summary>
+          <summary className="cursor-pointer text-base font-bold text-brand-blue">Record drop-off for the hirer (odometer, fuel, cleaning)</summary>
           <div className="mt-3"><ReturnForm bookingId={b.id as string} /></div>
         </details>
       )}
       {mode === "pickup" && status !== "confirmed" && !cancelled && !autoOutNoHandover && !!b.keys_collected_at && (
-        <p className="text-[15px] text-[#5E6470]">Picked up {fmtDateTime(b.keys_collected_at)}, odometer {String(b.odometer_out ?? "—")} km</p>
+        <p className="text-[15px] text-[#5E6470]">Keys handed over {fmtDateTime(b.keys_collected_at)}{b.odometer_out !== null ? `, odometer ${String(b.odometer_out)} km` : ""}</p>
       )}
       {mode === "pickup" && !!b.auto_picked_up_at && !cancelled && (
         <p className="text-[15px] text-[#5E6470]">Marked out automatically at {fmtDateTime(b.auto_picked_up_at)} (no smartphone).</p>
@@ -157,9 +172,10 @@ export default async function DaySection({ date, month, showPii, canAct, basePat
   const pickups = rows.filter((b) => b.is_pickup_day === true);
   const returns = rows.filter(
     (b) =>
-      // Due back today, or still out after its return day. A booking picked up today that
-      // returns on a later day is not a return today.
-      (b.is_return_day === true || (b.status === "picked_up" && b.is_after_return_day === true)) &&
+      // Due back today, or still out after its return day, or dropped off without the keys ticked
+      // back yet. A booking picked up today that returns on a later day is not a drop-off today.
+      (b.is_return_day === true ||
+        (b.is_after_return_day === true && (b.status === "picked_up" || (b.status === "returned" && !b.keys_returned_at)))) &&
       !(b.is_pickup_day === true && b.status === "confirmed") &&
       !(b.is_pickup_day === true && b.status === "cancelled"),
   );
@@ -194,16 +210,16 @@ export default async function DaySection({ date, month, showPii, canAct, basePat
       <MonthCalendar month={calMonth} selected={day} today={today} basePath={basePath} />
 
       <section className="space-y-3">
-        <h3 className="text-lg font-bold">Pickups ({pickups.length})</h3>
-        {pickups.length === 0 && <p className="card text-[15px] text-[#5E6470]">No pickups on this day.</p>}
+        <h3 className="text-lg font-bold">Pick-ups ({pickups.length})</h3>
+        {pickups.length === 0 && <p className="card text-[15px] text-[#5E6470]">No pick-ups on this day.</p>}
         {pickups.map((b) => (
           <BookingCard key={`p-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} basePath={basePath} />
         ))}
       </section>
 
       <section className="space-y-3">
-        <h3 className="text-lg font-bold">Returns ({returns.length})</h3>
-        {returns.length === 0 && <p className="card text-[15px] text-[#5E6470]">No returns due on this day.</p>}
+        <h3 className="text-lg font-bold">Drop-offs ({returns.length})</h3>
+        {returns.length === 0 && <p className="card text-[15px] text-[#5E6470]">No drop-offs due on this day.</p>}
         {returns.map((b) => (
           <BookingCard key={`r-${b.id as string}`} b={b} mode="return" showPii={showPii} canAct={canAct} basePath={basePath} />
         ))}

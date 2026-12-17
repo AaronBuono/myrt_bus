@@ -20,7 +20,7 @@ const STEPS = [
   },
   {
     title: "Bring it back",
-    body: `Return it clean with a full tank. ${RETURN_INSTRUCTION}`,
+    body: `Drop it off clean with a full tank. ${RETURN_INSTRUCTION}`,
   },
 ];
 
@@ -29,7 +29,7 @@ const CONDITIONS_SUMMARY = [
   "The driver must be 21 or over with a full Australian or New Zealand car licence.",
   "Up to 12 people including the driver. Seatbelts on at all times.",
   "No smoking or alcohol on board.",
-  "Return the bus clean and with a full tank, or fees apply.",
+  "Drop the bus off clean and with a full tank, or fees apply.",
   "Report any damage or incident straight away.",
 ];
 
@@ -71,7 +71,6 @@ function Tick() {
 export default async function HomePage() {
   const { zones, bank, hours, contactEmail } = await getHomePageData();
   const lines = hours.length ? hoursLines(hours) : [];
-  const fromRate = zones.length ? Math.min(...zones.map((z) => z.ratePerDay)) : null;
 
   return (
     <div className="home">
@@ -82,14 +81,9 @@ export default async function HomePage() {
             <div className="home-hero-card">
               <h1 id="hero-title">Hire the community bus</h1>
               <p className="home-lede">
-                A 12-seat bus for clubs, groups and families in the Alpine Shire. Book online in about five minutes.
+                A 12-seat bus for clubs, groups and families in the Alpine Shire. Book online today.
               </p>
               <Link href="/book" className="d-btn">Check dates and book</Link>
-              <dl className="home-facts">
-                {fromRate !== null && <div><dt className="sr-only">Price</dt><dd><b>From ${fromRate}</b>a day</dd></div>}
-                <div><dt className="sr-only">Seats</dt><dd><b>12</b>seats</dd></div>
-                <div><dt className="sr-only">Pick-up</dt><dd><b>Myrtleford</b>pick-up</dd></div>
-              </dl>
             </div>
             <div className="home-photo">
               {HOME_HERO_PHOTO
@@ -136,9 +130,6 @@ export default async function HomePage() {
                 </li>
               ))}
             </ul>
-            <p className="home-note">
-              You pay when you pick up the key. Some community organisations aren&apos;t charged. We&apos;ll tell you when you book.
-            </p>
           </div>
 
           <div className="home-card" aria-labelledby="conditions-title" role="region">

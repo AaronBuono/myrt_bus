@@ -55,7 +55,7 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
     const startingHere = !selStart || !!selEnd || iso < selStart;
     const closed = startingHere ? closedFor(iso) : null;
     if (closed) {
-      setClosedNotice(`Pick-up isn't available on ${closed}s. Choose another day to pick up; you can return on any day.`);
+      setClosedNotice(`Pick-up isn't available on ${closed}s. Choose another day to pick up; you can drop off on any day.`);
       return;
     }
     if (!selStart || (selStart && selEnd)) {
@@ -155,7 +155,7 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
           {!isSingleDay && (
             <>
               <div>
-                <p className="cal-sum-label">Return</p>
+                <p className="cal-sum-label">Drop-off</p>
                 <p className="cal-sum-value">
                   {selEnd && lastDate ? fmtDateShort(lastDate) : "Not chosen"}
                 </p>
@@ -185,7 +185,7 @@ export default function DateRangePicker({ unavailableDates, selectedDates, setSe
 
       {closedWeekdays.length > 0 && (
         <p className="cal-key" style={{ textAlign: "center", marginTop: 8 }}>
-          No pick-ups on {closedWeekdays.map((d) => DAY_NAMES[d]).join(" or ")}. Returns any day.
+          No pick-ups on {closedWeekdays.map((d) => DAY_NAMES[d]).join(" or ")}. Drop-offs any day.
         </p>
       )}
 

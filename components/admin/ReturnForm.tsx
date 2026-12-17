@@ -85,7 +85,7 @@ export default function ReturnForm({ bookingId }: { bookingId: string }) {
       </div>
       {state?.error && <p className="field-error" role="alert">{state.error}</p>}
       <button type="submit" disabled={pending || shrinking} className="btn-primary btn-lg w-full">
-        {pending ? "Saving…" : "Confirm return"}
+        {pending ? "Saving…" : "Confirm drop-off"}
       </button>
     </form>
   );

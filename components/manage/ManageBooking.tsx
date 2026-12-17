@@ -147,7 +147,7 @@ export default function ManageBooking({ token, booking, unavailableDates, window
         <dl className="wiz-rows">
           <SummaryRow label="Name" value={booking.contactName} />
           <SummaryRow label="Pick up" value={fmtDateTime(booking.pickupAt)} />
-          <SummaryRow label="Return" value={fmtDateTime(booking.returnAt)} />
+          <SummaryRow label="Drop-off" value={fmtDateTime(booking.returnAt)} />
           <SummaryRow label="Going to" value={`${booking.destination} (${booking.zoneName})`} />
         </dl>
       </div>
@@ -201,7 +201,7 @@ export default function ManageBooking({ token, booking, unavailableDates, window
                 <TimeSelect id="pickupTime" value={pickupTime} onChange={setPickupTime} from={pick?.from} to={pick?.to} />
               </div>
               <div>
-                <label htmlFor="returnTime" className="field-label">Return time{endDate ? `, ${fmtIsoDateLong(endDate)}` : ""}</label>
+                <label htmlFor="returnTime" className="field-label">Drop-off time{endDate ? `, ${fmtIsoDateLong(endDate)}` : ""}</label>
                 <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} from={windows.returnFrom} to={windows.returnTo} />
               </div>
             </div>
