@@ -9,9 +9,9 @@ export function isPaymentMethod(v: unknown): v is PaymentMethod {
 }
 
 /**
- * Whether the hirer pays at key pickup: Cat A, not an invoiced organisation, something owing.
+ * Whether the hirer pays at key pickup: Cat A or B (not C), not an invoiced organisation, something owing.
  * Mirrors the SQL in recordPickup (lib/queries/admin.ts); keep the two in step.
  */
 export function isPayable(b: Record<string, unknown>): boolean {
-  return b.category === "a" && !b.is_invoiced_org && Number(b.amount_due) > 0;
+  return b.category !== "c" && !b.is_invoiced_org && Number(b.amount_due) > 0;
 }

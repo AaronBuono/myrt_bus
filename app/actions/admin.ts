@@ -7,7 +7,7 @@ import { requireRole, ROLE_LABELS, type UserRole } from "@/lib/auth";
 import { z } from "zod";
 import { createManageToken } from "@/lib/tokens";
 import {
-  updateZoneRate,
+  updateZoneRates,
   publishNewConditions,
   updateSystemSettings,
   updateBankRecord,
@@ -27,6 +27,7 @@ import {
   undoReturn,
 } from "@/lib/queries/admin";
 import { isPaymentMethod } from "@/lib/payment";
+import { isCategory, normaliseCustomerCode, CUSTOMER_CODE } from "@/lib/category";
 import { cancelBooking, modifyBookingDates, rotateManageToken } from "@/lib/queries/booking";
 import { periodSchema, fieldErrors } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
@@ -153,10 +154,11 @@ export async function modifyBookingAction(_prev: ActionState, formData: FormData
 export async function updateZoneRateAction(formData: FormData) {
   const user = await requireRole("admin");
   const zoneId = formData.get("zoneId") as string;
-  const rate = parseFloat(formData.get("rate") as string);
-  if (!zoneId || isNaN(rate) || rate < 0) return;
-  await updateZoneRate(zoneId, rate, user.id);
-  await logAudit({ actor: user, entityType: "pricing_zone", entityId: zoneId, action: "rate_updated", details: { rate } });
+  const rateA = parseFloat(formData.get("rateA") as string);
+  const rateB = parseFloat(formData.get("rateB") as string);
+  if (!zoneId || [rateA, rateB].some((r) => isNaN(r) || r < 0)) return;
+  await updateZoneRates(zoneId, { a: rateA, b: rateB }, user.id);
+  await logAudit({ actor: user, entityType: "pricing_zone", entityId: zoneId, action: "rate_updated", details: { rate_a: rateA, rate_b: rateB } });
   revalidatePath("/admin");
 }
 
@@ -236,13 +238,23 @@ export async function updateOpeningHourAction(formData: FormData) {
 
 // ── Organisations ────────────────────────────────────────────
 
-export async function upsertOrgAction(formData: FormData) {
+export async function upsertOrgAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireRole("admin");
   const id = (formData.get("id") as string) || undefined;
+  const category = formData.get("category");
+  if (!isCategory(category)) return { error: "Choose a category." };
+  const customerCode = normaliseCustomerCode((formData.get("customer_code") as string) ?? "") || null;
+  if (customerCode && !CUSTOMER_CODE.test(customerCode)) {
+    return { error: "Customer code: 2 to 20 letters, numbers or hyphens." };
+  }
+  if (category !== "b" && !customerCode) {
+    return { error: `A Cat ${category.toUpperCase()} organisation needs a customer code: its rate only applies when the code is entered.` };
+  }
   const data = {
     id,
-    name: formData.get("name") as string,
-    category: formData.get("category") as string,
+    name: ((formData.get("name") as string) ?? "").trim(),
+    category,
+    customerCode,
     authorisedContact: formData.get("authorised_contact") as string,
     contactPhone: formData.get("contact_phone") as string,
     contactEmail: formData.get("contact_email") as string,
@@ -253,7 +265,16 @@ export async function upsertOrgAction(formData: FormData) {
     policyExpiryDate: (formData.get("policy_expiry_date") as string) || null,
     notes: (formData.get("notes") as string) || null,
   };
-  await upsertOrganisation(data);
+  if (!data.name) return { error: "Organisation name is required." };
+  try {
+    await upsertOrganisation(data);
+  } catch (e) {
+    // 23505 = unique violation: only the customer code is unique.
+    if ((e as { code?: string })?.code === "23505") {
+      return { error: `Customer code ${customerCode} is already used by another organisation.` };
+    }
+    throw e;
+  }
   await logAudit({ actor: user, entityType: "organisation", entityId: id ?? null, action: id ? "updated" : "created", details: data });
   redirect("/admin?section=orgs");
 }

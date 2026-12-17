@@ -1,4 +1,5 @@
 import React from "react";
+import { CATEGORY_LABELS, isCategory } from "@/lib/category";
 import { getBookingDetail, getBookingAudit, getBookingEmails } from "@/lib/queries/admin";
 import { getTripForStaff, PHOTO_RETENTION_DAYS, type StaffTripView, type TripCheck } from "@/lib/queries/trip";
 import { PHOTO_LABELS } from "@/lib/trip-messages";
@@ -192,10 +193,9 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
       {/* Financials */}
       <SectionCard title="Financials">
         <Row label="Category" value={
-          (b.category as string) === "c"
-            ? "Cat C — No Charge"
-            : (b.is_invoiced_org ? "Cat A — Invoiced Org" : "Cat A — Standard")
+          `${isCategory(b.category) ? CATEGORY_LABELS[b.category] : String(b.category)}${b.is_invoiced_org ? ", invoiced" : ""}`
         } />
+        <Row label="Customer code" value={(b.customer_code as string | null) ?? "None"} />
         <Row label="Rate (snapshotted)" value={`${fmtAUD(Number(b.rate_per_day))}/day`} />
         <Row label="Amount due" value={<span className="font-semibold">{fmtAUD(Number(b.amount_due))}</span>} />
         <Row label="Paid" value={

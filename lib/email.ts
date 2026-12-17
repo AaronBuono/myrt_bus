@@ -3,6 +3,7 @@ import { Resend } from "resend";
 import { sql } from "@/lib/db";
 import { SITE_NAME, SITE_DOMAIN, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION, DEFAULT_HELP_EMAIL, HELP_TEAM } from "@/lib/site";
 import type { StaffSource } from "@/lib/validation/booking";
+import { CATEGORY_LABELS, type Category } from "@/lib/category";
 
 // Lazily initialised so build-time static analysis doesn't fail without env vars.
 let _resend: Resend | null = null;
@@ -221,7 +222,8 @@ export interface BookingEmailData {
   zoneName: string;
   ratePerDay: number;
   amountDue: number;
-  category: "a" | "c";
+  category: Category;
+  customerCode: string | null;
   isInvoicedOrg: boolean;
   source: "online" | StaffSource;
   replacesReference?: string | null;  // set on a booking that replaced another (date change)
@@ -249,6 +251,14 @@ function costText(d: BookingEmailData): string {
 
 type Rows = Array<[string, string]>;
 
+const HIRER_RATE_LABELS: Record<Category, string> = { a: "Community rate", b: "Standard rate", c: "No charge" };
+
+/** "Community rate (customer code AH01)": which price list applied, for the hirer and for invoicing. */
+export function rateText(d: Pick<BookingEmailData, "category" | "customerCode">, staff = false): string {
+  const label = staff ? CATEGORY_LABELS[d.category] : HIRER_RATE_LABELS[d.category];
+  return d.customerCode ? `${label} (customer code ${d.customerCode})` : label;
+}
+
 function tripRows(d: BookingEmailData): Rows {
   return [
     ["Reference", d.reference],
@@ -257,6 +267,7 @@ function tripRows(d: BookingEmailData): Rows {
     ["Hire length", plural(d.hireDays, "day")],
     ["Destination", d.destination],
     ["Area", d.zoneName],
+    ["Rate", rateText(d)],
     ["Cost", costText(d)],
   ];
 }
@@ -653,6 +664,7 @@ export function renderStaffNotice(
     ["Email", d.contactEmail],
     ["When", when],
     ["Destination", d.destination],
+    ["Category", rateText(d, true)],
     ["Cost", d.category === "c" ? "No charge" : `${money(d.amountDue)}${d.isInvoicedOrg ? " (invoiced)" : ""}`],
     ["Booked via", SOURCE_LABELS[d.source]],
   ];

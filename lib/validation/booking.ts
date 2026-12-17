@@ -3,6 +3,7 @@
 
 import { z } from "zod";
 import { daysInclusive, todayInMelbourne } from "@/lib/time";
+import { normaliseCustomerCode, CUSTOMER_CODE } from "@/lib/category";
 
 // ── Licence ─────────────────────────────────────────────────
 
@@ -139,6 +140,14 @@ const organisation = z
   .optional()
   .transform((v) => (v ? v : null));
 
+/** Optional customer code: blank → null. Whether it exists is checked on the server. */
+const customerCode = z
+  .string()
+  .optional()
+  .transform((v) => (v ? normaliseCustomerCode(v) : ""))
+  .refine((v) => v === "" || CUSTOMER_CODE.test(v), "A customer code is 2 to 20 letters or numbers")
+  .transform((v) => (v ? v : null));
+
 const licenceNumber = z
   .string({ message: "Licence number is required" })
   .transform(normaliseLicenceNumber)
@@ -231,6 +240,7 @@ const sharedFields = (email: typeof contactEmail | typeof optionalEmail) => ({
   destination: requiredText("Destination"),
 
   organisation,
+  customerCode,
   contactName: requiredText("Contact name", 120),
   contactEmail: email,
 
