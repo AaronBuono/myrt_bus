@@ -10,9 +10,10 @@
 --
 --   npm run db:migrate -- db/migrations/008_customer_codes.sql
 --
--- Data changes:
---   * sets the new A and B rates on the six zones (by display_order)
---   * relabels Cat A bookings with no organisation as Cat B (amounts unchanged)
+-- Data changes: sets the new A and B rates on the six zones (by display_order) and adds
+-- Mulwala to the local zone's examples. Existing bookings are NOT touched: their category,
+-- rate and amount stay as booked (paper bookings already on production included). Old Cat A
+-- rows with no code keep their 'a' label.
 -- pricing_zones.rate_per_day is kept (unused by the new code) so the migration can run
 -- before the new code is deployed; drop it later.
 --
@@ -51,7 +52,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS idx_organisations_customer_code
 
 -- The code the booker entered, as stored on the organisation (snapshot for invoicing).
 ALTER TABLE bookings ADD COLUMN IF NOT EXISTS customer_code TEXT;
-
-UPDATE bookings SET category = 'b' WHERE category = 'a' AND organisation_id IS NULL;
 
 COMMIT;
