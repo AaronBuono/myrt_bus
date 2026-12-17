@@ -4,6 +4,7 @@ import { rateLimit, clientKey } from "@/lib/rate-limit";
 import { getTripByTokenHash, isCheckKind, submitTripCheck, purgeOldTripPhotos } from "@/lib/queries/trip";
 import { notifyDamage, notifyDroppedOff, sendDropOffLinkFor } from "@/lib/notifications";
 import { TRIP_LINK_EXPIRED, PHOTO_LABELS } from "@/lib/trip-messages";
+import { IS_TEST_SITE } from "@/lib/site";
 
 function parseOdometer(v: unknown): number | null {
   const n = Number(String(v ?? "").replace(/[\s,]/g, ""));
@@ -50,7 +51,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const trip = await getTripByTokenHash(hashToken(token));
   if (!trip) return NextResponse.json({ error: TRIP_LINK_EXPIRED }, { status: 404 });
 
-  const result = await submitTripCheck(trip.id, { kind, odometer, damageReported, damageNotes, fuelFull, busCleaned });
+  // Photos are optional on the test site only (staging, local), so AJ can test quickly. Never in production.
+  const result = await submitTripCheck(trip.id, { kind, odometer, damageReported, damageNotes, fuelFull, busCleaned, requirePhotos: !IS_TEST_SITE });
   if (!result.ok) {
     switch (result.error) {
       case "already_done":

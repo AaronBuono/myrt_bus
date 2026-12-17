@@ -169,13 +169,15 @@ export async function submitTripCheck(bookingId: string, data: {
   damageNotes: string | null;
   fuelFull?: boolean | null;
   busCleaned?: boolean | null;
+  /** False only on the test site (staging, local), so AJ can test without photos. Always true in production. */
+  requirePhotos?: boolean;
 }): Promise<SubmitCheckResult> {
   const trip = await loadTrip(bookingId);
   if (!trip) return { ok: false, error: "not_found" };
   if (trip.status === "cancelled") return { ok: false, error: "cancelled" };
   if (trip.checks[data.kind]) return { ok: false, error: "already_done" };
   const missing = PHOTO_SLOTS.filter((s) => !trip.photos[data.kind].includes(s));
-  if (missing.length) return { ok: false, error: "missing_photos", missing };
+  if (missing.length && data.requirePhotos !== false) return { ok: false, error: "missing_photos", missing };
 
   const isOut = data.kind === "check_out";
   const fuelFull = isOut ? data.fuelFull ?? null : null;
