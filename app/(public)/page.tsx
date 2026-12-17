@@ -119,7 +119,7 @@ export default async function HomePage() {
           <div className="home-card">
             <h2 id="prices-title">Prices</h2>
             <p className="home-muted" style={{ marginBottom: 20 }}>
-              Per day, by how far you&apos;re going. Alpine Shire community groups with a customer code pay the community rate.
+              Per day, by how far you&apos;re going. Groups with a customer code can enter it when they book.
             </p>
             <ul className="home-prices">
               {zones.map((z) => (
@@ -128,10 +128,7 @@ export default async function HomePage() {
                     <span className="zone-name">{z.zoneName}</span>
                     {z.examples && <span className="zone-eg">{z.examples}</span>}
                   </span>
-                  <span className="zone-price">
-                    ${z.rateB} <small>a day</small>
-                    <small style={{ display: "block", fontWeight: 400 }}>${z.rateA} community rate</small>
-                  </span>
+                  <span className="zone-price">${z.rateB} <small>a day</small></span>
                 </li>
               ))}
             </ul>

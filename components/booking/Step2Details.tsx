@@ -272,7 +272,7 @@ export default function Step2Details({
         <SectionHeader title={staffMode ? "Hirer's details" : "Your details"} />
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <Field id="customerCode" label="Customer code" error={errors.customerCode}
-            hint="Community groups with an account get a customer code from the Alpine Community Bus team. It gives the community rate. Leave blank if you don't have one.">
+            hint="Only for groups given a code by the Alpine Community Bus team. Leave blank if you don't have one.">
             <input id="customerCode" className="form-input form-input-lg" value={customerCode}
               onChange={(e) => { setCustomerCode(e.target.value.toUpperCase()); if (codeOrg) setCodeOrg(null); }}
               onBlur={checkCustomerCode} autoComplete="off" autoCapitalize="characters" spellCheck={false}
