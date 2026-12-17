@@ -934,3 +934,12 @@ test("paper booking with no phone, address, licence or email details is stored",
   assert.ok((await bookingPdf(email!)).length > 1000, "PDF renders");
   assert.ok(renderBookingConfirmation(email!, "https://x/manage/t").html.length > 0);
 });
+
+test("trip photos can be skipped only when the caller says so (test site)", async () => {
+  const b = await makeBooking({ startDate: "2034-06-05", endDate: "2034-06-05", licenceExpiry: "2036-01-01" });
+  assert.equal(await recordPickup(b.id, { userId: staff.id, userLabel: staff.displayName, licenceSighted: true, keyHandedOver: true, paymentMethod: "cash" }), "ok");
+  const noPhotos = { kind: "check_in" as const, odometer: 500, damageReported: false, damageNotes: null };
+  const refused = await submitTripCheck(b.id, noPhotos);
+  assert.equal(refused.ok, false, "photos required by default");
+  assert.deepEqual(await submitTripCheck(b.id, { ...noPhotos, requirePhotos: false }), { ok: true, closed: false, kmUsed: null });
+});

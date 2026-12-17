@@ -17,6 +17,8 @@ export interface TripFlowProps {
   kind: Kind;
   savedSlots: Slot[];
   odometerOut: number | null;
+  /** Test site only (staging, local): photos may be skipped. Always false in production. */
+  photosOptional?: boolean;
 }
 
 function YesNo({ label, value, onChange, id }: { label: string; value: boolean | null; onChange: (v: boolean) => void; id: string }) {
@@ -84,7 +86,7 @@ function PhotoSlot({ slot, state, onPick, onRetry }: { slot: Slot; state: SlotSt
   );
 }
 
-export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripFlowProps) {
+export default function TripFlow({ token, kind, savedSlots, odometerOut, photosOptional = false }: TripFlowProps) {
   const router = useRouter();
   const [slots, setSlots] = useState<Record<Slot, SlotState>>(() =>
     Object.fromEntries(SLOTS.map((s) => [s, { status: savedSlots.includes(s) ? "saved" : "empty" }])) as Record<Slot, SlotState>,
@@ -127,7 +129,7 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
   async function submit(e: React.FormEvent) {
     e.preventDefault();
     setError(null);
-    if (missing.length) {
+    if (missing.length && !photosOptional) {
       setError(`Please add the ${missing.map((s) => PHOTO_LABELS[s].title.toLowerCase()).join(", ")} photo${missing.length === 1 ? "" : "s"}.`);
       return;
     }
@@ -151,7 +153,9 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
         setPending(false);
         return;
       }
-      router.refresh();
+      // Show the "done" screen from the top of the page, so they can see it worked.
+      router.replace(`/trip/${token}?done=${kind === "check_in" ? "pickup" : "dropoff"}`, { scroll: true });
+      window.scrollTo(0, 0);
     } catch {
       setError("No signal. Your photos are saved; move to where you have signal and press the button again.");
       setPending(false);
@@ -163,6 +167,9 @@ export default function TripFlow({ token, kind, savedSlots, odometerOut }: TripF
     <form onSubmit={submit} style={{ display: "flex", flexDirection: "column", gap: 28 }}>
       <section style={{ display: "flex", flexDirection: "column", gap: 12 }}>
         <h2 className="wiz-h2">1. Six photos of the bus</h2>
+        {photosOptional && (
+          <p className="field-hint" style={{ color: "#B42318", fontWeight: 600 }}>Test site: photos are optional here. They are required on the live site.</p>
+        )}
         <p className="wiz-summary" style={{ display: "block" }}>
           These photos are the record of the bus&apos;s condition and fuel {isOut ? "when you dropped it off" : "when you picked it up"}, if
           there&apos;s ever a question about damage or fuel. Please photograph the bus, not people.
