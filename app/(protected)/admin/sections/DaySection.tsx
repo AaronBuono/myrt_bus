@@ -138,7 +138,11 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath }: {
             <PickupForm
               bookingId={b.id as string}
               owing={owing}
-              prevKeys={b.prev_keys_id ? { id: b.prev_keys_id as string, reference: b.prev_keys_reference as string, contact: (b.prev_keys_contact as string | null) ?? null } : null}
+              prevKeys={b.prev_keys_id ? {
+                id: b.prev_keys_id as string, reference: b.prev_keys_reference as string,
+                contact: (b.prev_keys_contact as string | null) ?? null,
+                stillOutUntil: b.prev_keys_still_out === true ? fmtDateTime(b.prev_keys_return_at as string) : null,
+              } : null}
             />
           </div>
         </details>

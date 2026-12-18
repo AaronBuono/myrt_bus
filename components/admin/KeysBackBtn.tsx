@@ -3,7 +3,7 @@
 import { useActionState } from "react";
 import { keysBackAction, type CounterState } from "@/app/actions/counter";
 
-/** WAW or admin: tick that the keys are back in the lockbox. Optional, but the next handover asks about it. */
+/** WAW or admin: tick that the keys are back through the key slot. Optional, but the next handover asks about it. */
 export default function KeysBackBtn({ bookingId, stillOut = false }: { bookingId: string; stillOut?: boolean }) {
   const [state, formAction, pending] = useActionState<CounterState, FormData>(keysBackAction, null);
   if (state?.ok) return <p className="counter-ok">✓ Keys back</p>;
@@ -11,7 +11,7 @@ export default function KeysBackBtn({ bookingId, stillOut = false }: { bookingId
     <form action={formAction} className="space-y-2">
       <input type="hidden" name="bookingId" value={bookingId} />
       <button type="submit" disabled={pending} className="btn-primary btn-lg w-full">
-        {pending ? "Saving…" : "Keys are back in the lockbox"}
+        {pending ? "Saving…" : "Keys are back from the key slot"}
       </button>
       {stillOut && (
         <p className="text-[15px] text-[#5E6470]">
