@@ -10,7 +10,7 @@ import { getBookingSettings } from "@/lib/queries/booking";
 import { helpAddress } from "@/lib/email";
 import { fmtDateTime } from "@/lib/time";
 import { TRIP_LINK_EXPIRED } from "@/lib/trip-messages";
-import { HELP_TEAM, BUS_PARKING, IS_TEST_SITE } from "@/lib/site";
+import { HELP_TEAM, CONTACT_PATH, BUS_PARKING, IS_TEST_SITE } from "@/lib/site";
 import TripFlow from "@/components/trip/TripFlow";
 
 // The URL holds a secret token: keep it out of search engines and Referer headers.
@@ -31,7 +31,7 @@ function Shell({ title, sub, help, children }: { title: string; sub?: string; he
         {children}
         {help && (
           <p style={{ textAlign: "center", color: "var(--d-ink-2)", marginTop: 24, fontSize: 17 }}>
-            Something not working? Please contact {HELP_TEAM} at <a href={`mailto:${help}`} className="d-link" style={{ overflowWrap: "anywhere" }}>{help}</a>.
+            Something not working? <Link href={CONTACT_PATH} className="d-link">Send {HELP_TEAM} a message</Link>.
           </p>
         )}
       </div>

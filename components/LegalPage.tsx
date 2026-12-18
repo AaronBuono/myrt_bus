@@ -1,9 +1,9 @@
 import Link from "next/link";
-import { HELP_TEAM } from "@/lib/site";
+import { HELP_TEAM, CONTACT_PATH } from "@/lib/site";
 
 /** Plain, formal layout shared by the Privacy and Conditions pages. */
-export default function LegalPage({ title, intro, helpEmail, children }: {
-  title: string; intro?: React.ReactNode; helpEmail: string; children: React.ReactNode;
+export default function LegalPage({ title, intro, children }: {
+  title: string; intro?: React.ReactNode; children: React.ReactNode;
 }) {
   return (
     <div className="legal-wrap">
@@ -22,8 +22,8 @@ export default function LegalPage({ title, intro, helpEmail, children }: {
         <aside className="legal-help" aria-label="Help">
           <p>Need help with a booking?</p>
           <p>
-            Please contact {HELP_TEAM} at
-            <a href={`mailto:${helpEmail}`} style={{ display: "block", marginTop: 4 }}>{helpEmail}</a>
+            Send {HELP_TEAM} a message
+            <Link href={CONTACT_PATH} style={{ display: "block", marginTop: 4 }}>Contact us</Link>
           </p>
         </aside>
       </div>

@@ -15,6 +15,13 @@ export const OPERATOR_NAME = "Myrtleford Lions Club";
 export const HELP_TEAM = "the Alpine Community Bus team";
 export const DEFAULT_HELP_EMAIL = "alpinecommunitybus@gmail.com";
 
+/**
+ * The contact form (AJ, 18 Dec 2026): the public site and hirer emails point people here
+ * instead of showing the help address. Messages are emailed to the help address.
+ */
+export const CONTACT_PATH = "/contact";
+export const CONTACT_URL = `${SITE_URL}${CONTACT_PATH}`;
+
 /** Server-side only. Online booking is closed unless BOOKINGS_OPEN=true (set per Vercel environment). */
 export const BOOKINGS_OPEN = process.env.BOOKINGS_OPEN === "true";
 
