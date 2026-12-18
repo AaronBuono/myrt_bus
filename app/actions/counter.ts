@@ -42,7 +42,7 @@ export async function recordPickupAction(_prev: CounterState, formData: FormData
   if (!keyHandedOver) return { error: "Tick 'Key handed over' once the key is with the driver." };
 
   if (prevKeysBack && prevKeysBack !== bookingId) {
-    const prev = await markKeysBack(prevKeysBack, { userId: user.id, userLabel: user.displayName });
+    const prev = await markKeysBack(prevKeysBack, { userId: user.id, userLabel: user.displayName, onlyIfEnded: true });
     if (prev === "returned") after(() => notifyDroppedOff(prevKeysBack, "keys_back", user.displayName));
   }
 
