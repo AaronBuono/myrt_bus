@@ -653,7 +653,7 @@ export function renderStaffNotice(
         return {
           subject: `Dropped off ${d.reference}: ${d.contactName}`,
           heading: "Bus dropped off",
-          note: `${how}${facts ? ` ${facts}.` : ""}${e.how === "hirer" || e.how === "auto" ? " WAW still need to tick the keys back once they're in the lockbox." : ""}`,
+          note: `${how}${facts ? ` ${facts}.` : ""}${e.how === "hirer" || e.how === "auto" ? " WAW still need to tick the keys back once they're back through the key slot." : ""}`,
         };
       }
     }

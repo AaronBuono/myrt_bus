@@ -907,6 +907,27 @@ test("keys back: frees a bus still out, ticks one already dropped off, and the n
   assert.equal(await markKeysBack(c.id, actor), "not_out", "never picked up");
 });
 
+test("early key collection: the handover pop-up can't end a hire that's still out", async () => {
+  const pay = { userId: staff.id, userLabel: staff.displayName, licenceSighted: true, keyHandedOver: true, paymentMethod: "cash" as const };
+  const actor = { userId: staff.id, userLabel: staff.displayName };
+  // Far-future hires: A's key collected, B collects the other key days before its own day.
+  const a = await makeBooking({ startDate: "2035-06-04", endDate: "2035-06-05", licenceExpiry: "2037-01-01" });
+  const b = await makeBooking({ startDate: "2035-06-06", endDate: "2035-06-06", licenceExpiry: "2037-01-01" });
+  assert.equal(await recordPickup(a.id, pay), "ok");
+
+  const row = (await getDayView("2035-06-06")).find((r) => r.id === b.id)!;
+  assert.equal(row.prev_keys_id, a.id);
+  assert.equal(row.prev_keys_still_out, true, "A's return time hasn't come");
+
+  assert.equal(await markKeysBack(a.id, { ...actor, onlyIfEnded: true }), "not_out", "pop-up tick refused");
+  const [ra] = await sql`SELECT status, keys_returned_at FROM bookings WHERE id = ${a.id}`;
+  assert.deepEqual(ra, { status: "picked_up", keys_returned_at: null }, "A still holds the bus and its dates");
+
+  // Once A's return time has passed, the pop-up tick works again.
+  await sql`UPDATE bookings SET pickup_at = pickup_at - interval '20 years', return_at = return_at - interval '20 years' WHERE id = ${a.id}`;
+  assert.equal(await markKeysBack(a.id, { ...actor, onlyIfEnded: true }), "returned");
+});
+
 test("migration 009 allows the inside-the-bus photo and can run twice", async () => {
   const m = readFileSync("db/migrations/009_cabin_photo_paper_licence.sql", "utf8");
   await (pg as PgHandle).exec(m);

@@ -198,6 +198,8 @@ export async function getDayView(date: string) {
       b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at,
       nxt.reference AS replaced_by_reference,
       prev.id AS prev_keys_id, prev.reference AS prev_keys_reference, prev.contact_person AS prev_keys_contact,
+      -- Still on the road (or the key was collected early): WAW must not tick it back from this pop-up.
+      (prev.status = 'picked_up' AND prev.return_at > NOW()) AS prev_keys_still_out, prev.return_at AS prev_keys_return_at,
       kb.display_name AS keys_back_by,
       d.full_name AS driver_name, d.mobile AS driver_mobile,
       d.licence_number, d.licence_state, d.licence_expiry::text AS licence_expiry, d.home_address,
@@ -211,7 +213,7 @@ export async function getDayView(date: string) {
     LEFT JOIN users kb ON kb.id = b.returned_by_user_id
     -- The hire before this one, if its keys were never ticked back (warned about at the next handover).
     LEFT JOIN LATERAL (
-      SELECT p.id, p.reference, p.contact_person, p.keys_returned_at
+      SELECT p.id, p.reference, p.contact_person, p.keys_returned_at, p.status, p.return_at
       FROM bookings p
       WHERE p.id <> b.id AND p.status IN ('picked_up', 'returned') AND p.pickup_at < b.pickup_at
       ORDER BY p.pickup_at DESC
@@ -419,16 +421,20 @@ export async function recordReturn(bookingId: string, data: {
 }
 
 /**
- * WAW (or an admin) ticks that the keys are back in the lockbox. Sets keys_returned_at and who.
+ * WAW (or an admin) ticks that the keys are back through the key slot. Sets keys_returned_at and who.
  * A booking still out (the hirer didn't record a drop-off) moves to returned, so the bus is free.
  * Returns "returned" when it moved the booking, "ok" when it was already dropped off, or
  * "not_out" (cancelled, never picked up, or the keys were already ticked back).
  */
-export async function markKeysBack(bookingId: string, data: { userId: string; userLabel: string }): Promise<"ok" | "returned" | "not_out"> {
+export async function markKeysBack(
+  bookingId: string,
+  data: { userId: string; userLabel: string; /** Refuse a hire whose return time hasn't come (the handover pop-up). */ onlyIfEnded?: boolean },
+): Promise<"ok" | "returned" | "not_out"> {
   const rows = (await sql`
     WITH old AS (
       SELECT id, status FROM bookings
       WHERE id = ${bookingId}::uuid AND status IN ('picked_up', 'returned') AND keys_returned_at IS NULL
+        AND (NOT ${data.onlyIfEnded ?? false}::boolean OR status = 'returned' OR return_at <= NOW())
       FOR UPDATE
     ), u AS (
       UPDATE bookings b SET keys_returned_at = NOW(), returned_by_user_id = ${data.userId}::uuid, status = 'returned'

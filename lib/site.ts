@@ -33,7 +33,7 @@ export const IS_TEST_SITE = process.env.VERCEL_ENV !== "production";
 
 /**
  * Where the bus lives (confirmed by AJ, 12 Dec 2026). Keys are handed over by WAW staff at WAW;
- * the bus is collected from and returned to Alpine Health; keys go back in the WAW lockbox.
+ * the bus is collected from and returned to Alpine Health; keys go back through the WAW key slot.
  */
 export const BUS_PARKING = {
   name: "Alpine Health Myrtleford",
@@ -47,4 +47,4 @@ export const HOME_HERO_PHOTO: string | null = null;
 export const BUS_PARKING_PHOTO: string | null = null;
 
 export const RETURN_INSTRUCTION =
-  `Park the bus back at ${BUS_PARKING.name}, then put the key in the lockbox at WAW.`;
+  `Park the bus back at ${BUS_PARKING.name}, then drop the key through the key slot at WAW.`;

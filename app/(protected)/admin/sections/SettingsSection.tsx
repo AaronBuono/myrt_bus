@@ -98,7 +98,7 @@ export default async function SettingsSection({ part = "general" }: { part?: Set
               <input type="time" step={900} name="return_latest" aria-label="Latest return time"
                 defaultValue={String(settings?.return_latest ?? "23:00").slice(0, 5)} className="form-input" />
             </div>
-            <p className="text-xs text-[#5E6470] mt-1">Drop-off times hirers can choose (key goes in the lockbox). Pick-up times follow Settings → Opening hours.</p>
+            <p className="text-xs text-[#5E6470] mt-1">Drop-off times hirers can choose (key goes through the key slot at WAW). Pick-up times follow Settings → Opening hours.</p>
           </div>
           <div>
             <label className="form-label">Online cancel cutoff (hours before pickup)</label>

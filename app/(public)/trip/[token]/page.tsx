@@ -74,7 +74,7 @@ export default async function TripPage({ params, searchParams }: { params: Promi
             </p>
           )}
           <p style={{ fontWeight: 700 }}>
-            Lock the bus, then put the key in the lockbox at WAW.
+            Lock the bus, then drop the key through the key slot at WAW.
           </p>
           <p>There&apos;s nothing more to do. Thanks for using the Alpine Community Bus.</p>
         </div>

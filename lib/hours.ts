@@ -54,7 +54,7 @@ export function hoursLines(hours: HoursRow[]): Array<{ days: string; text: strin
 
 // ── Hire time windows ───────────────────────────────────────
 // Pick-up happens when the key holder is open (opening hours for the pick-up day).
-// Return can be any time in the return window (the key goes in the lockbox).
+// Return can be any time in the return window (the key goes through the key slot).
 
 export interface HireWindows {
   hours: HoursRow[];   // empty = no key holder set up: pick-up isn't restricted
