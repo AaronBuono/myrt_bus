@@ -1,13 +1,13 @@
-import { HELP_TEAM } from "@/lib/site";
+import { HELP_TEAM, CONTACT_URL } from "@/lib/site";
 
 // Plain-English messages shared by the trip pages and API routes.
 
 export const TRIP_LINK_EXPIRED =
-  "This pick-up and drop-off link no longer works. It may have expired or the booking was cancelled. Scan the QR code in the bus and enter your booking reference, or email us for help.";
+  "This pick-up and drop-off link no longer works. It may have expired or the booking was cancelled. Scan the QR code in the bus and enter your booking reference, or send us a message through the Contact page on our website.";
 
-/** Messages for /qr; `help` is the help address ("Please contact the Alpine Community Bus team at …"). */
-export function qrMessage(reason: "not_found" | "replaced" | "cancelled" | "checked_out" | "not_picked_up" | "too_late", help: string): string {
-  const contact = `Any queries, please contact ${HELP_TEAM} at ${help}.`;
+/** Messages for /qr. */
+export function qrMessage(reason: "not_found" | "replaced" | "cancelled" | "checked_out" | "not_picked_up" | "too_late"): string {
+  const contact = `Any queries, please send ${HELP_TEAM} a message: ${CONTACT_URL.replace(/^https?:\/\//, "")}`;
   switch (reason) {
     case "not_found":
       return "We couldn't find that booking reference. Check it against your confirmation email. It starts with ACB-.";

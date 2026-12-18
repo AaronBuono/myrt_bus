@@ -77,7 +77,6 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
           unavailableDates={unavailableDates}
           windows={windows}
           lockedReason={lockedReason}
-          contactEmail={settings.replyTo}
         />
       </div>
     </div>
