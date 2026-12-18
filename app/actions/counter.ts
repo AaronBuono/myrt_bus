@@ -110,7 +110,7 @@ export async function recordReturnAction(_prev: CounterState, formData: FormData
   return { ok: true };
 }
 
-/** WAW or admin: the keys are back in the lockbox. Frees the bus if the hirer never recorded a drop-off. */
+/** WAW or admin: the keys are back through the key slot. Frees the bus if the hirer never recorded a drop-off. */
 export async function keysBackAction(_prev: CounterState, formData: FormData): Promise<CounterState> {
   const user = await requireRole(...COUNTER_ROLES);
   const bookingId = formData.get("bookingId") as string;

@@ -419,7 +419,7 @@ export async function recordReturn(bookingId: string, data: {
 }
 
 /**
- * WAW (or an admin) ticks that the keys are back in the lockbox. Sets keys_returned_at and who.
+ * WAW (or an admin) ticks that the keys are back through the key slot. Sets keys_returned_at and who.
  * A booking still out (the hirer didn't record a drop-off) moves to returned, so the bus is free.
  * Returns "returned" when it moved the booking, "ok" when it was already dropped off, or
  * "not_out" (cancelled, never picked up, or the keys were already ticked back).
