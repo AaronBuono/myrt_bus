@@ -116,6 +116,7 @@ CREATE TABLE pricing_zones (
   rate_a              NUMERIC(10,2)  NOT NULL,        -- Cat A community rate (customer code)
   rate_b              NUMERIC(10,2)  NOT NULL,        -- Cat B standard rate
   display_order       INT            NOT NULL,
+  is_active           BOOLEAN        NOT NULL DEFAULT TRUE,  -- FALSE = retired zone, kept for old bookings
   updated_at          TIMESTAMPTZ    NOT NULL DEFAULT NOW(),
   updated_by_user_id  UUID           REFERENCES users(id)
 );
@@ -632,9 +633,7 @@ INSERT INTO pricing_zones (zone_name, examples, rate_a, rate_b, display_order) V
   ('Local Area',         'Albury-Wodonga, Wangaratta, Yarrawonga, Mulwala, Benalla-Euroa',  70.00,  90.00, 1),
   ('Shepparton / Mansfield', NULL,                                                           90.00, 100.00, 2),
   ('Bendigo / Echuca',   NULL,                                                              110.00, 125.00, 3),
-  ('Melbourne',          'CBD, MCG, Marvel Stadium, Airport',                               130.00, 190.00, 4),
-  ('Melbourne Outer',    'SE Suburbs, Frankston, Geelong',                                  200.00, 250.00, 5),
-  ('Far Destinations',   'Mornington Peninsula, Surf Coast, Philip Island, Canberra',       250.00, 300.00, 6);
+  ('Anywhere further',   'Melbourne, Geelong, Mornington Peninsula, Surf Coast, Phillip Island, Canberra', 150.00, 175.00, 4);
 
 INSERT INTO system_settings (email_from_address, additional_day_rate)
   VALUES ('noreply@alpinecommunitybus.com.au', 68.00);

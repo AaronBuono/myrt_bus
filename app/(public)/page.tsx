@@ -3,7 +3,7 @@ export const dynamic = "force-dynamic";
 import Link from "next/link";
 import { getHomePageData } from "@/lib/queries/home";
 import { hoursLines } from "@/lib/hours";
-import { HELP_TEAM, BUS_PARKING, BUS_PARKING_PHOTO, HOME_HERO_PHOTO, RETURN_INSTRUCTION } from "@/lib/site";
+import { HELP_TEAM, CONTACT_PATH, BUS_PARKING, BUS_PARKING_PHOTO, HOME_HERO_PHOTO, RETURN_INSTRUCTION } from "@/lib/site";
 
 const STEPS = [
   {
@@ -69,7 +69,7 @@ function Tick() {
 }
 
 export default async function HomePage() {
-  const { zones, bank, hours, contactEmail } = await getHomePageData();
+  const { zones, bank, hours } = await getHomePageData();
   const lines = hours.length ? hoursLines(hours) : [];
 
   return (
@@ -176,9 +176,9 @@ export default async function HomePage() {
             </div>
             <div className="home-card">
               <h3>Questions</h3>
-              <p>
-                Please contact {HELP_TEAM} at{" "}
-                <a href={`mailto:${contactEmail}`} className="d-link" style={{ overflowWrap: "anywhere" }}>{contactEmail}</a>
+              <p>Send {HELP_TEAM} a message and we&apos;ll reply by email.</p>
+              <p style={{ marginTop: 12 }}>
+                <Link href={CONTACT_PATH} className="d-btn d-btn-sm">Send us a message</Link>
               </p>
               <p className="home-muted" style={{ marginTop: 12 }}>
                 To change or cancel a booking, use the link in your confirmation email.

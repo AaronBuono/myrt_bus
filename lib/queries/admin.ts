@@ -456,6 +456,7 @@ export async function getPricingZones() {
   return (await sql`
     SELECT id, zone_name, examples, rate_a, rate_b, display_order
     FROM pricing_zones
+    WHERE is_active
     ORDER BY display_order
   `) as Row[];
 }
