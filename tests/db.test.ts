@@ -1008,9 +1008,9 @@ test("customer code validation: blank is fine, junk is refused", () => {
   assert.ok(!ok("bad code!"));
 });
 
-test("pricing: four zones, the last is Anywhere further at $150 / $175, and retired zones are hidden", async () => {
+test("pricing: four zones, the last is Melbourne and beyond at $150 / $175, and retired zones are hidden", async () => {
   const { zones } = await getPricingSnapshot();
-  assert.deepEqual(zones.map((z) => z.zoneName), ["Local Area", "Shepparton / Mansfield", "Bendigo / Echuca", "Anywhere further"]);
+  assert.deepEqual(zones.map((z) => z.zoneName), ["Local Area", "Shepparton / Mansfield", "Bendigo / Echuca", "Melbourne and beyond"]);
   const far = zones[3];
   assert.equal(far.rateA, 150);
   assert.equal(far.rateB, 175);

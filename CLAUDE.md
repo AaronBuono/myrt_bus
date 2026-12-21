@@ -151,7 +151,7 @@ The multi-step booking form is in [components/booking/](components/booking/):
 
 ### Booking Categories
 
-Category comes from a **customer code** (migration 008, [lib/category.ts](lib/category.ts)), not the organisation name. Each zone has two rates, `pricing_zones.rate_a` / `rate_b` (`rate_per_day` there is unused, kept for old code during deploy). Migration 010 (AJ, 18 Dec) retired Melbourne, Melbourne Outer and Far Destinations (`is_active = FALSE`, kept for old bookings' `zone_id`) in favour of one "Anywhere further" zone ($150 A / $175 B); every zone query filters `WHERE is_active`:
+Category comes from a **customer code** (migration 008, [lib/category.ts](lib/category.ts)), not the organisation name. Each zone has two rates, `pricing_zones.rate_a` / `rate_b` (`rate_per_day` there is unused, kept for old code during deploy). Migration 010 (AJ, 18 Dec) retired Melbourne, Melbourne Outer and Far Destinations (`is_active = FALSE`, kept for old bookings' `zone_id`) in favour of one "Melbourne and beyond" zone ($150 A / $175 B); every zone query filters `WHERE is_active`:
 - **Cat A** — community rate: only when the booker enters a customer code for a Cat A organisation
 - **Cat B** — standard rate: everyone else, including individuals and anyone with no code
 - **Cat C** — no charge: a customer code for a Cat C organisation (Lions, RSL, Legacy)
