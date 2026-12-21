@@ -155,6 +155,7 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
 
       {/* Booking */}
       <SectionCard title="Booking">
+        {!!b.key_pickup_at && <Row label="Key from WAW" value={fmtDateTime(b.key_pickup_at)} />}
         <Row label="Pick up" value={fmtDateTime(b.pickup_at)} />
         <Row label="Drop-off" value={<>{fmtDateTime(b.return_at)} <span className="text-[#5E6470]">({days} day{days !== 1 ? "s" : ""})</span></>} />
         <Row label="Zone" value={b.zone_name as string} />

@@ -395,6 +395,7 @@
 
 .wiz .field-label { display: block; font-size: 18px; font-weight: 600; color: var(--d-ink); margin-bottom: 6px; }
 .wiz .field-hint { font-size: 16px; color: var(--d-ink-2); margin: -2px 0 8px; }
+.wiz .wiz-key-early { font-size: 17px; line-height: 1.45; background: #FFF6D6; border: 1px solid #E8B400; border-radius: 12px; padding: 12px 14px; margin: 0; }
 .wiz .field-error { font-size: 17px; font-weight: 600; color: #A61B1B; margin-top: 6px; }
 .wiz .form-input { width: 100%; min-height: 56px; padding: 12px 14px; font: 400 18px var(--d-sans); color: var(--d-ink); background: #fff; border: 2px solid #8C8578; border-radius: 12px; }
 .wiz .form-input:focus { outline: 3px solid var(--d-gold); outline-offset: 1px; border-color: var(--d-navy); }

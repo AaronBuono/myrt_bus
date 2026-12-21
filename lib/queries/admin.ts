@@ -107,7 +107,7 @@ export async function getBookingDetail(id: string) {
       b.zone_name, b.rate_per_day, b.additional_day_rate,
       b.start_date::text AS start_date, b.end_date::text AS end_date,
       to_char(b.pickup_time, 'HH24:MI') AS pickup_time, to_char(b.dropoff_time, 'HH24:MI') AS dropoff_time,
-      b.pickup_at, b.return_at,
+      b.pickup_at, b.return_at, b.key_pickup_at,
       b.destination, b.purpose, b.passenger_count,
       b.amount_due, b.payment_method::text AS payment_method, b.paid_at, pd.display_name AS paid_recorded_by,
       b.conditions_accepted_at, c.version AS conditions_version,
@@ -198,10 +198,17 @@ export async function getDayView(date: string) {
       b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at,
       nxt.reference AS replaced_by_reference,
       prev.id AS prev_keys_id, prev.reference AS prev_keys_reference, prev.contact_person AS prev_keys_contact,
+      -- Still on the road (or the key was collected early): WAW must not tick it back from this pop-up.
+      (prev.status = 'picked_up' AND prev.return_at > NOW()) AS prev_keys_still_out, prev.return_at AS prev_keys_return_at,
       kb.display_name AS keys_back_by,
       d.full_name AS driver_name, d.mobile AS driver_mobile,
       d.licence_number, d.licence_state, d.licence_expiry::text AS licence_expiry, d.home_address,
       (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date AS is_pickup_day,
+      -- Starts in the next week and the hirer may come in for the key early (DaySection decides when).
+      (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date > ${date}::date AS is_key_ahead,
+      (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date::text AS start_day,
+      to_char(b.pickup_at AT TIME ZONE 'Australia/Melbourne', 'HH24:MI') AS pickup_hm,
+      to_char(b.key_pickup_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI') AS key_pickup,
       (b.return_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date AS is_return_day,
       (b.return_at AT TIME ZONE 'Australia/Melbourne')::date < ${date}::date AS is_after_return_day,
       b.return_at < NOW() AS return_time_passed
@@ -211,7 +218,7 @@ export async function getDayView(date: string) {
     LEFT JOIN users kb ON kb.id = b.returned_by_user_id
     -- The hire before this one, if its keys were never ticked back (warned about at the next handover).
     LEFT JOIN LATERAL (
-      SELECT p.id, p.reference, p.contact_person, p.keys_returned_at
+      SELECT p.id, p.reference, p.contact_person, p.keys_returned_at, p.status, p.return_at
       FROM bookings p
       WHERE p.id <> b.id AND p.status IN ('picked_up', 'returned') AND p.pickup_at < b.pickup_at
       ORDER BY p.pickup_at DESC
@@ -220,11 +227,28 @@ export async function getDayView(date: string) {
     WHERE (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date
        OR (b.return_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date
        OR (b.status = 'picked_up' AND (b.return_at AT TIME ZONE 'Australia/Melbourne')::date < ${date}::date)
+       -- Early key collection: a hire starting in the next week, not handed over yet (or handed over today).
+       OR ((b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date BETWEEN ${date}::date + 1 AND ${date}::date + 7
+           AND (b.status = 'confirmed'
+                OR (b.status = 'picked_up' AND (b.keys_collected_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date)))
        -- Dropped off in the last week but keys not ticked back yet: keep it on the list.
        OR (b.status = 'returned' AND b.keys_returned_at IS NULL
            AND (b.return_at AT TIME ZONE 'Australia/Melbourne')::date BETWEEN ${date}::date - 7 AND ${date}::date)
     ORDER BY b.pickup_at ASC
   `) as Row[];
+}
+
+/** Hires holding a key right now (handed over, not ticked back, not dropped off). There are two keys. */
+export async function getKeysOut(): Promise<Array<{ id: string; reference: string; contact: string | null; returnAt: string }>> {
+  const rows = (await sql`
+    SELECT id, reference, contact_person, return_at FROM bookings
+    WHERE status = 'picked_up' AND keys_collected_at IS NOT NULL AND keys_returned_at IS NULL
+    ORDER BY return_at
+  `) as Row[];
+  return rows.map((r) => ({
+    id: r.id as string, reference: r.reference as string,
+    contact: (r.contact_person as string | null) ?? null, returnAt: new Date(r.return_at as string).toISOString(),
+  }));
 }
 
 /** Active and completed bookings whose Melbourne pick-up..return dates touch [from, to] (month calendar). */
@@ -419,16 +443,20 @@ export async function recordReturn(bookingId: string, data: {
 }
 
 /**
- * WAW (or an admin) ticks that the keys are back in the lockbox. Sets keys_returned_at and who.
+ * WAW (or an admin) ticks that the keys are back through the key slot. Sets keys_returned_at and who.
  * A booking still out (the hirer didn't record a drop-off) moves to returned, so the bus is free.
  * Returns "returned" when it moved the booking, "ok" when it was already dropped off, or
  * "not_out" (cancelled, never picked up, or the keys were already ticked back).
  */
-export async function markKeysBack(bookingId: string, data: { userId: string; userLabel: string }): Promise<"ok" | "returned" | "not_out"> {
+export async function markKeysBack(
+  bookingId: string,
+  data: { userId: string; userLabel: string; /** Refuse a hire whose return time hasn't come (the handover pop-up). */ onlyIfEnded?: boolean },
+): Promise<"ok" | "returned" | "not_out"> {
   const rows = (await sql`
     WITH old AS (
       SELECT id, status FROM bookings
       WHERE id = ${bookingId}::uuid AND status IN ('picked_up', 'returned') AND keys_returned_at IS NULL
+        AND (NOT ${data.onlyIfEnded ?? false}::boolean OR status = 'returned' OR return_at <= NOW())
       FOR UPDATE
     ), u AS (
       UPDATE bookings b SET keys_returned_at = NOW(), returned_by_user_id = ${data.userId}::uuid, status = 'returned'

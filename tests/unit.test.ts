@@ -244,30 +244,91 @@ test("emails reach real people only in production", async () => {
   assert.equal(routeEmail("hirer@x.com", "Hi", { VERCEL_ENV: "development", EMAIL_TEST_TO: "" }), null);
 });
 
-test("hire windows: pick-up in opening hours on open days, return in the return window", async () => {
-  const { hireWindowError, pickupWindow, closedWeekdays, weekdayOf } = await import("@/lib/hours");
+test("hire windows: pick-up and drop-off any day in the bus window; the key comes from WAW", async () => {
+  const { hireWindowError, pickupWindow, closedWeekdays, weekdayOf, keyCollection, keyCollectionText } = await import("@/lib/hours");
   const open = (d: number) => ({ dayOfWeek: d, isOpen: true, openingTime: "09:00", closingTime: "17:00" });
   const shut = (d: number) => ({ dayOfWeek: d, isOpen: false, openingTime: null, closingTime: null });
   const w = { hours: [0, 1, 2, 3, 4].map(open).concat([shut(5), shut(6)]), returnFrom: "06:00", returnTo: "23:00" };
   // 2031-05-12 is a Monday, 2031-05-17 a Saturday.
   assert.equal(weekdayOf("2031-05-12"), 0);
   assert.equal(weekdayOf("2031-05-17"), 5);
-  assert.deepEqual(closedWeekdays(w), [5, 6]);
-  assert.deepEqual(pickupWindow(w, "2031-05-12"), { from: "09:00", to: "17:00" });
-  assert.equal(pickupWindow(w, "2031-05-17"), null);
+  assert.deepEqual(closedWeekdays(w), [], "no day is closed for pick-up now");
+  assert.deepEqual(pickupWindow(w, "2031-05-17"), { from: "06:00", to: "23:00" });
 
-  const ok = { startDate: "2031-05-12", pickupTime: "09:00", returnTime: "23:00" };
+  const ok = { startDate: "2031-05-13", pickupTime: "09:00", returnTime: "23:00" };
   assert.equal(hireWindowError(ok, w), null);
-  assert.equal(hireWindowError({ ...ok, pickupTime: "17:00", returnTime: "06:00" }, w), null, "edges are allowed");
-  assert.equal(hireWindowError({ ...ok, startDate: "2031-05-17" }, w)?.field, "startDate");
-  assert.equal(hireWindowError({ ...ok, pickupTime: "08:45" }, w)?.field, "pickupTime");
-  assert.equal(hireWindowError({ ...ok, pickupTime: "17:15" }, w)?.field, "pickupTime");
+  assert.equal(hireWindowError({ ...ok, pickupTime: "06:00", returnTime: "06:00" }, w), null, "edges are allowed");
+  assert.equal(hireWindowError({ ...ok, startDate: "2031-05-17" }, w), null, "Saturday: key on Friday");
+  assert.equal(hireWindowError({ ...ok, pickupTime: "05:45" }, w)?.field, "pickupTime");
+  assert.equal(hireWindowError({ ...ok, pickupTime: "23:15" }, w)?.field, "pickupTime");
   assert.equal(hireWindowError({ ...ok, returnTime: "05:45" }, w)?.field, "returnTime");
   assert.equal(hireWindowError({ ...ok, returnTime: "23:15" }, w)?.field, "returnTime");
-  assert.equal(hireWindowError({ ...ok, pickupTime: "03:00" }, { ...w, hours: [] }), null, "no key holder set up: pick-up unrestricted");
+  assert.equal(hireWindowError({ ...ok, pickupTime: "03:00" }, { ...w, hours: [] })?.field, "pickupTime", "bus window applies without opening hours too");
+  assert.equal(hireWindowError({ ...ok, pickupTime: "07:00" }, { ...w, hours: [0, 1, 2, 3, 4, 5, 6].map(shut) })?.field, "pickupTime", "WAW never open: no key");
+
+  // When the key is collected.
+  assert.deepEqual(keyCollection(w, "2031-05-13", "10:00"), { date: "2031-05-13", from: "10:00", to: "10:00", early: false }, "WAW open: at pick-up");
+  assert.deepEqual(keyCollection(w, "2031-05-13", "07:00"), { date: "2031-05-12", from: "09:00", to: "17:00", early: true }, "before opening: the day before");
+  assert.deepEqual(keyCollection(w, "2031-05-13", "19:00"), { date: "2031-05-13", from: "09:00", to: "17:00", early: true }, "evening: earlier that day");
+  assert.deepEqual(keyCollection(w, "2031-05-17", "10:00"), { date: "2031-05-16", from: "09:00", to: "17:00", early: true }, "Saturday: Friday");
+  assert.deepEqual(keyCollection(w, "2031-05-12", "07:00")?.date, "2031-05-09", "Monday 7 am: Friday");
+  assert.equal(keyCollectionText(keyCollection(w, "2031-05-12", "07:00")!), "Fri 9 May, 9:00 am to 5:00 pm");
+
+  // Online bookings must still be able to get the key.
+  const mon7 = { startDate: "2031-05-12", pickupTime: "07:00", returnTime: "18:00" };
+  assert.equal(hireWindowError(mon7, w, "2031-05-09T16:29"), null, "Friday before the last key time: fine");
+  assert.equal(hireWindowError(mon7, w, "2031-05-09T16:30")?.field, "pickupTime", "no key time left before the pick-up");
+  assert.equal(hireWindowError(mon7, w, "2031-05-10T10:00")?.field, "pickupTime");
+  assert.equal(hireWindowError({ ...mon7, pickupTime: "10:00" }, w, "2031-05-10T10:00"), null, "in WAW hours on the day: fine");
+});
+
+test("key pick-up: hirer chooses a time on WAW's last two openings; public holidays are closed", async () => {
+  const { keyPickupOptions, checkKeyPickup, keyPickupText, keyCollection, wawWindow } = await import("@/lib/hours");
+  const open = (d: number) => ({ dayOfWeek: d, isOpen: true, openingTime: "09:00", closingTime: "17:00" });
+  const shut = (d: number) => ({ dayOfWeek: d, isOpen: false, openingTime: null, closingTime: null });
+  const w = { hours: [0, 1, 2, 3, 4].map(open).concat([shut(5), shut(6)]), returnFrom: "06:00", returnTo: "23:00" };
+
+  // Monday 12 May 2031, 7 am: Friday then Thursday, 9:00 to 4:30 every half hour.
+  const mon = keyPickupOptions(w, "2031-05-12", "07:00");
+  assert.deepEqual(mon.map((o) => o.date), ["2031-05-09", "2031-05-08"]);
+  assert.equal(mon[0].times[0], "09:00");
+  assert.equal(mon[0].times.at(-1), "16:30");
+  assert.equal(mon[0].times.length, 16);
+  // Weekend, any time: Friday first.
+  assert.equal(keyPickupOptions(w, "2031-05-17", "14:00")[0].date, "2031-05-16");
+  // Weekday evening: earlier that day (up to 4:30), then the day before.
+  assert.deepEqual(keyPickupOptions(w, "2031-05-13", "19:00").map((o) => o.date), ["2031-05-13", "2031-05-12"]);
+  // In WAW hours: no choice needed.
+  assert.deepEqual(keyPickupOptions(w, "2031-05-13", "10:00"), []);
+  // Times already past are dropped.
+  assert.equal(keyPickupOptions(w, "2031-05-12", "07:00", "2031-05-09T15:10")[0].times[0], "15:30");
+
+  // Public holidays: Sat 26 Dec 2026 pick-up skips Christmas Day, Thu 24 Dec is the key day.
+  assert.equal(wawWindow(w, "2026-12-25"), null);
+  assert.equal(keyCollection(w, "2026-12-26", "11:00")?.date, "2026-12-24");
+  assert.equal(keyCollection(w, "2026-12-29", "07:00")?.date, "2026-12-24", "Boxing Day substitute Mon 28 Dec is closed too");
+
+  const p = { startDate: "2031-05-12", pickupTime: "07:00" };
+  assert.deepEqual(checkKeyPickup(w, p, "", { required: true }), { ok: false, message: "Choose when you'll collect the key from WAW" });
+  assert.deepEqual(checkKeyPickup(w, p, "", { required: false }), { ok: true, value: null }, "staff may leave it");
+  assert.deepEqual(checkKeyPickup(w, p, "2031-05-09T14:00", { required: true }), { ok: true, value: "2031-05-09T14:00" });
+  assert.equal(checkKeyPickup(w, p, "2031-05-09T17:00", { required: true }).ok, false, "after closing");
+  assert.equal(checkKeyPickup(w, p, "2031-05-10T10:00", { required: true }).ok, false, "Saturday");
+  assert.deepEqual(checkKeyPickup(w, { startDate: "2031-05-13", pickupTime: "10:00" }, "2031-05-09T14:00", { required: true }), { ok: true, value: null }, "not needed in hours");
+  assert.equal(keyPickupText("2031-05-09T14:00"), "Fri 9 May at 2:00 pm");
 });
 
 // ── Confirmation email + PDF ────────────────────────────────
+
+test("confirmation email says when to get the key if WAW is closed at the pick-up time", async () => {
+  const { renderBookingConfirmation } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const plain = renderBookingConfirmation(sampleBooking, "https://example.com/manage/t");
+  assert.ok(!plain.text.includes("Get the key"));
+  const early = renderBookingConfirmation({ ...sampleBooking, keyText: "Fri 9 May, 9:00 am to 5:00 pm" }, "https://example.com/manage/t");
+  assert.match(early.text, /Get the key/);
+  assert.match(early.html, /Fri 9 May, 9:00 am to 5:00 pm/);
+});
 
 test("confirmation email is short: pickup essentials, manage link, contact form, no driver details", async () => {
   const { renderBookingConfirmation } = await import("@/lib/email");

@@ -17,10 +17,11 @@ import {
   type BookingInput,
 } from "@/lib/validation/booking";
 import TimeSelect from "./TimeSelect";
-import { pickupWindow, hireWindowError, type HireWindows } from "@/lib/hours";
+import { pickupWindow, hireWindowError, checkKeyPickup, type HireWindows } from "@/lib/hours";
+import KeyPickupPicker from "./KeyPickupPicker";
 import type { StaffSource } from "@/lib/validation/booking";
 import { normaliseCustomerCode, rateFor, type Category } from "@/lib/category";
-import { daysInclusive } from "@/lib/time";
+import { daysInclusive, fmtWallTime, nowInMelbourne } from "@/lib/time";
 
 function SectionHeader({ title }: { title: string }) {
   return <h2 className="wiz-h2" style={{ marginBottom: 18 }}>{title}</h2>;
@@ -74,7 +75,7 @@ const FIELD_ORDER = [
   "driverName", "driverMobile", "licenceState", "licenceNumber", "licenceExpiry", "driverAddress", "ageConfirmed",
   "additionalDrivers",
   ...Array.from({ length: MAX_ADDITIONAL_DRIVERS }, (_, i) => DRIVER_KEYS.map((k) => `additionalDrivers.${i}.${k}`)).flat(),
-  "pickupTime", "returnTime", "destination", "conditionsAccepted",
+  "pickupTime", "returnTime", "keyPickup", "destination", "conditionsAccepted",
 ];
 
 export default function Step2Details({
@@ -125,6 +126,8 @@ export default function Step2Details({
   const [pickupTime, setPickupTime] = useState(pick ? within("09:00", pick.from, pick.to) : "");
   const [returnTime, setReturnTime] = useState(within("17:00", windows.returnFrom, windows.returnTo));
   const [destination, setDestination] = useState("");
+  // Out-of-hours pick-up: when the hirer will collect the key from WAW ("YYYY-MM-DDTHH:MM").
+  const [keyPickup, setKeyPickup] = useState("");
 
   const [conditionsAccepted, setConditionsAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -192,7 +195,7 @@ export default function Step2Details({
   function buildPayload(): BookingInput {
     const licenceExpiry = expiryOf(licenceDay, licenceMonth, licenceYear);
     return {
-      startDate, endDate, pickupTime, returnTime, zoneId, destination,
+      startDate, endDate, pickupTime, returnTime, keyPickup, zoneId, destination,
       organisation, customerCode, contactName, contactMobile, contactEmail, contactAddress,
       driverName, driverMobile, driverAddress,
       licenceNumber, licenceState: licenceState as BookingInput["licenceState"], licenceExpiry,
@@ -225,11 +228,19 @@ export default function Step2Details({
       setFormError("Please check the highlighted fields.");
       return;
     }
-    const outside = hireWindowError(payload, windows);
+    const outside = hireWindowError(payload, windows, staffMode ? undefined : nowInMelbourne());
     if (outside) {
       showErrors({ [outside.field === "startDate" ? "pickupTime" : outside.field]: outside.message });
       setFormError("Please check the highlighted fields.");
       return;
+    }
+    if (!paper) {
+      const keyCheck = checkKeyPickup(windows, payload, keyPickup, { required: !staffMode, now: staffMode ? undefined : nowInMelbourne() });
+      if (!keyCheck.ok) {
+        showErrors({ keyPickup: keyCheck.message });
+        setFormError("Please check the highlighted fields.");
+        return;
+      }
     }
     setErrors({});
     setSubmitting(true);
@@ -462,13 +473,15 @@ export default function Step2Details({
           <div style={grid2}>
             <Field id="pickupTime" label={`Pick-up time, ${fmtDateLong(startDate)}`} required error={errors.pickupTime}>
               <TimeSelect id="pickupTime" value={pickupTime} onChange={setPickupTime} invalid={!!errors.pickupTime}
-                from={pick?.from} to={pick?.to} placeholder={pick ? "Select time" : "No pick-up this day"} />
+                from={pick?.from} to={pick?.to} placeholder="Select time" />
             </Field>
             <Field id="returnTime" label={`Drop-off time, ${fmtDateLong(endDate)}`} required error={errors.returnTime}>
               <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} invalid={!!errors.returnTime}
                 from={windows.returnFrom} to={windows.returnTo} />
             </Field>
           </div>
+          {!paper && <KeyPickupPicker windows={windows} startDate={startDate} pickupTime={pickupTime} value={keyPickup}
+            onChange={setKeyPickup} error={errors.keyPickup} staffMode={staffMode} />}
           <Field id="destination" label="Destination" required error={errors.destination}>
             <input id="destination" className="form-input form-input-lg" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Town or venue" aria-invalid={!!errors.destination || undefined} />
           </Field>

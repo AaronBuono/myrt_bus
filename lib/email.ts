@@ -217,6 +217,7 @@ export interface BookingEmailData {
   organisation: string | null;
   drivers: BookingEmailDriver[];  // main driver first
   pickupText: string;   // "Sat 3 Oct 2026, 10:00 am"
+  keyText?: string | null;  // "Fri 2 Oct, 9:00 am to 5:00 pm" when WAW is closed at the pick-up time
   returnText: string;
   hireDays: number;
   destination: string;
@@ -263,6 +264,7 @@ export function rateText(d: Pick<BookingEmailData, "category" | "customerCode">,
 function tripRows(d: BookingEmailData): Rows {
   return [
     ["Reference", d.reference],
+    ...(d.keyText ? [["Get the key", d.keyText] as [string, string]] : []),
     ["Pick up", d.pickupText],
     ["Drop off", d.returnText],
     ["Hire length", plural(d.hireDays, "day")],
@@ -316,6 +318,7 @@ function locationBlock(d: BookingEmailData): { html: string; text: string } {
 function pickupRows(d: BookingEmailData): Rows {
   return [
     ["Reference", d.reference],
+    ...(d.keyText ? [["Get the key", `${d.keyText} (WAW is closed at your pick-up time)`] as [string, string]] : []),
     ["Pick up", d.pickupText],
     ["Drop off", d.returnText],
     ["Destination", d.destination],
@@ -653,7 +656,7 @@ export function renderStaffNotice(
         return {
           subject: `Dropped off ${d.reference}: ${d.contactName}`,
           heading: "Bus dropped off",
-          note: `${how}${facts ? ` ${facts}.` : ""}${e.how === "hirer" || e.how === "auto" ? " WAW still need to tick the keys back once they're in the lockbox." : ""}`,
+          note: `${how}${facts ? ` ${facts}.` : ""}${e.how === "hirer" || e.how === "auto" ? " WAW still need to tick the keys back once they're back through the key slot." : ""}`,
         };
       }
     }

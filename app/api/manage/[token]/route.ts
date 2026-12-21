@@ -6,12 +6,12 @@ import {
   modifyBookingDates,
   getHireWindows,
 } from "@/lib/queries/booking";
-import { hireWindowError } from "@/lib/hours";
+import { hireWindowError, checkKeyPickup } from "@/lib/hours";
 import { periodSchema, fieldErrors, startsTooFarAhead } from "@/lib/validation/booking";
 import { hashToken, looksLikeToken } from "@/lib/tokens";
 import { isOverlapViolation } from "@/lib/reference";
 import { rateLimit, clientKey } from "@/lib/rate-limit";
-import { melbourneToUtc } from "@/lib/time";
+import { melbourneToUtc, nowInMelbourne } from "@/lib/time";
 import { sendConfirmationFor, notifyCancelled, notifyStaff } from "@/lib/notifications";
 
 const LINK_EXPIRED =
@@ -72,12 +72,18 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
       if (startsTooFarAhead(p.startDate)) {
         return NextResponse.json({ error: "Bookings can be made up to 12 months ahead." }, { status: 400 });
       }
-      const outside = hireWindowError(p, await getHireWindows());
+      const windows = await getHireWindows();
+      const now = nowInMelbourne();
+      const outside = hireWindowError(p, windows, now);
       if (outside) {
         return NextResponse.json({ error: outside.message, fieldErrors: { [outside.field]: outside.message } }, { status: 400 });
       }
+      const keyCheck = checkKeyPickup(windows, p, p.keyPickup, { required: true, now });
+      if (!keyCheck.ok) {
+        return NextResponse.json({ error: keyCheck.message, fieldErrors: { keyPickup: keyCheck.message } }, { status: 400 });
+      }
 
-      const result = await modifyBookingDates(booking.id, p, "customer");
+      const result = await modifyBookingDates(booking.id, { ...p, keyPickup: keyCheck.value }, "customer");
       if (!result.ok) return NextResponse.json({ error: LINK_EXPIRED }, { status: 404 });
 
       after(() => Promise.all([

@@ -7,8 +7,9 @@ import type { ManageableBooking } from "@/lib/queries/booking";
 import DateRangePicker from "@/components/booking/DateRangePicker";
 import TimeSelect from "@/components/booking/TimeSelect";
 import { periodSchema, fieldErrors } from "@/lib/validation/booking";
-import { closedWeekdays, pickupWindow, hireWindowError, type HireWindows } from "@/lib/hours";
-import { fmtDateTime, fmtIsoDateLong, fmtWallTime, daysInclusive } from "@/lib/time";
+import { pickupWindow, hireWindowError, checkKeyPickup, type HireWindows } from "@/lib/hours";
+import KeyPickupPicker from "@/components/booking/KeyPickupPicker";
+import { fmtDateTime, fmtIsoDateLong, fmtWallTime, daysInclusive, nowInMelbourne } from "@/lib/time";
 
 type View = "overview" | "change" | "confirm-cancel" | "cancelled" | "changed";
 
@@ -42,6 +43,7 @@ export default function ManageBooking({ token, booking, unavailableDates, window
   });
   const [pickupTime, setPickupTime] = useState(booking.pickupTime);
   const [returnTime, setReturnTime] = useState(booking.returnTime);
+  const [keyPickup, setKeyPickup] = useState("");
   const [newRef, setNewRef] = useState<string | null>(null);
 
   const sorted = [...selectedDates].sort();
@@ -85,12 +87,17 @@ export default function ManageBooking({ token, booking, unavailableDates, window
       setError(Object.values(fieldErrors(parsed.error))[0] ?? "Please check the new dates and times.");
       return;
     }
-    const outside = hireWindowError(payload, windows);
+    const outside = hireWindowError(payload, windows, nowInMelbourne());
     if (outside) {
       setError(outside.message);
       return;
     }
-    const data = await post({ action: "modify", ...payload });
+    const keyCheck = checkKeyPickup(windows, payload, keyPickup, { required: true, now: nowInMelbourne() });
+    if (!keyCheck.ok) {
+      setError(keyCheck.message);
+      return;
+    }
+    const data = await post({ action: "modify", ...payload, keyPickup });
     if (data) {
       setNewRef(data.reference);
       setView("changed");
@@ -191,7 +198,7 @@ export default function ManageBooking({ token, booking, unavailableDates, window
               Your current reference and this link will stop working.
             </p>
           </div>
-          <DateRangePicker unavailableDates={unavailableDates} selectedDates={selectedDates} setSelectedDates={setSelectedDates} closedWeekdays={closedWeekdays(windows)} />
+          <DateRangePicker unavailableDates={unavailableDates} selectedDates={selectedDates} setSelectedDates={setSelectedDates} />
           <div className="card">
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16 }}>
               <div>
@@ -202,6 +209,9 @@ export default function ManageBooking({ token, booking, unavailableDates, window
                 <label htmlFor="returnTime" className="field-label">Drop-off time{endDate ? `, ${fmtIsoDateLong(endDate)}` : ""}</label>
                 <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} from={windows.returnFrom} to={windows.returnTo} />
               </div>
+            </div>
+            <div style={{ marginTop: 16 }}>
+              <KeyPickupPicker windows={windows} startDate={startDate ?? ""} pickupTime={pickupTime} value={keyPickup} onChange={setKeyPickup} />
             </div>
             {days > 0 && (
               <p style={{ color: "var(--d-ink-2)", marginTop: 16 }}>

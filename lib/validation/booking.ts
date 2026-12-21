@@ -103,6 +103,8 @@ const periodFields = {
   endDate: isoDate("Drop-off date"),
   pickupTime: time("Pick-up time"),
   returnTime: time("Drop-off time"),
+  /** "YYYY-MM-DDTHH:MM" (Melbourne): when the hirer collects the key, if WAW is closed at the pick-up. Checked against opening hours on the server. */
+  keyPickup: z.string().trim().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/, "Choose when you'll collect the key").optional().or(z.literal("")),
 };
 
 type Period = { startDate: string; endDate: string; pickupTime: string; returnTime: string };
