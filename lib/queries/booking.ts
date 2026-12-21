@@ -4,7 +4,7 @@ import { createManageToken } from "@/lib/tokens";
 import { melbourneToUtc, daysInclusive, fmtDateTime, fmtIsoDateShort, isoDate } from "@/lib/time";
 import { formatAuMobile, maskLicence } from "@/lib/validation/booking";
 import type { BookingData, StaffSource } from "@/lib/validation/booking";
-import { hoursLines, type HireWindows } from "@/lib/hours";
+import { hoursLines, keyCollection, keyCollectionText, type HireWindows } from "@/lib/hours";
 import { actorId, actorLabel, type AuditActor } from "@/lib/audit";
 import { helpAddress, type BookingEmailData } from "@/lib/email";
 import { normaliseCustomerCode, rateFor, type Category } from "@/lib/category";
@@ -407,7 +407,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
   const [rows, loc, hours] = await Promise.all([
     sql`
       SELECT b.id, b.reference, b.contact_person, b.contact_phone, b.booker_email, b.contact_address, b.organisation_name,
-             b.pickup_at, b.return_at, b.start_date, b.end_date, b.destination, b.zone_name, b.rate_per_day, b.amount_due,
+             b.pickup_at, b.return_at, b.start_date, b.end_date, to_char(b.pickup_time, 'HH24:MI') AS pickup_hm, b.destination, b.zone_name, b.rate_per_day, b.amount_due,
              b.category, b.customer_code, b.is_invoiced_org, b.source, b.conditions_accepted_at, ob.reference AS replaces_reference,
              -- Staff booking for a hirer with no email: the confirmation goes to the staff member.
              -- Only PII roles (admin, lions_staff) may see home addresses, as in canSeePii().
@@ -439,6 +439,14 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
   if (!r) return null;
   const showAddresses = !r.hide_addresses;
   const drivers = (typeof r.drivers === "string" ? JSON.parse(r.drivers) : r.drivers) as Array<Record<string, string | null>>;
+  const hoursRows = hours.map((h) => ({
+    dayOfWeek: Number(h.day_of_week),
+    isOpen: h.is_open as boolean,
+    openingTime: h.opening_time as string | null,
+    closingTime: h.closing_time as string | null,
+  }));
+  // Pick-up while WAW is closed: say when to get the key beforehand.
+  const key = r.pickup_hm ? keyCollection({ hours: hoursRows, returnFrom: "00:00", returnTo: "23:59" }, isoDate(r.start_date), r.pickup_hm as string) : null;
 
   return {
     bookingId: r.id as string,
@@ -456,6 +464,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
       licenceExpiry: d.licenceExpiry ? fmtIsoDateShort(d.licenceExpiry) : "Not recorded",
     })),
     pickupText: fmtDateTime(r.pickup_at),
+    keyText: key?.early ? keyCollectionText(key) : null,
     returnText: fmtDateTime(r.return_at),
     hireDays: daysInclusive(isoDate(r.start_date), isoDate(r.end_date)),
     destination: r.destination as string,
@@ -472,14 +481,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
           name: loc[0].bank_name as string,
           address: loc[0].street_address as string,
           phone: (loc[0].phone as string) ?? "",
-          hoursText: hoursLines(
-            hours.map((h) => ({
-              dayOfWeek: Number(h.day_of_week),
-              isOpen: h.is_open as boolean,
-              openingTime: h.opening_time as string | null,
-              closingTime: h.closing_time as string | null,
-            })),
-          ).map((l) => `${l.days}, ${l.text}`).join("; "),
+          hoursText: hoursLines(hoursRows).map((l) => `${l.days}, ${l.text}`).join("; "),
         }
       : null,
     conditions: r.conditions_content

@@ -198,6 +198,7 @@ export async function renderBookingPdf(
       ["Where", `${loc.name}\n${loc.address}`],
       ...(loc.phone ? [["Phone", loc.phone] as [string, string]] : []),
       ["Opening hours", loc.hoursText.replace(/; /g, "\n")],
+      ...(d.keyText ? [["Get the key", `${d.keyText}\nWAW is closed at your pick-up time`] as [string, string]] : []),
       ["Bus parked at", `${BUS_PARKING.name}\n${BUS_PARKING.address}`],
       ["Drop-off", RETURN_INSTRUCTION],
     ]);

@@ -4,7 +4,7 @@ import { lookupCustomerCode, getPricingSnapshot, getCurrentConditions, createBoo
 import { hireWindowError } from "@/lib/hours";
 import { startsTooFarAhead, type BookingData, type StaffSource } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
-import { melbourneToUtc } from "@/lib/time";
+import { melbourneToUtc, nowInMelbourne } from "@/lib/time";
 import { sendConfirmationFor, notifyStaff } from "@/lib/notifications";
 
 /**
@@ -37,7 +37,8 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
       return NextResponse.json({ error: message, fieldErrors: { customerCode: message } }, { status: 400 });
     }
 
-    const outside = staff?.source === "paper" ? null : hireWindowError(d, windows);
+    // Staff can hand the key over themselves, so only online bookings are held to "can still get the key".
+    const outside = staff?.source === "paper" ? null : hireWindowError(d, windows, staff ? undefined : nowInMelbourne());
     if (outside) {
       return NextResponse.json({ error: outside.message, fieldErrors: { [outside.field]: outside.message } }, { status: 400 });
     }

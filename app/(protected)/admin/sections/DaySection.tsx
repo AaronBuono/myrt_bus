@@ -1,5 +1,7 @@
 import Link from "next/link";
-import { getDayView } from "@/lib/queries/admin";
+import { getDayView, getKeysOut } from "@/lib/queries/admin";
+import { getHireWindows } from "@/lib/queries/booking";
+import { keyCollection, addDaysIso } from "@/lib/hours";
 import { getBlockoutsBetween } from "@/lib/queries/bus";
 import { BLOCKOUT_REASONS, blockoutDates } from "@/lib/bus";
 import StatusBadge from "@/components/admin/StatusBadge";
@@ -32,8 +34,12 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
   );
 }
 
-function BookingCard({ b, mode, showPii, canAct, adminTools, basePath }: {
+type KeyOut = { reference: string; contact: string | null; returnAt: string };
+
+function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, keysOut = [] }: {
   b: Row; mode: "pickup" | "return"; showPii: boolean; canAct: boolean; adminTools: boolean; basePath: string;
+  /** Other hires holding a key now: two keys, so a third handover gets a warning (not a block). */
+  keysOut?: KeyOut[];
 }) {
   const status = b.status as string;
   const cancelled = status === "cancelled";
@@ -56,7 +62,8 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath }: {
             {b.reference as string}
           </Link>
           <p className={`text-lg font-bold ${cancelled ? "line-through" : ""}`}>
-            {mode === "pickup" ? "Pick up" : "Drop off"} {mode === "pickup" ? fmtInstantTime(b.pickup_at) : fmtInstantTime(b.return_at)}
+            {mode === "pickup" ? "Pick up" : "Drop off"}{" "}
+            {mode === "pickup" ? (b.is_key_ahead === true ? fmtDateTime(b.pickup_at) : fmtInstantTime(b.pickup_at)) : fmtInstantTime(b.return_at)}
             {overdue && <span className="ml-2 text-base text-red-700">overdue since {fmtDateTime(b.return_at)}</span>}
           </p>
         </div>
@@ -129,7 +136,7 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath }: {
         )}
       </div>
 
-      {canAct && mode === "pickup" && (status === "confirmed" || autoOutNoHandover) && b.is_pickup_day === true && (
+      {canAct && mode === "pickup" && (status === "confirmed" || autoOutNoHandover) && (b.is_pickup_day === true || b.is_key_ahead === true) && (
         <details className="rounded-lg border border-[#DDE1EA] p-3 open:bg-[#F8F9FC]">
           <summary className="cursor-pointer text-base font-bold text-brand-blue">
             Hand over keys{owing !== null ? `: collect ${fmtAUD(owing)}` : ""}
@@ -138,6 +145,7 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath }: {
             <PickupForm
               bookingId={b.id as string}
               owing={owing}
+              keysOut={keysOut.filter((k) => k.reference !== b.reference).map((k) => ({ reference: k.reference, contact: k.contact, until: fmtDateTime(k.returnAt) }))}
               prevKeys={b.prev_keys_id ? {
                 id: b.prev_keys_id as string, reference: b.prev_keys_reference as string,
                 contact: (b.prev_keys_contact as string | null) ?? null,
@@ -174,10 +182,19 @@ export default async function DaySection({ date, month, showPii, canAct, adminTo
 }) {
   const today = todayInMelbourne();
   const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
-  const [rows, blockouts] = await Promise.all([getDayView(day), getBlockoutsBetween(day, day)]);
+  const [rows, blockouts, windows, keysOut] = await Promise.all([getDayView(day), getBlockoutsBetween(day, day), getHireWindows(), getKeysOut()]);
   const calMonth = isMonth(month) ? month : day.slice(0, 7);
 
   const pickups = rows.filter((b) => b.is_pickup_day === true);
+  // Getting the key early: from its key day (the last WAW opening before an out-of-hours pick-up),
+  // or the day before any pick-up. Handed over today stays listed with its tick.
+  const earlyKeys = rows.filter((b) => {
+    if (b.is_key_ahead !== true || b.status === "cancelled") return false;
+    if (b.status === "picked_up") return true;
+    const start = b.start_day as string;
+    const key = keyCollection(windows, start, b.pickup_hm as string);
+    return addDaysIso(day, 1) === start || (!!key && key.date <= day);
+  });
   const returns = rows.filter(
     (b) =>
       // Due back today, or still out after its return day, or dropped off without the keys ticked
@@ -221,9 +238,19 @@ export default async function DaySection({ date, month, showPii, canAct, adminTo
         <h3 className="text-lg font-bold">Pick-ups ({pickups.length})</h3>
         {pickups.length === 0 && <p className="card text-[15px] text-[#5E6470]">No pick-ups on this day.</p>}
         {pickups.map((b) => (
-          <BookingCard key={`p-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} />
+          <BookingCard key={`p-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} keysOut={keysOut} />
         ))}
       </section>
+
+      {earlyKeys.length > 0 && (
+        <section className="space-y-3">
+          <h3 className="text-lg font-bold">Getting the key early ({earlyKeys.length})</h3>
+          <p className="text-[15px] text-[#5E6470]">These hires start on a later day. The hirer can collect the key now.</p>
+          {earlyKeys.map((b) => (
+            <BookingCard key={`k-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} keysOut={keysOut} />
+          ))}
+        </section>
+      )}
 
       <section className="space-y-3">
         <h3 className="text-lg font-bold">Drop-offs ({returns.length})</h3>

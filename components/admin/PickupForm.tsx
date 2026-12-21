@@ -20,7 +20,13 @@ export type PrevKeys = {
  * `prevKeys` = the hire before this one, when its keys were never ticked back: WAW get a pop-up
  * before handing over, and can mark them back and carry on (it doesn't block).
  */
-export default function PickupForm({ bookingId, owing, prevKeys = null }: { bookingId: string; owing: number | null; prevKeys?: PrevKeys | null }) {
+export type KeyHolder = { reference: string; contact: string | null; until: string };
+
+export default function PickupForm({ bookingId, owing, prevKeys = null, keysOut = [] }: {
+  bookingId: string; owing: number | null; prevKeys?: PrevKeys | null;
+  /** Other hires holding a key now. Two keys: with both out, WAW get a warning (not a block). */
+  keysOut?: KeyHolder[];
+}) {
   const [state, formAction, pending] = useActionState<CounterState, FormData>(recordPickupAction, null);
   const [paid, setPaid] = useState(false);
   const [askPrev, setAskPrev] = useState(false);
@@ -81,6 +87,17 @@ export default function PickupForm({ bookingId, owing, prevKeys = null }: { book
               <button type="button" className="btn-secondary w-full" onClick={() => setAskPrev(false)}>Go back</button>
             </div>
           </div>
+        </div>
+      )}
+      {keysOut.length >= 2 && (
+        <div role="alert" className="rounded-lg border-2 border-amber-400 bg-amber-50 p-3 text-[15px]">
+          <p className="font-bold">Both keys should be out already</p>
+          <ul className="mt-1 list-disc pl-5">
+            {keysOut.map((k) => (
+              <li key={k.reference}><span className="font-mono">{k.reference}</span>{k.contact ? ` (${k.contact})` : ""}, back by {k.until}</li>
+            ))}
+          </ul>
+          <p className="mt-1">If you have a key in hand, one of these was dropped off without being ticked. Tick it back on its day, then carry on.</p>
         </div>
       )}
       <label className="counter-check">

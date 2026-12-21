@@ -7,8 +7,8 @@ import type { ManageableBooking } from "@/lib/queries/booking";
 import DateRangePicker from "@/components/booking/DateRangePicker";
 import TimeSelect from "@/components/booking/TimeSelect";
 import { periodSchema, fieldErrors } from "@/lib/validation/booking";
-import { closedWeekdays, pickupWindow, hireWindowError, type HireWindows } from "@/lib/hours";
-import { fmtDateTime, fmtIsoDateLong, fmtWallTime, daysInclusive } from "@/lib/time";
+import { pickupWindow, hireWindowError, keyCollection, keyCollectionText, type HireWindows } from "@/lib/hours";
+import { fmtDateTime, fmtIsoDateLong, fmtWallTime, daysInclusive, nowInMelbourne } from "@/lib/time";
 
 type View = "overview" | "change" | "confirm-cancel" | "cancelled" | "changed";
 
@@ -49,6 +49,8 @@ export default function ManageBooking({ token, booking, unavailableDates, window
   const endDate = sorted[sorted.length - 1];
   const days = selectedDates.length;
   const pick = startDate ? pickupWindow(windows, startDate) : null;
+  const key = startDate && pickupTime ? keyCollection(windows, startDate, pickupTime) : null;
+  const earlyKey = key?.early ? key : null;
   const newAmount = booking.category === "c" ? 0 : booking.ratePerDay * days;
 
   const contactLine = (
@@ -85,7 +87,7 @@ export default function ManageBooking({ token, booking, unavailableDates, window
       setError(Object.values(fieldErrors(parsed.error))[0] ?? "Please check the new dates and times.");
       return;
     }
-    const outside = hireWindowError(payload, windows);
+    const outside = hireWindowError(payload, windows, nowInMelbourne());
     if (outside) {
       setError(outside.message);
       return;
@@ -191,7 +193,7 @@ export default function ManageBooking({ token, booking, unavailableDates, window
               Your current reference and this link will stop working.
             </p>
           </div>
-          <DateRangePicker unavailableDates={unavailableDates} selectedDates={selectedDates} setSelectedDates={setSelectedDates} closedWeekdays={closedWeekdays(windows)} />
+          <DateRangePicker unavailableDates={unavailableDates} selectedDates={selectedDates} setSelectedDates={setSelectedDates} />
           <div className="card">
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16 }}>
               <div>
@@ -203,6 +205,12 @@ export default function ManageBooking({ token, booking, unavailableDates, window
                 <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} from={windows.returnFrom} to={windows.returnTo} />
               </div>
             </div>
+            {earlyKey && (
+              <p className="wiz-key-early" role="note" style={{ marginTop: 16 }}>
+                WAW is closed at {fmtWallTime(pickupTime)}, so you get the key beforehand:{" "}
+                <strong>{keyCollectionText(earlyKey)}</strong>. Bring the driver&apos;s licence.
+              </p>
+            )}
             {days > 0 && (
               <p style={{ color: "var(--d-ink-2)", marginTop: 16 }}>
                 {days} day{days !== 1 ? "s" : ""}.{" "}

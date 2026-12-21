@@ -13,6 +13,14 @@ export const PHOTO_RETENTION_DAYS = 90;
 
 // A trip link keeps working for 2 days after the booked return, so a late check-out still lands.
 const STAYS_OPEN_AFTER_RETURN = "2 days";
+/** The pick-up check opens this long before the booked pick-up. A key collected days early doesn't
+ *  open it sooner: the previous hirer may still have the bus (AJ, 21 Dec). */
+export const CHECKS_OPEN_BEFORE_PICKUP_MS = 3 * 60 * 60 * 1000;
+
+/** When the hirer can start the pick-up check: 3 hours before the booked pick-up. */
+export function checksOpenAt(pickupAt: string | Date): Date {
+  return new Date(new Date(pickupAt).getTime() - CHECKS_OPEN_BEFORE_PICKUP_MS);
+}
 
 export function isPhotoSlot(v: unknown): v is PhotoSlot {
   return typeof v === "string" && (PHOTO_SLOTS as readonly string[]).includes(v);
@@ -154,7 +162,7 @@ export async function saveTripPhoto(bookingId: string, kind: CheckKind, slot: Ph
 
 export type SubmitCheckResult =
   | { ok: true; closed: boolean; kmUsed: number | null }
-  | { ok: false; error: "already_done" | "missing_photos" | "odometer_lower" | "cancelled" | "not_found"; missing?: PhotoSlot[]; odometerOut?: number };
+  | { ok: false; error: "already_done" | "missing_photos" | "odometer_lower" | "cancelled" | "not_found" | "too_early"; missing?: PhotoSlot[]; odometerOut?: number; opensAt?: string };
 
 /**
  * Records a check-in or check-out in one statement. Check-in writes the driver's reading to
@@ -171,11 +179,14 @@ export async function submitTripCheck(bookingId: string, data: {
   busCleaned?: boolean | null;
   /** False only on the test site (staging, local), so AJ can test without photos. Always true in production. */
   requirePhotos?: boolean;
+  now?: Date;
 }): Promise<SubmitCheckResult> {
   const trip = await loadTrip(bookingId);
   if (!trip) return { ok: false, error: "not_found" };
   if (trip.status === "cancelled") return { ok: false, error: "cancelled" };
   if (trip.checks[data.kind]) return { ok: false, error: "already_done" };
+  const opensAt = checksOpenAt(trip.pickupAt);
+  if ((data.now ?? new Date()) < opensAt) return { ok: false, error: "too_early", opensAt: opensAt.toISOString() };
   const missing = PHOTO_SLOTS.filter((s) => !trip.photos[data.kind].includes(s));
   if (missing.length && data.requirePhotos !== false) return { ok: false, error: "missing_photos", missing };
 

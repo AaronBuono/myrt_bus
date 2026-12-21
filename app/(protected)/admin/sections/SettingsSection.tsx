@@ -90,15 +90,15 @@ export default async function SettingsSection({ part = "general" }: { part?: Set
             <p className="text-xs text-[#5E6470] mt-1">Emails are sent from bookings@, which has no inbox. When someone presses Reply, it goes here. Also shown on the website as the contact email.</p>
           </div>
           <div>
-            <label className="form-label">Bus can be dropped off between</label>
+            <label className="form-label">Bus can be picked up and dropped off between</label>
             <div className="flex items-center gap-2">
-              <input type="time" step={900} name="return_earliest" aria-label="Earliest return time"
+              <input type="time" step={900} name="return_earliest" aria-label="Earliest pick-up or drop-off time"
                 defaultValue={String(settings?.return_earliest ?? "06:00").slice(0, 5)} className="form-input" />
               <span>and</span>
-              <input type="time" step={900} name="return_latest" aria-label="Latest return time"
+              <input type="time" step={900} name="return_latest" aria-label="Latest pick-up or drop-off time"
                 defaultValue={String(settings?.return_latest ?? "23:00").slice(0, 5)} className="form-input" />
             </div>
-            <p className="text-xs text-[#5E6470] mt-1">Drop-off times hirers can choose (key goes through the key slot at WAW). Pick-up times follow Settings → Opening hours.</p>
+            <p className="text-xs text-[#5E6470] mt-1">Any day. If WAW is closed at the pick-up time, the hirer gets the key at WAW's last opening before it (Settings → Opening hours). Keys go back through the key slot.</p>
           </div>
           <div>
             <label className="form-label">Online cancel cutoff (hours before pickup)</label>

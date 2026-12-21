@@ -204,6 +204,10 @@ export async function getDayView(date: string) {
       d.full_name AS driver_name, d.mobile AS driver_mobile,
       d.licence_number, d.licence_state, d.licence_expiry::text AS licence_expiry, d.home_address,
       (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date AS is_pickup_day,
+      -- Starts in the next week and the hirer may come in for the key early (DaySection decides when).
+      (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date > ${date}::date AS is_key_ahead,
+      (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date::text AS start_day,
+      to_char(b.pickup_at AT TIME ZONE 'Australia/Melbourne', 'HH24:MI') AS pickup_hm,
       (b.return_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date AS is_return_day,
       (b.return_at AT TIME ZONE 'Australia/Melbourne')::date < ${date}::date AS is_after_return_day,
       b.return_at < NOW() AS return_time_passed
@@ -222,11 +226,28 @@ export async function getDayView(date: string) {
     WHERE (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date
        OR (b.return_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date
        OR (b.status = 'picked_up' AND (b.return_at AT TIME ZONE 'Australia/Melbourne')::date < ${date}::date)
+       -- Early key collection: a hire starting in the next week, not handed over yet (or handed over today).
+       OR ((b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date BETWEEN ${date}::date + 1 AND ${date}::date + 7
+           AND (b.status = 'confirmed'
+                OR (b.status = 'picked_up' AND (b.keys_collected_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date)))
        -- Dropped off in the last week but keys not ticked back yet: keep it on the list.
        OR (b.status = 'returned' AND b.keys_returned_at IS NULL
            AND (b.return_at AT TIME ZONE 'Australia/Melbourne')::date BETWEEN ${date}::date - 7 AND ${date}::date)
     ORDER BY b.pickup_at ASC
   `) as Row[];
+}
+
+/** Hires holding a key right now (handed over, not ticked back, not dropped off). There are two keys. */
+export async function getKeysOut(): Promise<Array<{ id: string; reference: string; contact: string | null; returnAt: string }>> {
+  const rows = (await sql`
+    SELECT id, reference, contact_person, return_at FROM bookings
+    WHERE status = 'picked_up' AND keys_collected_at IS NOT NULL AND keys_returned_at IS NULL
+    ORDER BY return_at
+  `) as Row[];
+  return rows.map((r) => ({
+    id: r.id as string, reference: r.reference as string,
+    contact: (r.contact_person as string | null) ?? null, returnAt: new Date(r.return_at as string).toISOString(),
+  }));
 }
 
 /** Active and completed bookings whose Melbourne pick-up..return dates touch [from, to] (month calendar). */
