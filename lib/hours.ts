@@ -2,9 +2,12 @@
 // Safe to import from client and server code.
 
 import { fmtWallTime } from "@/lib/time";
+import { isPublicHoliday } from "@/lib/holidays";
 
 export const DAY_NAMES_SHORT = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
 export const DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+const MONTHS_LONG = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 
 export interface HoursRow {
   dayOfWeek: number;
@@ -79,8 +82,9 @@ export function addDaysIso(iso: string, n: number): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** WAW's opening hours on a date, or null when closed that day. */
+/** WAW's opening hours on a date, or null when closed that day (weekly hours, or a public holiday). */
 export function wawWindow(w: HireWindows, iso: string): { from: string; to: string } | null {
+  if (isPublicHoliday(iso)) return null;
   const h = w.hours.find((x) => x.dayOfWeek === weekdayOf(iso));
   if (!h || !h.isOpen || !h.openingTime || !h.closingTime) return null;
   return { from: h.openingTime.slice(0, 5), to: h.closingTime.slice(0, 5) };
@@ -136,7 +140,7 @@ export function hireWindowError(
   if (!key) {
     return { field: "pickupTime", message: "WAW isn't open in the week before this pick-up, so there's nowhere to get the key. Please choose another day." };
   }
-  if (now && key.early && `${key.date}T${key.to}` <= now) {
+  if (now && key.early && keyPickupOptions(w, p.startDate, p.pickupTime, now).length === 0) {
     return {
       field: "pickupTime",
       message: "WAW won't be open again before this pick-up, so you couldn't get the key in time. Please choose a time when WAW is open, or a later day.",
@@ -148,6 +152,77 @@ export function hireWindowError(
 /** "Fri 25 Dec, 9:00 am to 5:00 pm" for an early key collection. */
 export function keyCollectionText(k: KeyCollection): string {
   const [, m, d] = k.date.split("-").map(Number);
-  const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-  return `${DAY_NAMES_SHORT[weekdayOf(k.date)]} ${d} ${months[m - 1]}, ${fmtWallTime(k.from)} to ${fmtWallTime(k.to)}`;
+  return `${DAY_NAMES_SHORT[weekdayOf(k.date)]} ${d} ${MONTHS_SHORT[m - 1]}, ${fmtWallTime(k.from)} to ${fmtWallTime(k.to)}`;
+}
+
+// ── Key pick-up time (out-of-hours hires) ───────────────────
+// AJ 21 Dec: when WAW is closed at the pick-up time, the hirer chooses when they'll come in for
+// the key, from times on WAW's last openings before it (bookings.key_pickup_at).
+
+/** How many WAW opening days before the pick-up the hirer can choose from. */
+export const KEY_PICKUP_DAYS = 2;
+const KEY_SLOT_MINUTES = 30;
+
+const toMin = (t: string) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+const fromMin = (m: number) => `${String(Math.floor(m / 60)).padStart(2, "0")}:${String(m % 60).padStart(2, "0")}`;
+
+/**
+ * The days and times the hirer can collect the key, latest day first, or [] when the key comes at
+ * the pick-up itself. Times run every 30 minutes from opening to half an hour before closing (and
+ * before the pick-up on the same day). `now` (Melbourne "YYYY-MM-DDTHH:MM") drops times already past.
+ */
+export function keyPickupOptions(
+  w: HireWindows, startDate: string, pickupTime: string, now?: string,
+): Array<{ date: string; times: string[] }> {
+  const key = keyCollection(w, startDate, pickupTime);
+  if (!key || !key.early) return [];
+  const out: Array<{ date: string; times: string[] }> = [];
+  for (let i = 0; i <= KEY_LOOKBACK_DAYS && out.length < KEY_PICKUP_DAYS; i++) {
+    const day = addDaysIso(startDate, -i);
+    const win = wawWindow(w, day);
+    if (!win) continue;
+    const last = Math.min(toMin(win.to) - KEY_SLOT_MINUTES, day === startDate ? toMin(pickupTime) - KEY_SLOT_MINUTES : Infinity);
+    const times: string[] = [];
+    for (let m = toMin(win.from); m <= last; m += KEY_SLOT_MINUTES) {
+      const t = fromMin(m);
+      if (!now || `${day}T${t}` > now) times.push(t);
+    }
+    if (times.length) out.push({ date: day, times });
+  }
+  return out;
+}
+
+/**
+ * The key pick-up choice ("YYYY-MM-DDTHH:MM") for a hire, checked against the options.
+ * `required` = online bookings and hirer changes; staff may leave it blank.
+ * Returns the value to store (null when the key comes at the pick-up) or an error message.
+ */
+export function checkKeyPickup(
+  w: HireWindows, p: { startDate: string; pickupTime: string }, keyPickup: string | null | undefined,
+  opts: { required: boolean; now?: string },
+): { ok: true; value: string | null } | { ok: false; message: string } {
+  const options = keyPickupOptions(w, p.startDate, p.pickupTime, opts.now);
+  const key = keyCollection(w, p.startDate, p.pickupTime);
+  if (!key?.early) return { ok: true, value: null };
+  if (!keyPickup) {
+    return opts.required ? { ok: false, message: "Choose when you'll collect the key from WAW" } : { ok: true, value: null };
+  }
+  const [date, time] = keyPickup.split("T");
+  if (!options.some((o) => o.date === date && o.times.includes(time))) {
+    return { ok: false, message: "That key pick-up time isn't available. Please choose another." };
+  }
+  return { ok: true, value: keyPickup };
+}
+
+/** "Fri 18 Dec at 2:00 pm" for a chosen key pick-up ("YYYY-MM-DDTHH:MM", Melbourne). */
+export function keyPickupText(keyPickup: string): string {
+  const [date, time] = keyPickup.split("T");
+  const [, m, d] = date.split("-").map(Number);
+  return `${DAY_NAMES_SHORT[weekdayOf(date)]} ${d} ${MONTHS_SHORT[m - 1]} at ${fmtWallTime(time)}`;
+}
+
+/** "Friday 18 December" for a key pick-up day heading. */
+export function keyDayLabel(date: string): string {
+  const [, m, d] = date.split("-").map(Number);
+  return `${DAY_NAMES[weekdayOf(date)]} ${d} ${MONTHS_LONG[m - 1]}`;
 }

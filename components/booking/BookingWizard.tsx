@@ -19,6 +19,8 @@ export interface BookingResult {
   endDate: string;
   pickupTime: string;
   returnTime: string;
+  /** "YYYY-MM-DDTHH:MM" when WAW is closed at the pick-up time and a key pick-up was chosen. */
+  keyPickup?: string | null;
   destination: string;
   zoneName: string;
   contactEmail: string;

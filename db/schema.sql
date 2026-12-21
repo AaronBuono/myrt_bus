@@ -194,6 +194,8 @@ CREATE TABLE bookings (
   no_smartphone               BOOLEAN           NOT NULL DEFAULT FALSE,
   auto_picked_up_at           TIMESTAMPTZ,
   auto_returned_at            TIMESTAMPTZ,
+  -- Key pick-up (migration 011): when WAW is closed at pickup_at, when the hirer will collect the key
+  key_pickup_at               TIMESTAMPTZ,
   created_at                  TIMESTAMPTZ       NOT NULL DEFAULT NOW(),
 
   CONSTRAINT bookings_period_valid   CHECK (return_at > pickup_at),

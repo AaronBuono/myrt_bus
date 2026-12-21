@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getDayView, getKeysOut } from "@/lib/queries/admin";
 import { getHireWindows } from "@/lib/queries/booking";
-import { keyCollection, addDaysIso } from "@/lib/hours";
+import { keyCollection, addDaysIso, keyPickupText } from "@/lib/hours";
 import { getBlockoutsBetween } from "@/lib/queries/bus";
 import { BLOCKOUT_REASONS, blockoutDates } from "@/lib/bus";
 import StatusBadge from "@/components/admin/StatusBadge";
@@ -72,6 +72,12 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, keysOut =
           <StatusBadge status={status} />
         </div>
       </header>
+
+      {!!b.key_pickup && status === "confirmed" && (
+        <p className="rounded-lg bg-amber-50 px-3 py-2 text-base font-bold text-amber-900">
+          Collecting the key {keyPickupText(b.key_pickup as string)} (WAW is closed at the pick-up time)
+        </p>
+      )}
 
       {!!b.no_smartphone && !cancelled && (
         <p className="text-[15px] text-[#5E6470]">
@@ -192,8 +198,9 @@ export default async function DaySection({ date, month, showPii, canAct, adminTo
     if (b.is_key_ahead !== true || b.status === "cancelled") return false;
     if (b.status === "picked_up") return true;
     const start = b.start_day as string;
-    const key = keyCollection(windows, start, b.pickup_hm as string);
-    return addDaysIso(day, 1) === start || (!!key && key.date <= day);
+    // The hirer's chosen key pick-up day, else the last WAW opening before an out-of-hours pick-up.
+    const keyDay = b.key_pickup ? (b.key_pickup as string).slice(0, 10) : keyCollection(windows, start, b.pickup_hm as string)?.date;
+    return addDaysIso(day, 1) === start || (!!keyDay && keyDay <= day);
   });
   const returns = rows.filter(
     (b) =>

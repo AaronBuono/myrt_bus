@@ -948,6 +948,22 @@ test("early key collection: Today lists hires starting in the next week, and cou
   assert.ok((await getKeysOut()).some((k) => k.reference === b.reference));
 });
 
+test("migration 011: a chosen key pick-up is stored and shown in the email", async () => {
+  const m = readFileSync("db/migrations/011_key_pickup.sql", "utf8");
+  await (pg as PgHandle).exec(m);
+  await (pg as PgHandle).exec(m);
+  const b = await makeBooking({ startDate: "2036-03-10", endDate: "2036-03-10", licenceExpiry: "2038-01-01" });
+  // Monday 10 Mar 2036 moved to a 7 am pick-up; key on Friday 7 Mar at 2 pm.
+  const r = await modifyBookingDates(b.id, { startDate: "2036-03-10", endDate: "2036-03-10", pickupTime: "07:00", returnTime: "18:00", keyPickup: "2036-03-07T14:00" }, "customer");
+  assert.ok(r.ok);
+  const [row] = await sql`SELECT key_pickup_at FROM bookings WHERE id = ${r.ok ? r.bookingId : ""}`;
+  assert.equal(new Date(row.key_pickup_at as string).toISOString(), "2036-03-07T03:00:00.000Z", "2 pm Melbourne (AEDT)");
+  const d = await getBookingEmailData(r.ok ? r.bookingId : "");
+  assert.equal(d?.keyText, "Fri 7 Mar at 2:00 pm");
+  const plain = await getBookingEmailData(b.id);
+  assert.equal(plain?.keyText, null, "10 am pick-up (fixture default) needs no early key");
+});
+
 test("migration 009 allows the inside-the-bus photo and can run twice", async () => {
   const m = readFileSync("db/migrations/009_cabin_photo_paper_licence.sql", "utf8");
   await (pg as PgHandle).exec(m);

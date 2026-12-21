@@ -1,7 +1,7 @@
 import "server-only";
 import { NextResponse, after } from "next/server";
 import { lookupCustomerCode, getPricingSnapshot, getCurrentConditions, createBooking, getHireWindows, getPickupPlace } from "@/lib/queries/booking";
-import { hireWindowError } from "@/lib/hours";
+import { hireWindowError, checkKeyPickup } from "@/lib/hours";
 import { startsTooFarAhead, type BookingData, type StaffSource } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
 import { melbourneToUtc, nowInMelbourne } from "@/lib/time";
@@ -42,6 +42,13 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
     if (outside) {
       return NextResponse.json({ error: outside.message, fieldErrors: { [outside.field]: outside.message } }, { status: 400 });
     }
+    // Out-of-hours pick-up: when the hirer will collect the key. Required online; staff may leave it.
+    const keyCheck = staff?.source === "paper"
+      ? ({ ok: true, value: null } as const)
+      : checkKeyPickup(windows, d, d.keyPickup, { required: !staff, now: staff ? undefined : nowInMelbourne() });
+    if (!keyCheck.ok) {
+      return NextResponse.json({ error: keyCheck.message, fieldErrors: { keyPickup: keyCheck.message } }, { status: 400 });
+    }
 
     const zone = zones.find((z) => z.id === d.zoneId);
     if (!zone) return NextResponse.json({ error: "Please choose a destination zone." }, { status: 400 });
@@ -66,7 +73,7 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
       );
     }
 
-    const created = await createBooking(d, { zone, additionalDayRate, org, conditionsId: conditions.id, staff });
+    const created = await createBooking(d, { zone, additionalDayRate, org, conditionsId: conditions.id, staff, keyPickup: keyCheck.value });
 
     after(() => Promise.all([sendConfirmationFor(created.id, created.token), notifyStaff(created.id, { type: "new" })]));
 
@@ -82,6 +89,7 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
       endDate: d.endDate,
       pickupTime: d.pickupTime,
       returnTime: d.returnTime,
+      keyPickup: keyCheck.value,
       destination: d.destination,
       zoneName: created.zoneName,
       contactEmail: d.contactEmail,

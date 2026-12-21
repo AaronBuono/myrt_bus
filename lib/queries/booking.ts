@@ -4,7 +4,7 @@ import { createManageToken } from "@/lib/tokens";
 import { melbourneToUtc, daysInclusive, fmtDateTime, fmtIsoDateShort, isoDate } from "@/lib/time";
 import { formatAuMobile, maskLicence } from "@/lib/validation/booking";
 import type { BookingData, StaffSource } from "@/lib/validation/booking";
-import { hoursLines, keyCollection, keyCollectionText, type HireWindows } from "@/lib/hours";
+import { hoursLines, keyCollection, keyCollectionText, keyPickupText, type HireWindows } from "@/lib/hours";
 import { actorId, actorLabel, type AuditActor } from "@/lib/audit";
 import { helpAddress, type BookingEmailData } from "@/lib/email";
 import { normaliseCustomerCode, rateFor, type Category } from "@/lib/category";
@@ -118,6 +118,8 @@ export async function createBooking(
     org: CustomerCodeOrg | null;
     conditionsId: string;
     staff?: { userId: string; label: string; source: StaffSource; noSmartphone?: boolean };
+    /** Checked key pick-up ("YYYY-MM-DDTHH:MM", Melbourne) or null: see checkKeyPickup(). */
+    keyPickup?: string | null;
   },
 ): Promise<CreatedBooking> {
   const category: Category = ctx.org?.category ?? "b";
@@ -130,6 +132,7 @@ export async function createBooking(
   const customerCode = ctx.org?.code ?? null;
   const pickupAt = melbourneToUtc(d.startDate, d.pickupTime).toISOString();
   const returnAt = melbourneToUtc(d.endDate, d.returnTime).toISOString();
+  const keyPickupAt = keyPickupUtc(ctx.keyPickup);
   const bookerName = organisationName ?? d.contactName;
   const additionalDrivers = JSON.stringify(d.additionalDrivers.map((a, i) => ({ ...a, position: i + 1 })));
   const source = ctx.staff?.source ?? "online";
@@ -147,7 +150,7 @@ export async function createBooking(
             zone_id, zone_name, rate_per_day, additional_day_rate,
             start_date, end_date, pickup_time, dropoff_time, pickup_at, return_at,
             destination, amount_due, conditions_version_id, conditions_accepted_at, manage_token_hash,
-            source, created_by_user_id, on_behalf, no_smartphone
+            source, created_by_user_id, on_behalf, no_smartphone, key_pickup_at
           ) VALUES (
             ${reference}, ${ctx.org?.id ?? null}::uuid, ${organisationName}::text, ${bookerName}, ${d.contactName}, ${d.contactMobile},
             ${d.contactEmail}, ${d.contactAddress || null}::text, ${category}::booking_category, ${customerCode}::text, ${isInvoicedOrg}, 'confirmed',
@@ -155,7 +158,7 @@ export async function createBooking(
             ${d.startDate}::date, ${d.endDate}::date, ${d.pickupTime}::time, ${d.returnTime}::time,
             ${pickupAt}::timestamptz, ${returnAt}::timestamptz,
             ${d.destination}, ${amountDue}, ${ctx.conditionsId}::uuid, NOW(), ${hash},
-            ${source}, ${ctx.staff?.userId ?? null}::uuid, ${!!ctx.staff}, ${!!ctx.staff?.noSmartphone}
+            ${source}, ${ctx.staff?.userId ?? null}::uuid, ${!!ctx.staff}, ${!!ctx.staff?.noSmartphone}, ${keyPickupAt}::timestamptz
           )
           RETURNING id
         ), drv AS (
@@ -303,9 +306,10 @@ export type ModifyResult =
  */
 export async function modifyBookingDates(
   bookingId: string,
-  p: { startDate: string; endDate: string; pickupTime: string; returnTime: string },
+  p: { startDate: string; endDate: string; pickupTime: string; returnTime: string; keyPickup?: string | null },
   actor: AuditActor,
 ): Promise<ModifyResult> {
+  const keyPickupAt = keyPickupUtc(p.keyPickup);
   const days = daysInclusive(p.startDate, p.endDate);
   const pickupAt = melbourneToUtc(p.startDate, p.pickupTime).toISOString();
   const returnAt = melbourneToUtc(p.endDate, p.returnTime).toISOString();
@@ -332,7 +336,7 @@ export async function modifyBookingDates(
             destination, purpose, passenger_count, amount_due,
             conditions_version_id, conditions_accepted_at, manage_token_hash, replaces_booking_id,
             payment_method, paid_at, paid_recorded_by_user_id,
-            source, created_by_user_id, on_behalf, no_smartphone
+            source, created_by_user_id, on_behalf, no_smartphone, key_pickup_at
           )
           SELECT
             ${reference}, organisation_id, organisation_name, booker_name, contact_person, contact_phone,
@@ -344,7 +348,7 @@ export async function modifyBookingDates(
             CASE WHEN category = 'c' THEN 0 ELSE rate_per_day * ${days} END,
             conditions_version_id, conditions_accepted_at, ${hash}, id,
             payment_method, paid_at, paid_recorded_by_user_id,
-            source, created_by_user_id, on_behalf, no_smartphone
+            source, created_by_user_id, on_behalf, no_smartphone, ${keyPickupAt}::timestamptz
           FROM old
           RETURNING id, reference, replaces_booking_id
         ), drv AS (
@@ -401,13 +405,21 @@ export async function getAdminNotifyEmails(): Promise<string[]> {
   return rows.map((r) => r.email as string);
 }
 
+/** "YYYY-MM-DDTHH:MM" Melbourne → UTC ISO, or null. */
+function keyPickupUtc(v: string | null | undefined): string | null {
+  if (!v) return null;
+  const [date, time] = v.split("T");
+  return melbourneToUtc(date, time).toISOString();
+}
+
 // ── Email data ──────────────────────────────────────────────
 
 export async function getBookingEmailData(bookingId: string): Promise<BookingEmailData | null> {
   const [rows, loc, hours] = await Promise.all([
     sql`
       SELECT b.id, b.reference, b.contact_person, b.contact_phone, b.booker_email, b.contact_address, b.organisation_name,
-             b.pickup_at, b.return_at, b.start_date, b.end_date, to_char(b.pickup_time, 'HH24:MI') AS pickup_hm, b.destination, b.zone_name, b.rate_per_day, b.amount_due,
+             b.pickup_at, b.return_at, b.start_date, b.end_date, to_char(b.pickup_time, 'HH24:MI') AS pickup_hm,
+             to_char(b.key_pickup_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI') AS key_pickup, b.destination, b.zone_name, b.rate_per_day, b.amount_due,
              b.category, b.customer_code, b.is_invoiced_org, b.source, b.conditions_accepted_at, ob.reference AS replaces_reference,
              -- Staff booking for a hirer with no email: the confirmation goes to the staff member.
              -- Only PII roles (admin, lions_staff) may see home addresses, as in canSeePii().
@@ -464,7 +476,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
       licenceExpiry: d.licenceExpiry ? fmtIsoDateShort(d.licenceExpiry) : "Not recorded",
     })),
     pickupText: fmtDateTime(r.pickup_at),
-    keyText: key?.early ? keyCollectionText(key) : null,
+    keyText: r.key_pickup ? keyPickupText(r.key_pickup as string) : key?.early ? keyCollectionText(key) : null,
     returnText: fmtDateTime(r.return_at),
     hireDays: daysInclusive(isoDate(r.start_date), isoDate(r.end_date)),
     destination: r.destination as string,

@@ -276,10 +276,46 @@ test("hire windows: pick-up and drop-off any day in the bus window; the key come
 
   // Online bookings must still be able to get the key.
   const mon7 = { startDate: "2031-05-12", pickupTime: "07:00", returnTime: "18:00" };
-  assert.equal(hireWindowError(mon7, w, "2031-05-09T16:59"), null, "Friday before close: fine");
-  assert.equal(hireWindowError(mon7, w, "2031-05-09T17:00")?.field, "pickupTime", "WAW shut until after the pick-up");
+  assert.equal(hireWindowError(mon7, w, "2031-05-09T16:29"), null, "Friday before the last key time: fine");
+  assert.equal(hireWindowError(mon7, w, "2031-05-09T16:30")?.field, "pickupTime", "no key time left before the pick-up");
   assert.equal(hireWindowError(mon7, w, "2031-05-10T10:00")?.field, "pickupTime");
   assert.equal(hireWindowError({ ...mon7, pickupTime: "10:00" }, w, "2031-05-10T10:00"), null, "in WAW hours on the day: fine");
+});
+
+test("key pick-up: hirer chooses a time on WAW's last two openings; public holidays are closed", async () => {
+  const { keyPickupOptions, checkKeyPickup, keyPickupText, keyCollection, wawWindow } = await import("@/lib/hours");
+  const open = (d: number) => ({ dayOfWeek: d, isOpen: true, openingTime: "09:00", closingTime: "17:00" });
+  const shut = (d: number) => ({ dayOfWeek: d, isOpen: false, openingTime: null, closingTime: null });
+  const w = { hours: [0, 1, 2, 3, 4].map(open).concat([shut(5), shut(6)]), returnFrom: "06:00", returnTo: "23:00" };
+
+  // Monday 12 May 2031, 7 am: Friday then Thursday, 9:00 to 4:30 every half hour.
+  const mon = keyPickupOptions(w, "2031-05-12", "07:00");
+  assert.deepEqual(mon.map((o) => o.date), ["2031-05-09", "2031-05-08"]);
+  assert.equal(mon[0].times[0], "09:00");
+  assert.equal(mon[0].times.at(-1), "16:30");
+  assert.equal(mon[0].times.length, 16);
+  // Weekend, any time: Friday first.
+  assert.equal(keyPickupOptions(w, "2031-05-17", "14:00")[0].date, "2031-05-16");
+  // Weekday evening: earlier that day (up to 4:30), then the day before.
+  assert.deepEqual(keyPickupOptions(w, "2031-05-13", "19:00").map((o) => o.date), ["2031-05-13", "2031-05-12"]);
+  // In WAW hours: no choice needed.
+  assert.deepEqual(keyPickupOptions(w, "2031-05-13", "10:00"), []);
+  // Times already past are dropped.
+  assert.equal(keyPickupOptions(w, "2031-05-12", "07:00", "2031-05-09T15:10")[0].times[0], "15:30");
+
+  // Public holidays: Sat 26 Dec 2026 pick-up skips Christmas Day, Thu 24 Dec is the key day.
+  assert.equal(wawWindow(w, "2026-12-25"), null);
+  assert.equal(keyCollection(w, "2026-12-26", "11:00")?.date, "2026-12-24");
+  assert.equal(keyCollection(w, "2026-12-29", "07:00")?.date, "2026-12-24", "Boxing Day substitute Mon 28 Dec is closed too");
+
+  const p = { startDate: "2031-05-12", pickupTime: "07:00" };
+  assert.deepEqual(checkKeyPickup(w, p, "", { required: true }), { ok: false, message: "Choose when you'll collect the key from WAW" });
+  assert.deepEqual(checkKeyPickup(w, p, "", { required: false }), { ok: true, value: null }, "staff may leave it");
+  assert.deepEqual(checkKeyPickup(w, p, "2031-05-09T14:00", { required: true }), { ok: true, value: "2031-05-09T14:00" });
+  assert.equal(checkKeyPickup(w, p, "2031-05-09T17:00", { required: true }).ok, false, "after closing");
+  assert.equal(checkKeyPickup(w, p, "2031-05-10T10:00", { required: true }).ok, false, "Saturday");
+  assert.deepEqual(checkKeyPickup(w, { startDate: "2031-05-13", pickupTime: "10:00" }, "2031-05-09T14:00", { required: true }), { ok: true, value: null }, "not needed in hours");
+  assert.equal(keyPickupText("2031-05-09T14:00"), "Fri 9 May at 2:00 pm");
 });
 
 // ── Confirmation email + PDF ────────────────────────────────

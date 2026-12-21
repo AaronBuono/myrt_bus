@@ -4,7 +4,7 @@ import type { BookingResult } from "./BookingWizard";
 import { fmtIsoDateLong, fmtWallTime } from "@/lib/time";
 import type { StaffSource } from "@/lib/validation/booking";
 import { BUS_PARKING, RETURN_INSTRUCTION } from "@/lib/site";
-import { keyCollection, keyCollectionText, type HireWindows } from "@/lib/hours";
+import { keyCollection, keyCollectionText, keyPickupText, type HireWindows } from "@/lib/hours";
 
 export default function Step3Confirmed({ result, staffSource, windows }: { result: BookingResult; staffSource?: StaffSource; windows: HireWindows }) {
   const staffMode = !!staffSource;
@@ -26,7 +26,7 @@ export default function Step3Confirmed({ result, staffSource, windows }: { resul
       ? `The confirmation went to ${contactEmail}, with a private link to change or cancel. Give the hirer the reference above.`
       : `A confirmation email has been sent to ${contactEmail}. It has your booking details and a link to change or cancel.`,
     earlyKey
-      ? <>WAW is closed at your pick-up time, so get the key beforehand: <strong>{keyCollectionText(earlyKey)}</strong>, from WAW staff at {place}. Please bring the driver&apos;s licence.</>
+      ? <>WAW is closed at your pick-up time, so {staffMode ? "the hirer gets" : "get"} the key beforehand: <strong>{result.keyPickup ? keyPickupText(result.keyPickup) : keyCollectionText(earlyKey)}</strong>, from WAW staff at {place}. Please bring the driver&apos;s licence.</>
       : <>Pick up the key on <strong>{fmtIsoDateLong(startDate)}</strong> at <strong>{fmtWallTime(pickupTime)}</strong> from WAW staff at {place}. Please bring the driver&apos;s licence.</>,
     <>Collect the bus from <strong>{BUS_PARKING.name}, {BUS_PARKING.address}</strong>{earlyKey ? <> from <strong>{fmtIsoDateLong(startDate)}, {fmtWallTime(pickupTime)}</strong></> : null}.</>,
     `Drop the bus off with a full tank and clean inside. ${RETURN_INSTRUCTION}`,
