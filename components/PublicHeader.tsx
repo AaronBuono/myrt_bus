@@ -9,6 +9,7 @@ const LINKS = [
   { href: "/#prices", label: "Prices" },
   { href: "/#where", label: "Where to go" },
   { href: "/conditions", label: "Conditions" },
+  { href: "/contact", label: "Contact" },
 ];
 
 export default function PublicHeader() {

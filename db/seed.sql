@@ -47,14 +47,14 @@ CREATE TEMP TABLE seed_b (
 INSERT INTO seed_b VALUES
   -- Past, returned
   ('ACB-TSTA2', 'Myrtleford Senior Citizens', 'Margaret Brown', '+61412345678', 'margaret@example.com', '12 Standish St, Myrtleford VIC 3737', 'Local Area',          -20, '09:00', -20, '17:00', 'Wangaratta Performing Arts Centre', 'returned', 'Margaret Brown', '+61412345678', '045123987', 'VIC'),
-  ('ACB-TSTA3', NULL,                         'Tom Rossi',      '+61455000111', 'tom@example.com',      '4 Hawthorn Ln, Porepunkah VIC 3740', 'Melbourne',          -12, '07:30', -11, '19:00', 'MCG',                                'returned', 'Tom Rossi',      '+61455000111', 'NSW8841234', 'NSW'),
+  ('ACB-TSTA3', NULL,                         'Tom Rossi',      '+61455000111', 'tom@example.com',      '4 Hawthorn Ln, Porepunkah VIC 3740', 'Melbourne and beyond',    -12, '07:30', -11, '19:00', 'MCG',                                'returned', 'Tom Rossi',      '+61455000111', 'NSW8841234', 'NSW'),
   ('ACB-TSTA4', 'Alpine Men''s Shed',         'Doug Harris',    '+61434567890', 'doug@example.com',     '88 Great Alpine Rd, Bright VIC 3741', 'Shepparton / Mansfield', -5, '08:00', -5, '18:00', 'Mansfield',                          'returned', 'Kevin Lee',      '+61466777888', 'AB123456', 'NZ'),
   -- Out now
   ('ACB-TSTA5', 'Bright P-12 College',        'Sam Patel',      '+61423456789', 'sam@example.com',      '1 Ireland St, Bright VIC 3741', 'Bendigo / Echuca',          -1, '09:00',   1, '17:00', 'Echuca',                             'picked_up', 'Sam Patel',     '+61423456789', '099887766', 'VIC'),
   -- Upcoming, confirmed
   ('ACB-TSTA6', NULL,                         'Priya Shah',     '+61477123456', 'priya@example.com',    '23 Clyde St, Myrtleford VIC 3737', 'Local Area',              3, '10:00',   3, '15:00', 'Beechworth',                         'confirmed', 'Priya Shah',     '+61477123456', '033445566', 'VIC'),
-  ('ACB-TSTA7', 'Myrtleford Senior Citizens', 'Margaret Brown', '+61412345678', 'margaret@example.com', '12 Standish St, Myrtleford VIC 3737', 'Melbourne',           6, '07:00',   7, '20:00', 'Melbourne Airport',                  'confirmed', 'Bill Brown',     '+61412999000', '012398745', 'VIC'),
-  ('ACB-TSTA8', 'Lions Club of Myrtleford',   'Graham Wilson',  '+61400111222', 'graham@example.com',   '5 Elgin St, Myrtleford VIC 3737', 'Far Destinations',        13, '06:30',  15, '18:00', 'Phillip Island',                     'confirmed', 'Graham Wilson',  '+61400111222', 'QLD7766554', 'QLD'),
+  ('ACB-TSTA7', 'Myrtleford Senior Citizens', 'Margaret Brown', '+61412345678', 'margaret@example.com', '12 Standish St, Myrtleford VIC 3737', 'Melbourne and beyond',     6, '07:00',   7, '20:00', 'Melbourne Airport',                  'confirmed', 'Bill Brown',     '+61412999000', '012398745', 'VIC'),
+  ('ACB-TSTA8', 'Lions Club of Myrtleford',   'Graham Wilson',  '+61400111222', 'graham@example.com',   '5 Elgin St, Myrtleford VIC 3737', 'Melbourne and beyond',         13, '06:30',  15, '18:00', 'Phillip Island',                     'confirmed', 'Graham Wilson',  '+61400111222', 'QLD7766554', 'QLD'),
   ('ACB-TSTA9', 'Myrtleford RSL',             'Pat O''Connor',  '+61400222333', 'pat@example.com',      '9 Duke St, Myrtleford VIC 3737', 'Local Area',               18, '09:30',  18, '16:30', 'Albury',                             'confirmed', 'Pat O''Connor',  '+61400222333', '076543210', 'VIC'),
   -- Cancelled by the customer
   ('ACB-TSTB2', NULL,                         'Jess Taylor',    '+61488222333', 'jess@example.com',     '17 Lewis Ave, Myrtleford VIC 3737', 'Local Area',             3, '09:00',   3, '12:00', 'Wangaratta',                         'cancelled', 'Jess Taylor',    '+61488222333', 'SA4455667', 'SA'),
@@ -82,7 +82,7 @@ BEGIN
   IF oct1 + 8 <= today THEN oct1 := make_date(EXTRACT(year FROM today)::int + 1, 10, 1); END IF;
   dst_sunday := oct1 + ((7 - EXTRACT(isodow FROM oct1)::int) % 7);
   INSERT INTO seed_b VALUES ('ACB-TSTDS', 'Bright P-12 College', 'Sam Patel', '+61423456789', 'sam@example.com',
-    '1 Ireland St, Bright VIC 3741', 'Melbourne Outer', dst_sunday - 1 - today, '10:00', dst_sunday + 1 - today, '10:00',
+    '1 Ireland St, Bright VIC 3741', 'Melbourne and beyond', dst_sunday - 1 - today, '10:00', dst_sunday + 1 - today, '10:00',
     'Geelong (spans daylight saving)', 'confirmed', 'Sam Patel', '+61423456789', '099887766', 'VIC');
 
   FOR r IN SELECT * FROM seed_b ORDER BY (ref = 'ACB-TSTDS') DESC, start_off LOOP

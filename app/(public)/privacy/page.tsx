@@ -2,7 +2,8 @@ export const dynamic = "force-dynamic";
 
 import type { Metadata } from "next";
 import { getHelpEmail } from "@/lib/queries/home";
-import { OPERATOR_NAME, HELP_TEAM } from "@/lib/site";
+import Link from "next/link";
+import { OPERATOR_NAME, HELP_TEAM, CONTACT_PATH } from "@/lib/site";
 import LegalPage from "@/components/LegalPage";
 
 export const metadata: Metadata = { title: "Privacy" };
@@ -13,7 +14,6 @@ export default async function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy"
-      helpEmail={email}
       intro={<p>This explains what personal information the {OPERATOR_NAME} collects when you book the Alpine Community Bus, how we use it, who it is shared with, and how to ask about it.</p>}
     >
       <h2>What we collect</h2>
@@ -23,6 +23,7 @@ export default async function PrivacyPage() {
         <li>Your trip: dates, times and destination.</li>
         <li>When you pick up and drop off the bus: odometer readings and photos of the bus.</li>
         <li>Whether you have paid.</li>
+        <li>If you use our contact form: your name, email, phone number (if given) and your message. It is emailed to the team so we can reply, and kept only as long as we need it to answer you.</li>
       </ul>
 
       <h2>Why we collect it</h2>
@@ -41,7 +42,7 @@ export default async function PrivacyPage() {
       <p>The photos you take when you pick up and drop off the bus are the record of its condition, fuel and kilometres. If there is a question about damage, fuel or cleaning, the club will use these photos to decide what happened.</p>
 
       <h2>Seeing or correcting your details</h2>
-      <p>Please contact {HELP_TEAM} at <a href={`mailto:${email}`}>{email}</a> to ask what we hold about you, to correct it, or to raise a privacy concern. If you are not happy with our answer, you can contact the Office of the Australian Information Commissioner at oaic.gov.au.</p>
+      <p>Please <Link href={CONTACT_PATH}>send {HELP_TEAM} a message</Link>, or email <a href={`mailto:${email}`}>{email}</a>, to ask what we hold about you, to correct it, or to raise a privacy concern. If you are not happy with our answer, you can contact the Office of the Australian Information Commissioner at oaic.gov.au.</p>
     </LegalPage>
   );
 }
