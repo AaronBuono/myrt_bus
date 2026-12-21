@@ -107,7 +107,7 @@ export async function getBookingDetail(id: string) {
       b.zone_name, b.rate_per_day, b.additional_day_rate,
       b.start_date::text AS start_date, b.end_date::text AS end_date,
       to_char(b.pickup_time, 'HH24:MI') AS pickup_time, to_char(b.dropoff_time, 'HH24:MI') AS dropoff_time,
-      b.pickup_at, b.return_at,
+      b.pickup_at, b.return_at, b.key_pickup_at,
       b.destination, b.purpose, b.passenger_count,
       b.amount_due, b.payment_method::text AS payment_method, b.paid_at, pd.display_name AS paid_recorded_by,
       b.conditions_accepted_at, c.version AS conditions_version,
@@ -208,6 +208,7 @@ export async function getDayView(date: string) {
       (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date > ${date}::date AS is_key_ahead,
       (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date::text AS start_day,
       to_char(b.pickup_at AT TIME ZONE 'Australia/Melbourne', 'HH24:MI') AS pickup_hm,
+      to_char(b.key_pickup_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI') AS key_pickup,
       (b.return_at AT TIME ZONE 'Australia/Melbourne')::date = ${date}::date AS is_return_day,
       (b.return_at AT TIME ZONE 'Australia/Melbourne')::date < ${date}::date AS is_after_return_day,
       b.return_at < NOW() AS return_time_passed

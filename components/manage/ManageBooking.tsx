@@ -6,7 +6,8 @@ import type { ManageableBooking } from "@/lib/queries/booking";
 import DateRangePicker from "@/components/booking/DateRangePicker";
 import TimeSelect from "@/components/booking/TimeSelect";
 import { periodSchema, fieldErrors } from "@/lib/validation/booking";
-import { pickupWindow, hireWindowError, keyCollection, keyCollectionText, type HireWindows } from "@/lib/hours";
+import { pickupWindow, hireWindowError, checkKeyPickup, type HireWindows } from "@/lib/hours";
+import KeyPickupPicker from "@/components/booking/KeyPickupPicker";
 import { fmtDateTime, fmtIsoDateLong, fmtWallTime, daysInclusive, nowInMelbourne } from "@/lib/time";
 
 type View = "overview" | "change" | "confirm-cancel" | "cancelled" | "changed";
@@ -42,6 +43,7 @@ export default function ManageBooking({ token, booking, unavailableDates, window
   });
   const [pickupTime, setPickupTime] = useState(booking.pickupTime);
   const [returnTime, setReturnTime] = useState(booking.returnTime);
+  const [keyPickup, setKeyPickup] = useState("");
   const [newRef, setNewRef] = useState<string | null>(null);
 
   const sorted = [...selectedDates].sort();
@@ -49,8 +51,6 @@ export default function ManageBooking({ token, booking, unavailableDates, window
   const endDate = sorted[sorted.length - 1];
   const days = selectedDates.length;
   const pick = startDate ? pickupWindow(windows, startDate) : null;
-  const key = startDate && pickupTime ? keyCollection(windows, startDate, pickupTime) : null;
-  const earlyKey = key?.early ? key : null;
   const newAmount = booking.category === "c" ? 0 : booking.ratePerDay * days;
 
   const contactLine = contactEmail ? (
@@ -94,7 +94,12 @@ export default function ManageBooking({ token, booking, unavailableDates, window
       setError(outside.message);
       return;
     }
-    const data = await post({ action: "modify", ...payload });
+    const keyCheck = checkKeyPickup(windows, payload, keyPickup, { required: true, now: nowInMelbourne() });
+    if (!keyCheck.ok) {
+      setError(keyCheck.message);
+      return;
+    }
+    const data = await post({ action: "modify", ...payload, keyPickup });
     if (data) {
       setNewRef(data.reference);
       setView("changed");
@@ -207,12 +212,9 @@ export default function ManageBooking({ token, booking, unavailableDates, window
                 <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} from={windows.returnFrom} to={windows.returnTo} />
               </div>
             </div>
-            {earlyKey && (
-              <p className="wiz-key-early" role="note" style={{ marginTop: 16 }}>
-                WAW is closed at {fmtWallTime(pickupTime)}, so you get the key beforehand:{" "}
-                <strong>{keyCollectionText(earlyKey)}</strong>. Bring the driver&apos;s licence.
-              </p>
-            )}
+            <div style={{ marginTop: 16 }}>
+              <KeyPickupPicker windows={windows} startDate={startDate ?? ""} pickupTime={pickupTime} value={keyPickup} onChange={setKeyPickup} />
+            </div>
             {days > 0 && (
               <p style={{ color: "var(--d-ink-2)", marginTop: 16 }}>
                 {days} day{days !== 1 ? "s" : ""}.{" "}
