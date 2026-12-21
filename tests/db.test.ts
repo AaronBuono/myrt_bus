@@ -1064,3 +1064,18 @@ test("customer code validation: blank is fine, junk is refused", () => {
   assert.ok(!ok("A"));
   assert.ok(!ok("bad code!"));
 });
+
+test("pricing: four zones, the last is Melbourne and beyond at $150 / $175, and retired zones are hidden", async () => {
+  const { zones } = await getPricingSnapshot();
+  assert.deepEqual(zones.map((z) => z.zoneName), ["Local Area", "Shepparton / Mansfield", "Bendigo / Echuca", "Melbourne and beyond"]);
+  const far = zones[3];
+  assert.equal(far.rateA, 150);
+  assert.equal(far.rateB, 175);
+
+  const [old] = await sql`
+    INSERT INTO pricing_zones (zone_name, rate_a, rate_b, display_order, is_active)
+    VALUES ('Retired zone', 1, 1, 9, FALSE) RETURNING id`;
+  const after = await getPricingSnapshot();
+  assert.ok(!after.zones.some((z) => z.id === old.id), "a retired zone can't be chosen for a new booking");
+  await sql`DELETE FROM pricing_zones WHERE id = ${old.id}`;
+});

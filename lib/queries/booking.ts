@@ -61,7 +61,7 @@ export type CustomerCodeOrg = NonNullable<Awaited<ReturnType<typeof lookupCustom
 export async function getPricingSnapshot() {
   const [zones, settings] = await Promise.all([
     sql`SELECT id, zone_name, examples, rate_a, rate_b, display_order
-        FROM pricing_zones ORDER BY display_order ASC` as Promise<Row[]>,
+        FROM pricing_zones WHERE is_active ORDER BY display_order ASC` as Promise<Row[]>,
 
     sql`SELECT additional_day_rate FROM system_settings LIMIT 1` as Promise<Row[]>,
   ]);

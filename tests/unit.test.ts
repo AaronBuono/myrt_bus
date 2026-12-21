@@ -330,13 +330,13 @@ test("confirmation email says when to get the key if WAW is closed at the pick-u
   assert.match(early.html, /Fri 9 May, 9:00 am to 5:00 pm/);
 });
 
-test("confirmation email is short: pickup essentials, manage link, help address, no driver details", async () => {
+test("confirmation email is short: pickup essentials, manage link, contact form, no driver details", async () => {
   const { renderBookingConfirmation } = await import("@/lib/email");
   const { sampleBooking } = await import("./email-fixture.ts");
   const d = { ...sampleBooking, destination: "Bright <b>& back</b>" };
   const { subject, html, text } = renderBookingConfirmation(d, "https://example.com/manage/t");
   assert.equal(subject, "Booking confirmed: ACB-7KQ3MX");
-  for (const s of ["ACB-7KQ3MX", "Fri 18 Dec 2026, 9:30 am", "Sat 19 Dec 2026, 4:00 pm", "$176.00", "WAW Credit Union", "attached PDF", "alpinecommunitybus@gmail.com"]) {
+  for (const s of ["ACB-7KQ3MX", "Fri 18 Dec 2026, 9:30 am", "Sat 19 Dec 2026, 4:00 pm", "$176.00", "WAW Credit Union", "attached PDF", "/contact"]) {
     assert.ok(text.includes(s), `text has ${s}`);
     assert.ok(html.includes(s), `html has ${s}`);
   }
@@ -371,7 +371,7 @@ test("hirer emails: navy buttons, no amber, no phone numbers", async () => {
   const conf = renderBookingConfirmation(sampleBooking, "https://example.com/manage/t");
   const trip = renderTripLink(sampleBooking, "https://example.com/trip/t");
   const canc = renderBookingCancelled(sampleBooking, "staff");
-  assert.match(canc.text, /Questions\? Please contact the Alpine Community Bus team at /);
+  assert.match(canc.text, /Questions\? Send the Alpine Community Bus team a message: /);
   for (const e of [conf, trip, canc]) {
     assert.ok(!/C97B0A/i.test(e.html), "no amber");
     assert.ok(!/\b0\d[\d ]{7,}\b/.test(e.text), "no phone number");
@@ -509,7 +509,7 @@ test("month calendar marks every day a booking has the bus out", () => {
   assert.equal(map.get("2026-12-09"), undefined);
 });
 
-test("trip link email: one link, the reference for the QR, help by email, no phone number", async () => {
+test("trip link email: one link, the reference for the QR, help by contact form, no phone number", async () => {
   const { renderTripLink } = await import("@/lib/email");
   const { sampleBooking } = await import("./email-fixture.ts");
   const url = "https://example.test/trip/abc";
@@ -517,7 +517,7 @@ test("trip link email: one link, the reference for the QR, help by email, no pho
   assert.match(e.subject, new RegExp(sampleBooking.reference));
   assert.ok(e.html.includes(url) && e.text.includes(url));
   assert.ok(e.text.includes(sampleBooking.reference), "reference given for the QR sticker");
-  assert.ok(e.text.includes("Please contact the Alpine Community Bus team at help@example.test"));
+  assert.ok(e.text.includes("Problem with the pick-up? Send the Alpine Community Bus team a message: "));
   assert.ok(!/phone number|call us|\b0[2-9]\d{2} ?\d{3} ?\d{3}\b/i.test(e.text), "email only, no phone number");
   assert.ok(!/check.?(in|out)/i.test(e.text + e.subject), "says pick up and drop off, not check in / check out");
   assert.ok(e.text.includes("6 photos") && e.text.includes("inside the bus"));
@@ -570,10 +570,41 @@ test("trip photos: only real JPEG/PNG/WebP bytes are accepted", async () => {
   assert.equal(sniffImageType(Buffer.from("<svg onload=alert(1)>")), null);
 });
 
-test("QR messages give the help address and say a finished trip is dropped off", async () => {
+test("QR messages point to the contact form and say a finished trip is dropped off", async () => {
   const { qrMessage } = await import("@/lib/trip-messages");
-  const m = qrMessage("checked_out", "help@example.test");
+  const m = qrMessage("checked_out");
   assert.match(m, /^The bus has already been dropped off/);
-  assert.ok(m.includes("Any queries, please contact the Alpine Community Bus team at help@example.test."));
-  assert.match(qrMessage("replaced", "x@y"), /reference in your latest email/);
+  assert.match(m, /Any queries, please send the Alpine Community Bus team a message: \S+\/contact$/);
+  assert.match(qrMessage("replaced"), /reference in your latest email/);
+});
+
+test("contact form: validation, and the team email escapes the message and names the sender", async () => {
+  const { contactSchema } = await import("@/lib/validation/contact");
+  const bad = contactSchema.safeParse({ name: " ", email: "nope", message: "" });
+  assert.equal(bad.success, false);
+  const fields = new Set(bad.error!.issues.map((i) => i.path[0]));
+  assert.deepEqual([...fields].sort(), ["email", "message", "name"]);
+
+  const ok = contactSchema.parse({ name: "Margaret Brown", email: " Marg@Example.com ", reference: "acb-abc123", message: "Hi <b>there</b>\nSecond line" });
+  assert.equal(ok.email, "marg@example.com");
+  assert.equal(ok.reference, "ACB-ABC123");
+  assert.equal(ok.phone, "");
+
+  const { renderContactMessage } = await import("@/lib/email");
+  const m = renderContactMessage(ok);
+  assert.equal(m.subject, "Website message from Margaret Brown (ACB-ABC123)");
+  assert.ok(m.html.includes("Hi &lt;b&gt;there&lt;/b&gt;"), "message is escaped");
+  assert.ok(!m.html.includes("<b>there</b>"));
+  assert.ok(m.text.includes("Email: marg@example.com"));
+  assert.ok(!m.text.includes("Phone:"), "blank phone left out");
+});
+
+test("hirer emails point to the contact form, not the help address", async () => {
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const { renderBookingConfirmation, renderBookingCancelled } = await import("@/lib/email");
+  const conf = renderBookingConfirmation(sampleBooking, "https://example.test/manage/x");
+  assert.match(conf.text, /Send the Alpine Community Bus team a message: \S+\/contact/);
+  assert.ok(conf.html.includes("/contact\""));
+  assert.ok(!conf.html.includes(`mailto:${sampleBooking.replyTo}`));
+  assert.match(renderBookingCancelled(sampleBooking, "staff").text, /\/contact/);
 });

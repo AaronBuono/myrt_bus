@@ -1,7 +1,8 @@
 import "server-only";
 import { Resend } from "resend";
 import { sql } from "@/lib/db";
-import { SITE_NAME, SITE_DOMAIN, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION, DEFAULT_HELP_EMAIL, HELP_TEAM } from "@/lib/site";
+import { SITE_NAME, SITE_DOMAIN, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION, DEFAULT_HELP_EMAIL, HELP_TEAM, CONTACT_URL } from "@/lib/site";
+import type { ContactMessage } from "@/lib/validation/contact";
 import type { StaffSource } from "@/lib/validation/booking";
 import { CATEGORY_LABELS, type Category } from "@/lib/category";
 
@@ -22,7 +23,7 @@ function fromAddress(): string {
 }
 
 // admin_cancel_notice: older rows only (now staff_notice).
-export type EmailKind = "booking_confirmation" | "booking_cancelled" | "staff_notice" | "staff_invite" | "trip_link";
+export type EmailKind = "booking_confirmation" | "booking_cancelled" | "staff_notice" | "staff_invite" | "trip_link" | "contact_form";
 
 // ── Templating ──────────────────────────────────────────────
 
@@ -68,7 +69,7 @@ function layout(title: string, bodyHtml: string, help: string | null = null): st
           ${bodyHtml}
         </td></tr>
         <tr><td style="padding:16px 4px;font-size:15px;line-height:1.5;color:${INK2};">
-          ${help ? `Questions? Please contact ${esc(HELP_TEAM)} at <a href="mailto:${esc(help)}" style="color:${NAVY};font-weight:bold;">${esc(help)}</a>.<br>` : ""}
+          ${help ? `Questions? <a href="${CONTACT_URL}" style="color:${NAVY};font-weight:bold;">Send ${esc(HELP_TEAM)} a message</a>.<br>` : ""}
           <a href="${SITE_URL}" style="color:${NAVY};">${esc(SITE_URL.replace(/^https?:\/\//, ""))}</a>
         </td></tr>
       </table>
@@ -367,7 +368,7 @@ export function renderBookingConfirmation(
   const attached = opts.hasPdf === false
     ? ""
     : "Your full booking details, drivers and the conditions you agreed to are in the attached PDF.";
-  const help = d.replyTo ? `Questions about your booking? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
+  const help = d.replyTo ? `Questions about your booking? Send ${HELP_TEAM} a message: ${CONTACT_URL}` : "";
   const loc = locationBlock(d);
 
   const html = layout(
@@ -434,7 +435,7 @@ export function renderBookingCancelled(d: BookingEmailData, by: "customer" | "st
     ["Was picking up", d.pickupText],
     ["Was dropping off", d.returnText],
   ];
-  const help = d.replyTo ? `Questions? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
+  const help = d.replyTo ? `Questions? Send ${HELP_TEAM} a message: ${CONTACT_URL}` : "";
   const html = layout(
     `Booking cancelled: ${d.reference}`,
     `${heading1("Booking cancelled")}
@@ -482,7 +483,7 @@ export function renderTripLink(d: BookingEmailData, tripUrl: string): { subject:
     `When you drop the bus off, open the same link again and do the same. ${RETURN_INSTRUCTION}`,
   ];
   const note = "Your photos are the record of the bus's condition and fuel when you picked it up and when you dropped it off. Please photograph the bus, not people.";
-  const help = d.replyTo ? `Problem with the pick-up? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
+  const help = d.replyTo ? `Problem with the pick-up? Send ${HELP_TEAM} a message: ${CONTACT_URL}` : "";
   const qr = qrFallback(d.reference);
   const html = layout(
     subject,
@@ -526,7 +527,7 @@ export function renderDropOffLink(d: BookingEmailData, tripUrl: string): { subje
     "Tell us if the fuel tank is full and the bus is clean inside.",
     `Lock the bus. ${RETURN_INSTRUCTION}`,
   ];
-  const help = d.replyTo ? `Problem with the drop-off? Please contact ${HELP_TEAM} at ${d.replyTo}.` : "";
+  const help = d.replyTo ? `Problem with the drop-off? Send ${HELP_TEAM} a message: ${CONTACT_URL}` : "";
   const qr = qrFallback(d.reference);
   const html = layout(
     subject,
@@ -719,4 +720,31 @@ export async function sendStaffInvite({ to, name, roleLabel, inviteUrl }: {
      <p style="color:#5E6470;font-size:14px;">This link expires in 48 hours. If it has expired, ask an administrator to resend it.</p>`;
   const text = `Hi ${name},\n\nYou've been invited to the ${SITE_NAME} staff portal as ${roleLabel}.\nCreate your account (or sign in) with this email address (${to}) here:\n${inviteUrl}\n\nThis link expires in 48 hours.`;
   await sendEmail({ kind: "staff_invite", to, subject, html: layout(subject, body), text });
+}
+
+// ── Contact form ────────────────────────────────────────────
+
+/** A message from the public contact form, for the team. Reply goes to the sender. */
+export function renderContactMessage(m: ContactMessage): { subject: string; html: string; text: string } {
+  const subject = `Website message from ${m.name}${m.reference ? ` (${m.reference})` : ""}`;
+  const rows: Array<[string, string]> = [
+    ["Name", m.name],
+    ["Email", m.email],
+    ...(m.phone ? [["Phone", m.phone] as [string, string]] : []),
+    ...(m.reference ? [["Booking reference", m.reference] as [string, string]] : []),
+  ];
+  const body = `${heading1("Message from the website")}
+     <p style="margin:0 0 16px;">Press Reply to answer ${esc(m.name)} by email.</p>
+     <table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 16px;font-size:16px;">
+       ${rows.map(([k, v]) => `<tr><td style="padding:3px 16px 3px 0;color:${INK2};vertical-align:top;">${esc(k)}</td><td style="padding:3px 0;font-weight:bold;">${esc(v)}</td></tr>`).join("")}
+     </table>
+     <div style="background:${CREAM};border:1px solid ${LINE};border-radius:12px;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere;">${esc(m.message)}</div>`;
+  const text = ["MESSAGE FROM THE WEBSITE", "Press Reply to answer by email.", "", textRows(rows), "", m.message].join("\n");
+  return { subject, html: layout(subject, body), text };
+}
+
+export async function sendContactMessage(m: ContactMessage) {
+  const { subject, html, text } = renderContactMessage(m);
+  const to = await settingsReplyTo();
+  await sendEmail({ kind: "contact_form", to: to ?? helpAddress(null), subject, html, text, replyTo: m.email });
 }

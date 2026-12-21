@@ -30,7 +30,7 @@ type Row = Record<string, unknown>;
 export async function getHomePageData() {
   const [zones, bank, hours, settings] = await Promise.all([
     sql`SELECT id, zone_name, examples, rate_a, rate_b, display_order
-        FROM pricing_zones ORDER BY display_order ASC` as Promise<Row[]>,
+        FROM pricing_zones WHERE is_active ORDER BY display_order ASC` as Promise<Row[]>,
     sql`SELECT bank_name, street_address, phone
         FROM bank_records WHERE is_active = TRUE LIMIT 1` as Promise<Row[]>,
     sql`SELECT oh.day_of_week, oh.is_open, oh.opening_time, oh.closing_time

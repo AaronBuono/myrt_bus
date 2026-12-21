@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { CONTACT_PATH } from "@/lib/site";
 import type { ManageableBooking } from "@/lib/queries/booking";
 import DateRangePicker from "@/components/booking/DateRangePicker";
 import TimeSelect from "@/components/booking/TimeSelect";
@@ -18,14 +19,13 @@ interface Props {
   unavailableDates: string[];
   windows: HireWindows;
   lockedReason: string | null;
-  contactEmail: string | null;
 }
 
 function SummaryRow({ label, value }: { label: string; value: string }) {
   return <div><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
-export default function ManageBooking({ token, booking, unavailableDates, windows, lockedReason, contactEmail }: Props) {
+export default function ManageBooking({ token, booking, unavailableDates, windows, lockedReason }: Props) {
   const [view, setView] = useState<View>("overview");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,10 +53,8 @@ export default function ManageBooking({ token, booking, unavailableDates, window
   const pick = startDate ? pickupWindow(windows, startDate) : null;
   const newAmount = booking.category === "c" ? 0 : booking.ratePerDay * days;
 
-  const contactLine = contactEmail ? (
-    <>Please contact us at <a href={`mailto:${contactEmail}`} className="d-link" style={{ overflowWrap: "anywhere" }}>{contactEmail}</a>.</>
-  ) : (
-    <>Please contact the Alpine Community Bus team.</>
+  const contactLine = (
+    <>Please <Link href={`${CONTACT_PATH}?ref=${encodeURIComponent(booking.reference)}`} className="d-link">send us a message</Link>.</>
   );
 
   async function post(body: Record<string, unknown>) {

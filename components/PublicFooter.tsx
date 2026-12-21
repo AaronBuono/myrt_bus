@@ -1,8 +1,8 @@
 import Link from "next/link";
-import { OPERATOR_NAME } from "@/lib/site";
+import { OPERATOR_NAME, CONTACT_PATH } from "@/lib/site";
 
-/** Every public page. Left: the club and links (staff login lives here, not in the header). Right: the help email, our only contact. */
-export default function PublicFooter({ helpEmail }: { helpEmail: string }) {
+/** Every public page. Left: the club and links (staff login lives here, not in the header). Right: the contact form, our only contact. */
+export default function PublicFooter() {
   return (
     <footer className="d-footer">
       <div className="d-wrap d-footer-in">
@@ -12,10 +12,9 @@ export default function PublicFooter({ helpEmail }: { helpEmail: string }) {
           <Link href="/conditions">Conditions</Link>
           <Link href="/login">Staff login</Link>
         </nav>
-        <a href={`mailto:${helpEmail}`} className="d-footer-help"
-           aria-label={`Email the Alpine Community Bus team at ${helpEmail}`}>
-          {helpEmail}
-        </a>
+        <Link href={CONTACT_PATH} className="d-footer-help">
+          Send us a message
+        </Link>
       </div>
     </footer>
   );

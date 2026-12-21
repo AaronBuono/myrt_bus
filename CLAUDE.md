@@ -104,6 +104,8 @@ The full schema is in [db/schema.sql](db/schema.sql) (fresh installs); existing 
 
 Rate limiting ([lib/rate-limit.ts](lib/rate-limit.ts)) is a fixed-window counter in the `rate_limits` table, keyed by a hash of the client IP; it fails open.
 
+`POST /api/contact` — the public contact form (`/contact`, [lib/validation/contact.ts](lib/validation/contact.ts)): rate-limited 5 per hour per IP, honeypot field `website`, emails the help address (`sendContactMessage`, kind `contact_form`) with Reply-To = the sender. The site and hirer emails link to `/contact` (`CONTACT_PATH` / `CONTACT_URL`) instead of showing the help address (AJ, 18 Dec); only the privacy page still shows the address.
+
 `GET /api/bookings/lookup?code=<customer code>` — used by the booking wizard to check a customer code (returns the organisation `name`, `code`, `category` and `isInvoicedOrg`; 404 if unknown).
 
 ### Admin Portal
@@ -150,7 +152,7 @@ The multi-step booking form is in [components/booking/](components/booking/):
 
 ### Booking Categories
 
-Category comes from a **customer code** (migration 008, [lib/category.ts](lib/category.ts)), not the organisation name. Each zone has two rates, `pricing_zones.rate_a` / `rate_b` (`rate_per_day` there is unused, kept for old code during deploy):
+Category comes from a **customer code** (migration 008, [lib/category.ts](lib/category.ts)), not the organisation name. Each zone has two rates, `pricing_zones.rate_a` / `rate_b` (`rate_per_day` there is unused, kept for old code during deploy). Migration 010 (AJ, 18 Dec) retired Melbourne, Melbourne Outer and Far Destinations (`is_active = FALSE`, kept for old bookings' `zone_id`) in favour of one "Melbourne and beyond" zone ($150 A / $175 B); every zone query filters `WHERE is_active`:
 - **Cat A** — community rate: only when the booker enters a customer code for a Cat A organisation
 - **Cat B** — standard rate: everyone else, including individuals and anyone with no code
 - **Cat C** — no charge: a customer code for a Cat C organisation (Lions, RSL, Legacy)
