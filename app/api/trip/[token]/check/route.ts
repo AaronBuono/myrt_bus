@@ -5,6 +5,7 @@ import { getTripByTokenHash, isCheckKind, submitTripCheck, purgeOldTripPhotos } 
 import { notifyDamage, notifyDroppedOff, notifyStaff, sendDropOffLinkFor } from "@/lib/notifications";
 import { TRIP_LINK_EXPIRED, PHOTO_LABELS } from "@/lib/trip-messages";
 import { IS_TEST_SITE } from "@/lib/site";
+import { fmtDateTime } from "@/lib/time";
 
 function parseOdometer(v: unknown): number | null {
   const n = Number(String(v ?? "").replace(/[\s,]/g, ""));
@@ -55,6 +56,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
   const result = await submitTripCheck(trip.id, { kind, odometer, damageReported, damageNotes, fuelFull, busCleaned, requirePhotos: !IS_TEST_SITE });
   if (!result.ok) {
     switch (result.error) {
+      case "too_early":
+        return NextResponse.json({ error: `The pick-up check opens at ${fmtDateTime(result.opensAt!)}, 3 hours before your booked pick-up. Please come back then.` }, { status: 409 });
       case "already_done":
         return NextResponse.json({ error: `You've already ${kind === "check_in" ? "done the pick-up" : "dropped off the bus"} for this booking.` }, { status: 409 });
       case "missing_photos":

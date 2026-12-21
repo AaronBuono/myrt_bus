@@ -17,7 +17,7 @@ import {
   getHireWindows,
   lookupCustomerCode,
 } from "@/lib/queries/booking";
-import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, getCalendarBookings, publishNewConditions, updateZoneRates, getBookingDetail, getBookingsList,
+import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, getKeysOut, getCalendarBookings, publishNewConditions, updateZoneRates, getBookingDetail, getBookingsList,
   markPaid, clearPaid, getDashboardStats, undoPickup, undoReturn, markKeysBack,
   createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
 import { rateLimit } from "@/lib/rate-limit";
@@ -57,6 +57,9 @@ before(async () => {
   const rows = await sql`INSERT INTO users (display_name, email, role) VALUES ('Wendy (WAW)', 'wendy@example.com', 'waw_staff') RETURNING id`;
   staff.id = rows[0].id as string;
 });
+
+/** A clock after every test booking's pick-up, so trip checks are open. */
+const LATER = new Date("2100-01-01T00:00:00Z");
 
 test("seed data loads, including a booking across the DST change", async () => {
   const rows = await sql`SELECT reference, status, EXTRACT(EPOCH FROM return_at - pickup_at) / 3600 AS hours FROM bookings WHERE reference LIKE 'ACB-TST%'`;
@@ -699,20 +702,23 @@ test("trip link: photos, check-in, check-out closes the booking and stores km", 
   const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
   // Check-in refuses until all six photos are in.
   for (const slot of PHOTO_SLOTS.slice(0, 5)) assert.equal(await saveTripPhoto(b.id, "check_in", slot, "image/jpeg", jpeg), true);
-  const missing = await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: false, damageNotes: null });
+  // A key collected days early doesn't open the pick-up check: only 3 hours before the booked pick-up.
+  const early = await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: false, damageNotes: null, now: new Date("2020-01-01T00:00:00Z") });
+  assert.equal(early.ok === false && early.error, "too_early");
+  const missing = await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: false, damageNotes: null, now: LATER });
   assert.deepEqual(missing, { ok: false, error: "missing_photos", missing: ["cabin"] });
   assert.equal(await saveTripPhoto(b.id, "check_in", "cabin", "image/jpeg", jpeg), true);
   assert.equal(await saveTripPhoto(b.id, "check_in", "cabin", "image/jpeg", jpeg), true, "a retake replaces the photo");
 
-  const cin = await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: true, damageNotes: "Dent on rear bumper" });
+  const cin = await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: true, damageNotes: "Dent on rear bumper", now: LATER });
   assert.deepEqual(cin, { ok: true, closed: false, kmUsed: null });
-  assert.deepEqual(await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: false, damageNotes: null }), { ok: false, error: "already_done" });
+  assert.deepEqual(await submitTripCheck(b.id, { kind: "check_in", odometer: 1000, damageReported: false, damageNotes: null, now: LATER }), { ok: false, error: "already_done" });
   assert.equal(await saveTripPhoto(b.id, "check_in", "front", "image/jpeg", jpeg), false, "photos lock once the check is sent");
 
   for (const slot of PHOTO_SLOTS) await saveTripPhoto(b.id, "check_out", slot, "image/jpeg", jpeg);
-  assert.deepEqual(await submitTripCheck(b.id, { kind: "check_out", odometer: 999, damageReported: false, damageNotes: null, fuelFull: true, busCleaned: true }),
+  assert.deepEqual(await submitTripCheck(b.id, { kind: "check_out", odometer: 999, damageReported: false, damageNotes: null, fuelFull: true, busCleaned: true, now: LATER }),
     { ok: false, error: "odometer_lower", odometerOut: 1000 });
-  const cout = await submitTripCheck(b.id, { kind: "check_out", odometer: 1180, damageReported: false, damageNotes: null, fuelFull: false, busCleaned: true });
+  const cout = await submitTripCheck(b.id, { kind: "check_out", odometer: 1180, damageReported: false, damageNotes: null, fuelFull: false, busCleaned: true, now: LATER });
   assert.deepEqual(cout, { ok: true, closed: true, kmUsed: 180 });
 
   const [row] = await sql`SELECT status, odometer_out, odometer_in, km_used, fuel_full, bus_cleaned, damage_notes FROM bookings WHERE id = ${b.id}`;
@@ -738,7 +744,7 @@ test("trip link: check-out on a booking WAW never picked up records it but doesn
   const b = await makeBooking({ startDate: "2032-11-05", endDate: "2032-11-05", returnTime: "16:00" });
   const jpeg = Buffer.from([0xff, 0xd8]);
   for (const slot of PHOTO_SLOTS) await saveTripPhoto(b.id, "check_out", slot, "image/jpeg", jpeg);
-  const r = await submitTripCheck(b.id, { kind: "check_out", odometer: 2000, damageReported: false, damageNotes: null, fuelFull: true, busCleaned: true });
+  const r = await submitTripCheck(b.id, { kind: "check_out", odometer: 2000, damageReported: false, damageNotes: null, fuelFull: true, busCleaned: true, now: LATER });
   assert.deepEqual(r, { ok: true, closed: false, kmUsed: null });
   const [row] = await sql`SELECT status, odometer_in FROM bookings WHERE id = ${b.id}`;
   assert.deepEqual(row, { status: "confirmed", odometer_in: 2000 });
@@ -928,6 +934,20 @@ test("early key collection: the handover pop-up can't end a hire that's still ou
   assert.equal(await markKeysBack(a.id, { ...actor, onlyIfEnded: true }), "returned");
 });
 
+test("early key collection: Today lists hires starting in the next week, and counts keys out", async () => {
+  const pay = { userId: staff.id, userLabel: staff.displayName, licenceSighted: true, keyHandedOver: true, paymentMethod: "cash" as const };
+  const b = await makeBooking({ startDate: "2036-02-12", endDate: "2036-02-12", licenceExpiry: "2038-01-01" });
+  const row = (await getDayView("2036-02-11")).find((r) => r.id === b.id)!;
+  assert.equal(row.is_key_ahead, true);
+  assert.equal(row.start_day, "2036-02-12");
+  assert.ok(!(await getDayView("2036-02-01")).some((r) => r.id === b.id), "more than a week ahead: not listed");
+
+  const before = (await getKeysOut()).length;
+  assert.equal(await recordPickup(b.id, pay), "ok", "handover days early is allowed");
+  assert.equal((await getKeysOut()).length, before + 1);
+  assert.ok((await getKeysOut()).some((k) => k.reference === b.reference));
+});
+
 test("migration 009 allows the inside-the-bus photo and can run twice", async () => {
   const m = readFileSync("db/migrations/009_cabin_photo_paper_licence.sql", "utf8");
   await (pg as PgHandle).exec(m);
@@ -964,7 +984,7 @@ test("paper booking with no phone, address, licence or email details is stored",
 test("trip photos can be skipped only when the caller says so (test site)", async () => {
   const b = await makeBooking({ startDate: "2034-06-05", endDate: "2034-06-05", licenceExpiry: "2036-01-01" });
   assert.equal(await recordPickup(b.id, { userId: staff.id, userLabel: staff.displayName, licenceSighted: true, keyHandedOver: true, paymentMethod: "cash" }), "ok");
-  const noPhotos = { kind: "check_in" as const, odometer: 500, damageReported: false, damageNotes: null };
+  const noPhotos = { now: LATER, kind: "check_in" as const, odometer: 500, damageReported: false, damageNotes: null };
   const refused = await submitTripCheck(b.id, noPhotos);
   assert.equal(refused.ok, false, "photos required by default");
   assert.deepEqual(await submitTripCheck(b.id, { ...noPhotos, requirePhotos: false }), { ok: true, closed: false, kmUsed: null });

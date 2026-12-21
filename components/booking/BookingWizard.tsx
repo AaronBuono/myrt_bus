@@ -5,7 +5,7 @@ import Step1Dates from "./Step1Dates";
 import Step2Details from "./Step2Details";
 import Step3Confirmed from "./Step3Confirmed";
 import type { PricingZone } from "@/lib/queries/home";
-import { closedWeekdays, type HireWindows } from "@/lib/hours";
+import type { HireWindows } from "@/lib/hours";
 import type { StaffSource } from "@/lib/validation/booking";
 import type { Category } from "@/lib/category";
 
@@ -98,7 +98,7 @@ export default function BookingWizard({ zones, unavailableDates, conditions, win
       <div className="wiz-body">
         {step === 1 && (
           <Step1Dates
-            zones={zones} unavailableDates={unavailableDates} closedWeekdays={closedWeekdays(windows)}
+            zones={zones} unavailableDates={unavailableDates} closedWeekdays={[]}
             selectedDates={selectedDates} setSelectedDates={setSelectedDates}
             zoneId={zoneId} setZoneId={setZoneId}
             onNext={() => { history.pushState({ step: 2 }, ""); setStep(2); }}
@@ -114,7 +114,7 @@ export default function BookingWizard({ zones, unavailableDates, conditions, win
             onConfirmed={(r) => { history.pushState({ step: 3 }, ""); setResult(r); setStep(3); }}
           />
         )}
-        {step === 3 && result && <Step3Confirmed result={result} staffSource={staffSource} />}
+        {step === 3 && result && <Step3Confirmed result={result} staffSource={staffSource} windows={windows} />}
       </div>
     </div>
   );

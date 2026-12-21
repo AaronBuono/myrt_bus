@@ -35,6 +35,15 @@ export function todayInMelbourne(now: Date = new Date()): string {
   return new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE }).format(now);
 }
 
+/** Melbourne wall clock as "YYYY-MM-DDTHH:MM" (compares as a string with date + time pairs). */
+export function nowInMelbourne(now: Date = new Date()): string {
+  const p = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", { timeZone: TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hourCycle: "h23" })
+      .formatToParts(now).map((x) => [x.type, x.value]),
+  );
+  return `${p.year}-${p.month}-${p.day}T${p.hour}:${p.minute}`;
+}
+
 /** Calendar days in an inclusive "YYYY-MM-DD" range. */
 export function daysInclusive(startDate: string, endDate: string): number {
   const a = Date.UTC(...(startDate.split("-").map(Number) as [number, number, number]));

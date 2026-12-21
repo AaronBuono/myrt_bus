@@ -5,7 +5,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { hashToken, looksLikeToken } from "@/lib/tokens";
 import { rateLimit, clientKey } from "@/lib/rate-limit";
-import { getTripByTokenHash } from "@/lib/queries/trip";
+import { getTripByTokenHash, checksOpenAt } from "@/lib/queries/trip";
 import { getBookingSettings } from "@/lib/queries/booking";
 import { helpAddress } from "@/lib/email";
 import { fmtDateTime } from "@/lib/time";
@@ -103,6 +103,24 @@ export default async function TripPage({ params, searchParams }: { params: Promi
           <Link href={`/trip/${token}?step=out`} className="btn-primary" style={{ width: "100%", textAlign: "center" }}>
             I&apos;m back: ready to drop off
           </Link>
+        </div>
+      </Shell>
+    );
+  }
+
+  // Key collected early (often the day before): the bus may still be out with the previous hirer.
+  const opensAt = checksOpenAt(trip.pickupAt);
+  if (!cin && Date.now() < opensAt.getTime()) {
+    return (
+      <Shell title="Your key is ready" sub={sub} help={help}>
+        <div className="card" style={{ display: "flex", flexDirection: "column", gap: 14 }}>
+          <p style={{ fontWeight: 700, fontSize: 20 }}>Your hire starts {fmtDateTime(trip.pickupAt)}.</p>
+          <p>
+            Please don&apos;t take the bus before then: someone else may be using it. It&apos;s parked at {BUS_PARKING.name}, {BUS_PARKING.address}.
+          </p>
+          <p>
+            Open this same link when you get to the bus. The pick-up photos open at {fmtDateTime(opensAt)}.
+          </p>
         </div>
       </Shell>
     );

@@ -12,7 +12,7 @@ const STEPS = [
   },
   {
     title: "Get the key at WAW",
-    body: "WAW Credit Union staff hand over the key. Bring the driver's licence, and pay there if your trip has a cost.",
+    body: "WAW Credit Union staff hand over the key. Bring the driver's licence, and pay there if your trip has a cost. Leaving before WAW opens? Get the key the day before.",
   },
   {
     title: "Collect the bus",
