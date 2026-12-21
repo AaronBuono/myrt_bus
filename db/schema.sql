@@ -633,7 +633,7 @@ INSERT INTO pricing_zones (zone_name, examples, rate_a, rate_b, display_order) V
   ('Local Area',         'Albury-Wodonga, Wangaratta, Yarrawonga, Mulwala, Benalla-Euroa',  70.00,  90.00, 1),
   ('Shepparton / Mansfield', NULL,                                                           90.00, 100.00, 2),
   ('Bendigo / Echuca',   NULL,                                                              110.00, 125.00, 3),
-  ('Anywhere further',   'Melbourne, Geelong, Mornington Peninsula, Surf Coast, Phillip Island, Canberra', 150.00, 175.00, 4);
+  ('Melbourne and beyond',   'Melbourne, Geelong, Mornington Peninsula, Surf Coast, Phillip Island, Canberra', 150.00, 175.00, 4);
 
 INSERT INTO system_settings (email_from_address, additional_day_rate)
   VALUES ('noreply@alpinecommunitybus.com.au', 68.00);
