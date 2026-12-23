@@ -312,6 +312,10 @@ test("key pick-up: hirer chooses a time on WAW's last two openings; public holid
   const p = { startDate: "2031-05-12", pickupTime: "07:00" };
   assert.deepEqual(checkKeyPickup(w, p, "", { required: true }), { ok: false, message: "Choose when you'll collect the key from WAW" });
   assert.deepEqual(checkKeyPickup(w, p, "", { required: false }), { ok: true, value: null }, "staff may leave it");
+  // Day chosen but no time yet: refused for staff too, so the choice isn't silently dropped.
+  for (const required of [true, false]) {
+    assert.deepEqual(checkKeyPickup(w, p, "2031-05-09T", { required }), { ok: false, message: "Choose a time to collect the key" });
+  }
   assert.deepEqual(checkKeyPickup(w, p, "2031-05-09T14:00", { required: true }), { ok: true, value: "2031-05-09T14:00" });
   assert.equal(checkKeyPickup(w, p, "2031-05-09T17:00", { required: true }).ok, false, "after closing");
   assert.equal(checkKeyPickup(w, p, "2031-05-10T10:00", { required: true }).ok, false, "Saturday");
