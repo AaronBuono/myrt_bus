@@ -40,9 +40,6 @@ export const BUS_PARKING = {
   address: "30 O'Donnell Ave, Myrtleford VIC 3737",
 } as const;
 
-/** Home page hero photo of the wrapped bus (files in /public): one crop for computers, a closer one for phones. */
-export const HOME_HERO_PHOTO = { wide: "/bus-hero.webp", phone: "/bus-hero-phone.webp" } as const;
-
 /** Photo of the wrapped bus at its sign, once it exists (put the file in /public). null = placeholder. */
 export const BUS_PARKING_PHOTO: string | null = null;
 
