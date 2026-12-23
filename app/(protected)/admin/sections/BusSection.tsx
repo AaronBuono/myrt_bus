@@ -39,7 +39,7 @@ export default async function BusSection({ editId }: { editId?: string }) {
   const title = [bus.year, bus.make, bus.model].filter(Boolean).join(" ");
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="mx-auto max-w-3xl space-y-6">
       <section className="card space-y-4" aria-labelledby="blockout-heading">
         <div>
           <h2 id="blockout-heading" className="text-xl font-bold text-brand-blue">Block out the bus</h2>
