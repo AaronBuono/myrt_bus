@@ -1,6 +1,7 @@
 import { requireRole } from "@/lib/auth";
 import { runNoSmartphoneSweep } from "@/lib/notifications";
 import { getActiveBankWithHours, getBookingsList } from "@/lib/queries/admin";
+import { isAmountUnknown } from "@/lib/payment";
 import StatusBadge from "@/components/admin/StatusBadge";
 
 function fmtDate(d: unknown) {
@@ -38,7 +39,7 @@ export default async function WAWPage() {
   ]);
 
   // Awaiting payment = not ticked paid and something owed (Cat C owes nothing).
-  const upcoming = confirmed.filter((b) => !b.paid_at && Number(b.amount_due) > 0);
+  const upcoming = confirmed.filter((b) => !b.paid_at && (Number(b.amount_due) > 0 || isAmountUnknown(b)));
   const inUse = await getBookingsList({ status: "picked_up" });
   const bank = bankData?.bank;
   const hours = bankData?.hours ?? [];
@@ -184,7 +185,7 @@ export default async function WAWPage() {
                     {!!b.end_date && b.end_date !== b.start_date && ` – ${fmtDate(b.end_date)}`}
                   </td>
                   <td className="px-4 py-3 hidden md:table-cell text-[#5E6470]">{b.destination as string}</td>
-                  <td className="px-4 py-3 font-bold text-brand-blue">{fmtAUD(Number(b.amount_due))}</td>
+                  <td className="px-4 py-3 font-bold text-brand-blue">{isAmountUnknown(b) ? "To be confirmed" : fmtAUD(Number(b.amount_due))}</td>
                 </tr>
               ))}
             </tbody>

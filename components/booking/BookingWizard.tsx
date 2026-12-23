@@ -24,6 +24,8 @@ export interface BookingResult {
   destination: string;
   zoneName: string;
   contactEmail: string;
+  /** WAW booking with details still to fill in before the key is handed over. */
+  detailsPending?: boolean;
   /** Active pick-up location from Settings (bank record); null if none is set. */
   pickupPlace: { name: string; address: string } | null;
 }
@@ -78,7 +80,7 @@ export default function BookingWizard({ zones, unavailableDates, conditions, win
               <p>
                 {staffSource === "paper"
                   ? "Enter the booking as it is on the paper form. Opening-hours limits don't apply, and anything the form doesn't have (email, phone, address, licence) can be left blank."
-                  : <>Book the bus on someone else&apos;s behalf. Enter the hirer&apos;s details, not your own.</>}
+                  : <>Book the bus on someone else&apos;s behalf. Enter the hirer&apos;s details, not your own.{staffSource === "waw" && " You only need the dates, their name and their mobile to hold the bus."}</>}
               </p>
             </div>
           ) : (
@@ -103,6 +105,7 @@ export default function BookingWizard({ zones, unavailableDates, conditions, win
             zones={zones} unavailableDates={unavailableDates} closedWeekdays={[]}
             selectedDates={selectedDates} setSelectedDates={setSelectedDates}
             zoneId={zoneId} setZoneId={setZoneId}
+            zoneOptional={staffSource === "waw"}
             onNext={() => { history.pushState({ step: 2 }, ""); setStep(2); }}
           />
         )}
@@ -113,7 +116,7 @@ export default function BookingWizard({ zones, unavailableDates, conditions, win
             windows={windows}
             staffSource={staffSource}
             onBack={() => history.back()}
-            onConfirmed={(r) => { history.pushState({ step: 3 }, ""); setResult(r); setStep(3); }}
+            onConfirmed={(r) => { if (!r) return; history.pushState({ step: 3 }, ""); setResult(r); setStep(3); }}
           />
         )}
         {step === 3 && result && <Step3Confirmed result={result} staffSource={staffSource} windows={windows} />}

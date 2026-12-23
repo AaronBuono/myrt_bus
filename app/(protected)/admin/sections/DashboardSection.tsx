@@ -1,3 +1,4 @@
+import { isAmountUnknown } from "@/lib/payment";
 import { getDashboardStats, getRecentBookings, getEmailProblems } from "@/lib/queries/admin";
 import { fmtDateTime } from "@/lib/time";
 import StatusBadge from "@/components/admin/StatusBadge";
@@ -102,7 +103,7 @@ export default async function DashboardSection({ basePath }: { basePath: string 
                   <td className="px-4 py-3 text-[#5E6470] whitespace-nowrap">
                     {fmtDate(b.start_date)} – {fmtDate(b.end_date)}
                   </td>
-                  <td className="px-4 py-3 hidden sm:table-cell">{fmtAUD(Number(b.amount_due))}</td>
+                  <td className="px-4 py-3 hidden sm:table-cell">{isAmountUnknown(b) ? "To be confirmed" : fmtAUD(Number(b.amount_due))}</td>
                   <td className="px-4 py-3"><StatusBadge status={b.status as string} /></td>
                 </ClickableRow>
               ))}
