@@ -315,6 +315,15 @@
 .home-hero-in { display: flex; flex-direction: column-reverse; gap: 24px; }
 .home-photo { position: relative; overflow: hidden; border-radius: var(--d-radius-lg); background: #DCE6EC; aspect-ratio: 3 / 2; }
 .home-photo img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.home-photo-link { position: absolute; inset: 0; border-radius: inherit; }
+.home-photo-link picture { position: absolute; inset: 0; opacity: 0; transition: opacity 700ms ease-in-out; }
+.home-photo-link picture.on { opacity: 1; }
+.home-photo-link:focus-visible, .home-photo-pause:focus-visible { outline: 4px solid var(--d-gold); outline-offset: -4px; }
+/* At the top, over the sky, so they don't cover the bus */
+.home-photo-more, .home-photo-pause { position: absolute; top: 12px; height: 48px; background: var(--d-card); color: var(--d-navy); border-radius: var(--d-radius); }
+.home-photo-more { right: 12px; display: flex; align-items: center; padding: 0 16px; font-size: 17px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
+.home-photo-pause { left: 12px; width: 48px; display: grid; place-items: center; border: 0; cursor: pointer; }
+@media (prefers-reduced-motion: reduce) { .home-photo-link picture { transition: none; } }
 .home-hero-card h1 { font-size: 40px; line-height: 1.08; }
 .home-lede { font-size: 20px; color: var(--d-ink-2); margin: 16px 0 24px; max-width: 34ch; }
 .home-hero-card .d-btn { width: 100%; }
@@ -324,6 +333,8 @@
   .home-hero { padding-top: 32px; }
   .home-hero-in { display: block; position: relative; }
   .home-photo { aspect-ratio: auto; height: 540px; margin-left: 38%; }
+  .home-photo-more { top: auto; bottom: 12px; }
+  .home-photo-pause { left: auto; right: 12px; }
   .home-hero-card {
     position: absolute; z-index: 1; left: 0; bottom: 48px; width: min(500px, 45%); background: var(--d-card);
     border-radius: var(--d-radius-lg); padding: 36px; box-shadow: 0 20px 50px rgba(29, 27, 22, 0.16);
@@ -367,6 +378,28 @@
 .home-hours { list-style: none; padding: 0; margin: 4px 0 0; }
 .home-hours li { display: flex; justify-content: space-between; gap: 12px; }
 .home-card img { width: 100%; border-radius: var(--d-radius); margin-top: 16px; }
+
+/* Bus photo gallery (/photos) */
+.photos { padding-top: 32px; }
+.photos h1 { font-size: 40px; line-height: 1.08; }
+@media (min-width: 900px) { .photos h1 { font-size: 54px; } }
+.photos .home-lede { margin: 12px 0 0; }
+.photos-grid { list-style: none; padding: 0; margin: 28px 0 0; display: grid; grid-template-columns: 1fr; gap: 24px; }
+@media (min-width: 640px) { .photos-grid { grid-template-columns: 1fr 1fr; } }
+@media (min-width: 1000px) { .photos-grid { grid-template-columns: repeat(3, 1fr); } }
+.photos-grid button { display: block; width: 100%; padding: 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: zoom-in; border-radius: var(--d-radius); }
+.photos-grid button:focus-visible { outline: 3px solid var(--d-gold); outline-offset: 4px; }
+.photos-grid img { display: block; width: 100%; height: auto; aspect-ratio: 3 / 2; object-fit: cover; border-radius: var(--d-radius); background: #DCE6EC; }
+.photos-grid span { display: block; margin-top: 8px; font-weight: 600; }
+.photos-book { margin-top: 48px; }
+.photos-dialog { width: min(1200px, calc(100vw - 24px)); max-width: none; max-height: calc(100dvh - 24px); margin: auto; padding: 0; border: 0; border-radius: var(--d-radius-lg); background: var(--d-card); color: var(--d-ink); }
+.photos-dialog::backdrop { background: rgba(29, 27, 22, 0.8); }
+.photos-dialog-in { display: flex; flex-direction: column; gap: 14px; padding: 16px; max-height: calc(100dvh - 24px); }
+.photos-dialog-in > img { flex: 0 1 auto; min-height: 0; width: 100%; height: auto; object-fit: contain; border-radius: var(--d-radius); }
+.photos-dialog-top, .photos-dialog-nav { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.photos-dialog-top p { line-height: 1.35; }
+.photos-dialog-top p span { display: block; color: var(--d-ink-2); font-size: 16px; }
+.photos-dialog-nav .d-btn { flex: 1; max-width: 220px; }
 
 /* Booking form, direction D (step 2 of the redesign). `.wiz` is the BookingWizard root (public and staff);
    `.wiz-cal` is the DateRangePicker (also on the manage page). Both also carry `.site` for the --d-* vars.
