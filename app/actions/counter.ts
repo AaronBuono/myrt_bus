@@ -61,6 +61,7 @@ export async function recordPickupAction(_prev: CounterState, formData: FormData
     paymentMethod: paidTicked && isPaymentMethod(method) ? method : null,
     keyId: key?.id ?? null,
   });
+  if (result === "details_pending") return { error: "Fill in the rest of this booking before handing over the key." };
   if (result === "unpaid") return { error: "This hirer must pay before getting the key. Take payment, then tick 'Paid'." };
   if (result === "key_out") return { error: `${key?.name ?? "That key"} is recorded as being with another hirer. Check the tag. If it's right, choose "Not sure, or no tag" and let an admin know.` };
   if (result === "not_confirmed") return { error: "This booking can't be picked up. It may be cancelled or already out." };

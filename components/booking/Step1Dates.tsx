@@ -5,6 +5,7 @@ import type { PricingZone } from "@/lib/queries/home";
 import DateRangePicker from "./DateRangePicker";
 import { datesHaveKey, NO_KEY_DATES, type KeySupply } from "@/lib/key-supply";
 import { nowInMelbourne } from "@/lib/time";
+import ZonePicker from "./ZonePicker";
 
 interface Props {
   zones: PricingZone[];
@@ -16,12 +17,14 @@ interface Props {
   setZoneId: (id: string) => void;
   /** Set for hirers: dates with no key free are refused here, before they fill in the form. */
   keySupply?: KeySupply;
+  /** WAW holding the bus for a caller: where they're going can wait until the key is collected. */
+  zoneOptional?: boolean;
   onNext: () => void;
 }
 
 export default function Step1Dates({
   zones, unavailableDates, closedWeekdays,
-  selectedDates, setSelectedDates, zoneId, setZoneId, keySupply, onNext,
+  selectedDates, setSelectedDates, zoneId, setZoneId, keySupply, zoneOptional = false, onNext,
 }: Props) {
   const days = selectedDates.length;
   const selectedZone = zones.find((z) => z.id === zoneId);
@@ -35,7 +38,7 @@ export default function Step1Dates({
     if (days === 0) { setProblem("Choose your pick-up and drop-off days on the calendar first."); return; }
     const sorted = [...selectedDates].sort();
     if (keySupply && !datesHaveKey(keySupply, sorted[0], sorted[sorted.length - 1], nowInMelbourne())) { setProblem(NO_KEY_DATES); return; }
-    if (zoneId === "") { setProblem("Choose where you're going."); return; }
+    if (zoneId === "" && !zoneOptional) { setProblem("Choose where you're going."); return; }
     setProblem(null);
     onNext();
   }
@@ -55,21 +58,9 @@ export default function Step1Dates({
 
       <section aria-labelledby="zone-title">
         <h2 id="zone-title" className="wiz-h2">Where are you going?</h2>
+        {zoneOptional && <p className="wiz-sub"><strong>Not sure yet? Leave this and press Continue.</strong> It&apos;s needed before the key is handed over.</p>}
         <p className="wiz-sub">The price is per day and depends on how far you go. If your group has a customer code, you can enter it on the next step.</p>
-        <div className="wiz-zones" role="radiogroup" aria-labelledby="zone-title">
-          {zones.map((z) => (
-            <button type="button" key={z.id} role="radio" aria-checked={zoneId === z.id}
-              onClick={() => { setZoneId(z.id); setProblem(null); }}
-              className={`zone-btn${zoneId === z.id ? " zone-btn-active" : ""}`}>
-              <span className="zone-dot" aria-hidden="true" />
-              <span>
-                <span className="zone-name">{z.zoneName}</span>
-                {z.examples && <span className="zone-eg">{z.examples}</span>}
-              </span>
-              <span className="zone-rate">${z.rateB} <small>a day</small></span>
-            </button>
-          ))}
-        </div>
+        <ZonePicker zones={zones} value={zoneId} onChange={(id) => { setZoneId(id); setProblem(null); }} labelledBy="zone-title" />
       </section>
 
       {estimate !== null && (

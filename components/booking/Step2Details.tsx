@@ -9,15 +9,17 @@ import { fmtDateLong } from "./Calendar";
 import {
   bookingSchema,
   staffBookingSchema,
-  paperBookingSchema,
+  parseStaffBooking,
   fieldErrors,
   LICENCE_STATES,
   LICENCE_STATE_LABELS,
+  formatAuMobile,
   MAX_ADDITIONAL_DRIVERS,
   type BookingInput,
 } from "@/lib/validation/booking";
 import TimeSelect from "./TimeSelect";
 import { pickupWindow, hireWindowError, checkKeyPickup, type HireWindows } from "@/lib/hours";
+import type { PendingDetails } from "./CompleteDetails";
 import KeyPickupPicker from "./KeyPickupPicker";
 import { keyIsFree, keyShortage, keySpan, type KeySupply } from "@/lib/key-supply";
 import type { StaffSource } from "@/lib/validation/booking";
@@ -28,6 +30,7 @@ function SectionHeader({ title }: { title: string }) {
   return <h2 className="wiz-h2" style={{ marginBottom: 18 }}>{title}</h2>;
 }
 
+const ON_FILE_HINT = "Already given. Leave blank to keep it, or type a new one.";
 const LICENCE_ADDRESS_HINT = "Check it matches the address on the licence.";
 // An unrecognised autocomplete token: browsers then don't offer saved addresses
 // (plain "off" is ignored by Chrome for address-like fields).
@@ -54,10 +57,14 @@ interface Props {
   zones: PricingZone[];
   initialConditions: ConditionsInfo;
   windows: HireWindows;
-  keySupply: KeySupply;
+  /** Keys out or promised. Left out when filling in the rest of a booking: its dates are already held. */
+  keySupply?: KeySupply;
   staffSource?: StaffSource;
+  /** Filling in the rest of a WAW booking taken with only dates, a name and a mobile. Its dates and times are fixed here. */
+  complete?: PendingDetails;
   onBack: () => void;
-  onConfirmed: (result: BookingResult) => void;
+  /** Called without a result when `complete` was saved. */
+  onConfirmed: (result?: BookingResult) => void;
 }
 
 type ExtraDriver = {
@@ -72,6 +79,7 @@ const expiryOf = (day: string, month: string, year: string) =>
   day && month && year ? `${year}-${month}-${day.padStart(2, "0")}` : "";
 
 const FIELD_ORDER = [
+  "zoneId",
   "endDate",
   "customerCode", "organisation", "contactName", "contactMobile", "contactEmail", "contactAddress",
   "driverName", "driverMobile", "licenceState", "licenceNumber", "licenceExpiry", "driverAddress", "ageConfirmed",
@@ -81,11 +89,14 @@ const FIELD_ORDER = [
 ];
 
 export default function Step2Details({
-  selectedDates, zoneId, zones, initialConditions, windows, keySupply, staffSource, onBack, onConfirmed,
+  selectedDates, zoneId, zones, initialConditions, windows, keySupply, staffSource, complete, onBack, onConfirmed,
 }: Props) {
   const staffMode = !!staffSource;
   // Copying an old paper form: phone, address, driver and licence details may be missing.
   const paper = staffSource === "paper";
+  // WAW holding the bus for a caller: only the name and mobile are needed now, the rest before the key goes out.
+  const hold = staffSource === "waw" && !complete;
+  const loose = paper || hold;
   const router = useRouter();
   const sortedDates = [...selectedDates].sort();
   const startDate = sortedDates[0];
@@ -96,47 +107,56 @@ export default function Step2Details({
   const [noSmartphone, setNoSmartphone] = useState(false);
 
   // Section A — you
-  const [organisation, setOrganisation] = useState("");
-  const [contactName, setContactName] = useState("");
-  const [contactMobile, setContactMobile] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
+  const [organisation, setOrganisation] = useState(complete?.organisation ?? "");
+  const [contactName, setContactName] = useState(complete?.contactName ?? "");
+  const [contactMobile, setContactMobile] = useState(complete ? formatAuMobile(complete.contactMobile) : "");
+  const [contactEmail, setContactEmail] = useState(complete?.contactEmail ?? "");
   const [contactAddress, setContactAddress] = useState("");
-  const [customerCode, setCustomerCode] = useState("");
+  const [customerCode, setCustomerCode] = useState(complete?.customerCode ?? "");
   /** The organisation the code belongs to, once checked; its name replaces whatever was typed. */
   const [codeOrg, setCodeOrg] = useState<{ code: string; name: string; category: Category; isInvoicedOrg: boolean } | null>(null);
   const [codeChecking, setCodeChecking] = useState(false);
   const clearCodeError = () => setErrors((e) => { const next = { ...e }; delete next.customerCode; return next; });
 
   // Section B — driver
-  const [driverName, setDriverName] = useState("");
-  const [driverMobile, setDriverMobile] = useState("");
-  const [licenceState, setLicenceState] = useState("");
+  const expiry = (complete?.licenceExpiry ?? "").split("-");
+  const [driverName, setDriverName] = useState(complete?.driverName ?? "");
+  const [driverMobile, setDriverMobile] = useState(complete?.driverMobile ? formatAuMobile(complete.driverMobile) : "");
+  const [licenceState, setLicenceState] = useState(complete?.licenceState ?? "");
   const [licenceNumber, setLicenceNumber] = useState("");
-  const [licenceDay, setLicenceDay] = useState("");
-  const [licenceMonth, setLicenceMonth] = useState("");
-  const [licenceYear, setLicenceYear] = useState("");
+  const [licenceDay, setLicenceDay] = useState(expiry[2] ? String(Number(expiry[2])) : "");
+  const [licenceMonth, setLicenceMonth] = useState(expiry[1] ?? "");
+  const [licenceYear, setLicenceYear] = useState(expiry[0] ?? "");
   const [driverAddress, setDriverAddress] = useState("");
   const [isDriver, setIsDriver] = useState(false);
-  const [ageConfirmed, setAgeConfirmed] = useState(false);
+  const [ageConfirmed, setAgeConfirmed] = useState(complete?.ageConfirmed ?? false);
   const [extraDrivers, setExtraDrivers] = useState<ExtraDriver[]>([]);
+  const maxExtra = MAX_ADDITIONAL_DRIVERS - (complete?.extraDrivers.length ?? 0);
+  // Already given at booking: WAW can't see it, and a blank keeps it. A different driver needs their own.
+  const sameDriver = !complete?.driverName || driverName.trim().toLowerCase() === complete.driverName.trim().toLowerCase();
+  const onFile: Record<string, boolean> = {
+    contactAddress: !!complete?.onFile.contactAddress,
+    driverAddress: !!complete?.onFile.driverAddress && sameDriver,
+    licenceNumber: !!complete?.onFile.licenceNumber && sameDriver,
+  };
   const updateExtra = (i: number, patch: Partial<ExtraDriver>) =>
     setExtraDrivers((ds) => ds.map((d, j) => (j === i ? { ...d, ...patch } : d)));
 
   // Section C — trip
   const pick = pickupWindow(windows, startDate);
   const within = (t: string, from: string, to: string) => (t < from ? from : t > to ? to : t);
-  const [pickupTime, setPickupTime] = useState(pick ? within("09:00", pick.from, pick.to) : "");
-  const [returnTime, setReturnTime] = useState(within("17:00", windows.returnFrom, windows.returnTo));
-  const [destination, setDestination] = useState("");
+  const [pickupTime, setPickupTime] = useState(complete?.pickupTime ?? (pick ? within("09:00", pick.from, pick.to) : ""));
+  const [returnTime, setReturnTime] = useState(complete?.returnTime ?? within("17:00", windows.returnFrom, windows.returnTo));
+  const [destination, setDestination] = useState(complete?.destination ?? "");
   // Out-of-hours pick-up: when the hirer will collect the key from WAW ("YYYY-MM-DDTHH:MM").
   const [keyPickup, setKeyPickup] = useState("");
   // No key would be free: hirers have to change something; staff are warned and can book anyway.
   const [keyShortageOk, setKeyShortageOk] = useState(false);
   const clearKeyShortage = () => setErrors(({ keyShortage: _, ...rest }) => rest);
   const period = { startDate, endDate, pickupTime, returnTime };
-  const noKey = keyShortage(keySupply, period, {
+  const noKey = keySupply ? keyShortage(keySupply, period, {
     keyPickup: keyPickup.split("T")[1] ? keyPickup : null, now: staffMode ? undefined : nowInMelbourne(),
-  });
+  }) : null;
 
   const [conditionsAccepted, setConditionsAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -151,8 +171,13 @@ export default function Step2Details({
     if (!isDriver) return;
     setDriverName(contactName);
     setDriverMobile(contactMobile);
-    setDriverAddress(contactAddress);
-  }, [isDriver, contactName, contactMobile, contactAddress]);
+    // A blank contact address may be one that's on file: don't wipe the driver's with it.
+    if (contactAddress || !complete) setDriverAddress(contactAddress);
+  }, [isDriver, contactName, contactMobile, contactAddress, complete]);
+
+  // A code given at booking: show its organisation and rate straight away.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useEffect(() => { if (complete?.customerCode) void checkCustomerCode(); }, []);
 
   async function checkCustomerCode() {
     const code = normaliseCustomerCode(customerCode);
@@ -231,7 +256,22 @@ export default function Step2Details({
     setDatesTaken(false);
 
     const payload = buildPayload();
-    const parsed = (paper ? paperBookingSchema : staffMode ? staffBookingSchema : bookingSchema).safeParse(payload);
+    if (complete) {
+      const check = staffBookingSchema.safeParse(payload);
+      const errs = check.success ? {} : fieldErrors(check.error);
+      for (const k of Object.keys(onFile)) {
+        if (onFile[k] && !String(payload[k as keyof BookingInput] ?? "").trim()) delete errs[k];
+      }
+      if (errs.zoneId) errs.zoneId = "Choose where they're going";
+      if (Object.keys(errs).length > 0) {
+        showErrors(errs);
+        setFormError("Please check the highlighted fields.");
+        return;
+      }
+      await send(`/api/staff/bookings/${complete.id}/details`, payload);
+      return;
+    }
+    const parsed = staffSource ? parseStaffBooking(staffSource, payload) : bookingSchema.safeParse(payload);
     const keyCheck = paper || !pickupTime
       ? null
       : checkKeyPickup(windows, payload, keyPickup, { required: !staffMode, now: staffMode ? undefined : nowInMelbourne() });
@@ -254,13 +294,17 @@ export default function Step2Details({
       setFormError("Please check the highlighted fields.");
       return;
     }
+    await send(staffMode ? "/api/staff/bookings" : "/api/bookings", staffSource ? { ...payload, source: staffSource, noSmartphone, keyShortageOk } : payload);
+  }
+
+  async function send(url: string, body: unknown) {
     setErrors({});
     setSubmitting(true);
     try {
-      const res = await fetch(staffMode ? "/api/staff/bookings" : "/api/bookings", {
+      const res = await fetch(url, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(staffSource ? { ...payload, source: staffSource, noSmartphone, keyShortageOk } : payload),
+        body: JSON.stringify(body),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -274,7 +318,7 @@ export default function Step2Details({
         if (data.code === "unavailable") setDatesTaken(true);
         return;
       }
-      onConfirmed(data as BookingResult);
+      onConfirmed(complete ? undefined : data as BookingResult);
     } catch {
       setFormError("Something went wrong. Please check your connection and try again.");
     } finally {
@@ -289,6 +333,44 @@ export default function Step2Details({
 
   const grid2: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16 };
 
+  // WAW holds need the times, so this card sits above the optional driver details for them.
+  const tripCard = (
+    <div className="card">
+      <SectionHeader title={complete ? "Destination" : "Your trip"} />
+      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        {!complete && <div style={grid2}>
+          <Field id="pickupTime" label={`Pick-up time, ${fmtDateLong(startDate)}`} required error={errors.pickupTime}>
+            <TimeSelect id="pickupTime" value={pickupTime} onChange={(t) => { setPickupTime(t); clearKeyShortage(); }} invalid={!!errors.pickupTime}
+              from={pick?.from} to={pick?.to} placeholder="Select time" />
+          </Field>
+          <Field id="returnTime" label={`Drop-off time, ${fmtDateLong(endDate)}`} required error={errors.returnTime}>
+            <TimeSelect id="returnTime" value={returnTime} onChange={(t) => { setReturnTime(t); clearKeyShortage(); }} invalid={!!errors.returnTime}
+              from={windows.returnFrom} to={windows.returnTo} />
+          </Field>
+        </div>}
+        {!paper && !complete && <KeyPickupPicker windows={windows} startDate={startDate} pickupTime={pickupTime} value={keyPickup}
+          onChange={(v) => { setKeyPickup(v); setErrors(({ keyPickup: _, ...rest }) => rest); }} error={errors.keyPickup} staffMode={staffMode}
+          isFree={staffMode || !keySupply ? undefined : (k) => keyIsFree(keySupply, keySpan(keySupply.windows, period, k))} />}
+        {/* The server's answer covers a key taken by another booking while this form was open. */}
+        {!complete && (noKey || errors.keyShortage) && (
+          <div id="field-keyShortage" className="wiz-key-early" role="alert">
+            <p style={{ fontWeight: 700, fontSize: 19, margin: 0 }}>No key free</p>
+            <p style={{ margin: "6px 0 0" }}>{noKey ?? errors.keyShortage}</p>
+            {staffMode && (
+              <label className="checkbox-label" style={{ fontSize: 16, marginTop: 12 }}>
+                <input type="checkbox" checked={keyShortageOk} onChange={(e) => setKeyShortageOk(e.target.checked)} className="form-checkbox" />
+                <span>Book it anyway. I&apos;ll make sure they have a key.</span>
+              </label>
+            )}
+          </div>
+        )}
+        <Field id="destination" label="Destination" required={!hold} error={errors.destination}>
+          <input id="destination" className="form-input form-input-lg" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Town or venue" aria-invalid={!!errors.destination || undefined} />
+        </Field>
+      </div>
+    </div>
+  );
+
   return (
     <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: 20 }}>
 
@@ -297,10 +379,19 @@ export default function Step2Details({
         <div>
           <b>{fmtDateLong(startDate)}</b>
           {endDate !== startDate && <> to <b>{fmtDateLong(endDate)}</b></>}
-          <span style={{ display: "block" }}>{zone?.zoneName}</span>
+          <span style={{ display: "block" }}>
+            {complete ? `Pick up ${fmtWallTime(pickupTime)}, drop off ${fmtWallTime(returnTime)}` : zone?.zoneName ?? "Destination to be confirmed"}
+          </span>
         </div>
-        <button type="button" onClick={onBack}>Change</button>
+        {!complete && <button type="button" onClick={onBack}>Change</button>}
       </div>
+
+      {hold && (
+        <p className="wiz-sub" style={{ margin: 0 }}>
+          Taking a call? <strong>The contact name, mobile and times are enough to hold the bus.</strong> Everything
+          else is optional for now, but it must be filled in before the key is handed over.
+        </p>
+      )}
 
       {/* Section A */}
       <div className="card">
@@ -333,13 +424,15 @@ export default function Step2Details({
               <input id="contactEmail" className="form-input form-input-lg" type="email" inputMode="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} autoComplete={staffMode ? "off" : "email"} placeholder="name@example.com" aria-invalid={!!errors.contactEmail || undefined} />
             </Field>
           </div>
-          <Field id="contactAddress" label="Address" required={!paper} error={errors.contactAddress}>
+          <Field id="contactAddress" label="Address" required={!loose} hint={onFile.contactAddress ? ON_FILE_HINT : undefined} error={errors.contactAddress}>
             <input id="contactAddress" className="form-input form-input-lg" value={contactAddress}
               onChange={(e) => setContactAddress(e.target.value)}
               autoComplete="street-address" placeholder="Street, town, postcode" aria-invalid={!!errors.contactAddress || undefined} />
           </Field>
         </div>
       </div>
+
+      {hold && tripCard}
 
       {/* Section B */}
       <div className="card">
@@ -353,26 +446,26 @@ export default function Step2Details({
             <span style={{ fontWeight: 600 }}>{staffMode ? "The hirer is the driver" : "I am the driver"}</span>
           </label>
           <div style={grid2}>
-            <Field id="driverName" label="Driver's full name" required={!paper} hint={paper ? "Leave blank if the contact is the driver." : undefined} error={errors.driverName}>
+            <Field id="driverName" label="Driver's full name" required={!loose} hint={paper ? "Leave blank if the contact is the driver." : undefined} error={errors.driverName}>
               <input id="driverName" className="form-input form-input-lg" value={driverName} onChange={(e) => setDriverName(e.target.value)} aria-invalid={!!errors.driverName || undefined} />
             </Field>
-            <Field id="driverMobile" label={paper ? "Driver's phone" : "Driver's mobile"} required={!paper} error={errors.driverMobile}>
+            <Field id="driverMobile" label={paper ? "Driver's phone" : "Driver's mobile"} required={!loose} error={errors.driverMobile}>
               <input id="driverMobile" className="form-input form-input-lg" type="tel" inputMode="tel" value={driverMobile} onChange={(e) => setDriverMobile(e.target.value)} placeholder="04XX XXX XXX" aria-invalid={!!errors.driverMobile || undefined} />
             </Field>
           </div>
           <div style={grid2}>
-            <Field id="licenceState" label="Licence issued in" required={!paper} error={errors.licenceState}>
+            <Field id="licenceState" label="Licence issued in" required={!loose} error={errors.licenceState}>
               <select id="licenceState" className="form-input form-input-lg select-menu" value={licenceState} onChange={(e) => setLicenceState(e.target.value)} aria-invalid={!!errors.licenceState || undefined}>
                 <option value="">Select state or country</option>
                 {LICENCE_STATES.map((s) => <option key={s} value={s}>{LICENCE_STATE_LABELS[s]}</option>)}
               </select>
             </Field>
-            <Field id="licenceNumber" label="Licence number" required={!paper} error={errors.licenceNumber}>
+            <Field id="licenceNumber" label="Licence number" required={!loose} hint={onFile.licenceNumber ? ON_FILE_HINT : undefined} error={errors.licenceNumber}>
               <input id="licenceNumber" className="form-input form-input-lg" value={licenceNumber} onChange={(e) => setLicenceNumber(e.target.value)}
                 autoCapitalize="characters" autoComplete="off" spellCheck={false} aria-invalid={!!errors.licenceNumber || undefined} />
             </Field>
           </div>
-          <Field id="licenceExpiry" label="Licence expiry" required={!paper} error={errors.licenceExpiry}>
+          <Field id="licenceExpiry" label="Licence expiry" required={!loose} error={errors.licenceExpiry}>
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.25fr)", gap: 6, maxWidth: 380 }}>
               <select aria-label="Expiry day" id="licenceExpiry" className="form-input form-input-lg select-menu select-menu-sm" value={licenceDay} onChange={(e) => setLicenceDay(e.target.value)}>
                 <option value="">Day</option>
@@ -388,7 +481,7 @@ export default function Step2Details({
               </select>
             </div>
           </Field>
-          <Field id="driverAddress" label="Address" required={!paper} hint={LICENCE_ADDRESS_HINT} error={errors.driverAddress}>
+          <Field id="driverAddress" label="Address" required={!loose} hint={onFile.driverAddress ? ON_FILE_HINT : LICENCE_ADDRESS_HINT} error={errors.driverAddress}>
             <input id="driverAddress" className="form-input form-input-lg" value={driverAddress}
               onChange={(e) => setDriverAddress(e.target.value)}
               autoComplete={NO_AUTOFILL} placeholder="Street, town, postcode" aria-invalid={!!errors.driverAddress || undefined} />
@@ -407,7 +500,9 @@ export default function Step2Details({
       <div className="card">
         <SectionHeader title="Other drivers" />
         <p className="wiz-sub" style={{ marginTop: -8 }}>
-          Anyone else who will drive the bus, up to {MAX_ADDITIONAL_DRIVERS}. Leave this empty if there&apos;s only one driver.
+          {complete?.extraDrivers.length
+            ? <>Already on the booking: {complete.extraDrivers.join(", ")}.{maxExtra > 0 ? ` You can add ${maxExtra} more.` : ""}</>
+            : <>Anyone else who will drive the bus, up to {MAX_ADDITIONAL_DRIVERS}. Leave this empty if there&apos;s only one driver.</>}
         </p>
         <div style={{ display: "flex", flexDirection: "column", gap: 24 }}>
           {extraDrivers.map((x, i) => {
@@ -469,7 +564,7 @@ export default function Step2Details({
               </fieldset>
             );
           })}
-          {extraDrivers.length < MAX_ADDITIONAL_DRIVERS && (
+          {extraDrivers.length < maxExtra && (
             <button type="button" className="btn-secondary" style={{ alignSelf: "flex-start" }}
               onClick={() => setExtraDrivers((ds) => [...ds, { ...EMPTY_DRIVER }])}>
               Add {extraDrivers.length ? "another" : "a"} driver
@@ -479,43 +574,10 @@ export default function Step2Details({
       </div>
 
       {/* Section C */}
-      <div className="card">
-        <SectionHeader title="Your trip" />
-        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          <div style={grid2}>
-            <Field id="pickupTime" label={`Pick-up time, ${fmtDateLong(startDate)}`} required error={errors.pickupTime}>
-              <TimeSelect id="pickupTime" value={pickupTime} onChange={(t) => { setPickupTime(t); clearKeyShortage(); }} invalid={!!errors.pickupTime}
-                from={pick?.from} to={pick?.to} placeholder="Select time" />
-            </Field>
-            <Field id="returnTime" label={`Drop-off time, ${fmtDateLong(endDate)}`} required error={errors.returnTime}>
-              <TimeSelect id="returnTime" value={returnTime} onChange={(t) => { setReturnTime(t); clearKeyShortage(); }} invalid={!!errors.returnTime}
-                from={windows.returnFrom} to={windows.returnTo} />
-            </Field>
-          </div>
-          {!paper && <KeyPickupPicker windows={windows} startDate={startDate} pickupTime={pickupTime} value={keyPickup}
-            onChange={(v) => { setKeyPickup(v); setErrors(({ keyPickup: _, ...rest }) => rest); }} error={errors.keyPickup} staffMode={staffMode}
-            isFree={staffMode ? undefined : (k) => keyIsFree(keySupply, keySpan(keySupply.windows, period, k))} />}
-          {/* The server's answer covers a key taken by another booking while this form was open. */}
-          {(noKey || errors.keyShortage) && (
-            <div id="field-keyShortage" className="wiz-key-early" role="alert">
-              <p style={{ fontWeight: 700, fontSize: 19, margin: 0 }}>No key free</p>
-              <p style={{ margin: "6px 0 0" }}>{noKey ?? errors.keyShortage}</p>
-              {staffMode && (
-                <label className="checkbox-label" style={{ fontSize: 16, marginTop: 12 }}>
-                  <input type="checkbox" checked={keyShortageOk} onChange={(e) => setKeyShortageOk(e.target.checked)} className="form-checkbox" />
-                  <span>Book it anyway. I&apos;ll make sure they have a key.</span>
-                </label>
-              )}
-            </div>
-          )}
-          <Field id="destination" label="Destination" required error={errors.destination}>
-            <input id="destination" className="form-input form-input-lg" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Town or venue" aria-invalid={!!errors.destination || undefined} />
-          </Field>
-        </div>
-      </div>
+      {!hold && tripCard}
 
       {/* No smartphone (staff bookings only) */}
-      {staffMode && (
+      {staffMode && !complete && (
         <div className="card" id="field-noSmartphone">
           <label className="checkbox-label" style={{ fontSize: 16 }}>
             <input type="checkbox" checked={noSmartphone} onChange={(e) => setNoSmartphone(e.target.checked)} className="form-checkbox" />
@@ -541,6 +603,7 @@ export default function Step2Details({
             <input type="checkbox" checked={conditionsAccepted} onChange={(e) => setConditionsAccepted(e.target.checked)} className="form-checkbox" />
             <span style={{ fontWeight: 700 }}>{staffSource === "paper" ? "The hirer signed the paper booking form" : staffMode ? "The hirer has read and agrees to the conditions of use" : "I agree to the conditions of use"}</span>
           </label>
+          {hold && <p className="field-hint" style={{ marginTop: 6 }}>This can wait until they collect the key.</p>}
           {errors.conditionsAccepted && <p className="field-error" role="alert">{errors.conditionsAccepted}</p>}
         </div>
       </div>
@@ -580,7 +643,7 @@ export default function Step2Details({
       <div className="wiz-actions">
         <button type="button" onClick={onBack} className="btn-secondary">Back</button>
         <button type="submit" disabled={submitting} className="btn-primary">
-          {submitting ? "Booking…" : "Book the bus"}
+          {complete ? (submitting ? "Saving…" : "Save details") : submitting ? "Booking…" : "Book the bus"}
         </button>
       </div>
     </form>

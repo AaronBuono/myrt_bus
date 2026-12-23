@@ -173,9 +173,11 @@ export async function renderBookingPdf(
   const w = new Writer(doc, font, bold, d.reference);
 
   if (opts.cancelled) {
-    w.header(`Booking ${d.reference}: CANCELLED`, "This booking has been cancelled. These are the details it had and the conditions of use the hirer agreed to.");
+    w.header(`Booking ${d.reference}: CANCELLED`, `This booking has been cancelled. These are the details it had${d.conditions ? " and the conditions of use the hirer agreed to" : ""}.`);
   } else {
-    w.header(`Booking ${d.reference}`, "Your booking details and the conditions of use you agreed to. Keep this for your records.");
+    w.header(`Booking ${d.reference}`, d.detailsPending
+      ? "Your booking so far. The rest is filled in at WAW before you get the key."
+      : "Your booking details and the conditions of use you agreed to. Keep this for your records.");
   }
 
   w.heading("Your trip");

@@ -18,7 +18,7 @@ export function adminBookingUrl(bookingId: string): string {
 }
 
 /** Returns whether the email was sent. */
-export async function sendConfirmationFor(bookingId: string, token: string, opts: { isChange?: boolean } = {}): Promise<boolean> {
+export async function sendConfirmationFor(bookingId: string, token: string, opts: { isChange?: boolean; isCompleted?: boolean } = {}): Promise<boolean> {
   try {
     const d = await getBookingEmailData(bookingId);
     if (!d) return false;

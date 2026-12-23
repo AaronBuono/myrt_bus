@@ -3,6 +3,7 @@
 import type { BookingResult } from "./BookingWizard";
 import { fmtIsoDateLong, fmtWallTime } from "@/lib/time";
 import type { StaffSource } from "@/lib/validation/booking";
+import { TO_BE_CONFIRMED } from "@/lib/payment";
 import { BUS_PARKING, RETURN_INSTRUCTION } from "@/lib/site";
 import { keyCollection, keyCollectionText, keyPickupText, type HireWindows } from "@/lib/hours";
 
@@ -12,7 +13,10 @@ export default function Step3Confirmed({ result, staffSource, windows }: { resul
     : staffSource ? `/admin?section=bookings&source=${staffSource}` : "/";
   const { reference, amountDue, category, isInvoicedOrg, startDate, endDate, pickupTime, returnTime, destination, zoneName, contactEmail, pickupPlace } = result;
 
-  const paymentText = category === "c"
+  const pending = result.detailsPending === true;
+  const paymentText = pending && zoneName === TO_BE_CONFIRMED && category !== "c"
+    ? "Worked out once we know where they're going."
+    : category === "c"
     ? "There's nothing to pay for this booking."
     : isInvoicedOrg
     ? "Your organisation will be invoiced. Nothing to pay at pick-up."
@@ -22,6 +26,7 @@ export default function Step3Confirmed({ result, staffSource, windows }: { resul
   const earlyKey = key?.early ? key : null;
   const place = pickupPlace ? `${pickupPlace.name}, ${pickupPlace.address}` : "WAW Credit Union, Myrtleford";
   const nextSteps: React.ReactNode[] = [
+    ...(pending ? [<><strong>Some details are still missing.</strong> Open this booking on the Today page and choose &quot;Fill in the rest&quot; when the hirer comes in, or sooner if they call back. The key can&apos;t be handed over until it&apos;s done.</>] : []),
     staffMode
       ? `The confirmation went to ${contactEmail}, with a private link to change or cancel. Give the hirer the reference above.`
       : `A confirmation email has been sent to ${contactEmail}. It has your booking details and a link to change or cancel.`,
@@ -49,7 +54,7 @@ export default function Step3Confirmed({ result, staffSource, windows }: { resul
           {[
             { label: "Pick up", value: `${fmtIsoDateLong(startDate)}, ${fmtWallTime(pickupTime)}` },
             { label: "Drop-off", value: `${fmtIsoDateLong(endDate)}, ${fmtWallTime(returnTime)}` },
-            { label: "Going to", value: `${destination} (${zoneName})` },
+            { label: "Going to", value: destination === zoneName ? destination : `${destination} (${zoneName})` },
             { label: "Cost", value: paymentText },
           ].map(({ label, value }) => (
             <div key={label}><dt>{label}</dt><dd>{value}</dd></div>

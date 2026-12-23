@@ -224,6 +224,18 @@ const requiredFields = {
   ageConfirmed,
 };
 
+/** Blank, or a valid Australian mobile (unlike optionalPhone, a typo is an error). */
+const optionalMobile = (label: string) =>
+  z.string().trim().optional().transform((v, ctx) => {
+    if (!v) return "";
+    const n = normaliseAuMobile(v);
+    if (!n) {
+      ctx.addIssue({ code: "custom", message: `${label} must be an Australian mobile, e.g. 0412 345 678` });
+      return z.NEVER;
+    }
+    return n;
+  });
+
 const paperFields = {
   contactMobile: optionalPhone("Contact phone"),
   contactAddress: optionalText("Contact address", 300),
@@ -279,6 +291,38 @@ export const staffBookingSchema = z.object({ ...sharedFields(optionalEmail), ...
  * createBooking stores blanks as "" or NULL.
  */
 export const paperBookingSchema = z.object({ ...sharedFields(optionalEmail), ...paperFields }).superRefine(checkBooking);
+
+/**
+ * WAW holding the bus for a caller: dates, contact name and mobile are enough. The rest is filled in
+ * before the key is handed over (bookings.details_pending). Anything that is given is still checked.
+ */
+export const wawHoldSchema = z.object({
+  ...sharedFields(optionalEmail),
+  ...paperFields,
+  contactMobile: auMobile("Contact mobile"),
+  driverMobile: optionalMobile("Driver's mobile"),
+  zoneId: optionalText("Destination zone", 64),
+  destination: optionalText("Destination", 200),
+  conditionsAccepted: z.boolean().optional().transform((v) => v ?? false),
+}).superRefine(checkBooking);
+
+type StaffParse =
+  | { success: true; data: BookingData; pending: boolean }
+  | { success: false; error: z.ZodError };
+
+/**
+ * Validates a staff booking by source, in the wizard and in the API. A WAW booking with everything
+ * filled in is an ordinary booking; with gaps it's accepted as `pending`. As with paper bookings,
+ * a pending booking's missing fields come out as "" and its ticks as false.
+ */
+export function parseStaffBooking(source: StaffSource, body: unknown): StaffParse {
+  const full = (source === "paper" ? paperBookingSchema : staffBookingSchema).safeParse(body);
+  if (full.success) return { success: true, data: full.data as BookingData, pending: false };
+  if (source !== "waw") return { success: false, error: full.error };
+  const hold = wawHoldSchema.safeParse(body);
+  if (hold.success) return { success: true, data: hold.data as unknown as BookingData, pending: true };
+  return { success: false, error: hold.error };
+}
 
 export type BookingInput = z.input<typeof bookingSchema>;
 export type BookingData = z.output<typeof bookingSchema>;
