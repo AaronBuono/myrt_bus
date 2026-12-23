@@ -1198,3 +1198,36 @@ test("migration 012 matches the schema and can run twice without bringing back a
   const [c] = await sql`SELECT COUNT(*)::int AS n FROM pg_constraint WHERE conname = 'bookings_key_out_once' AND condeferrable`;
   assert.equal(c.n, 1);
 });
+
+test("key supply: counts promised and unreturned keys, leaves out the booking being changed, and follows the keys in use", async () => {
+  const { getKeyNeeds, getKeySupply } = await import("@/lib/queries/keys");
+  const day = (iso: string) => ({ startDate: iso, endDate: iso });
+  // Fri 5 and Sun 7 June 2037. The seed has WAW open Saturday mornings.
+  const fri = await makeBooking({ licenceExpiry: "2040-01-01", ...day("2037-06-05"), pickupTime: "09:00", returnTime: "21:00" });
+  const sun = await makeBooking({ licenceExpiry: "2040-01-01", ...day("2037-06-07"), pickupTime: "09:00", returnTime: "16:00" });
+  const mine = async (now?: string) => (await getKeyNeeds(null, now)).needs.filter((n) => n.id === fri.id || n.id === sun.id).map((n) => [n.from, n.to]);
+  assert.deepEqual(await mine(), [["2037-06-05T09:00", "2037-06-06T09:00"], ["2037-06-06T09:00", "2037-06-08T09:00"]]);
+
+  const all = await getKeySupply();
+  assert.equal((await getKeySupply(sun.id)).spans.length, all.spans.length - 1);
+  assert.deepEqual(Object.keys(all.spans[0]).sort(), ["from", "to"], "nothing that identifies a booking");
+
+  const added = await sql`INSERT INTO bus_keys (name) VALUES ('Supply test key') RETURNING id`;
+  assert.equal((await getKeySupply()).keys, all.keys + 1);
+  // Out with a key that's then retired: neither the key nor the hire counts.
+  await sql`UPDATE bookings SET status = 'picked_up', keys_collected_at = ${"2037-06-04T00:00:00Z"}::timestamptz, key_id = ${added[0].id}::uuid WHERE id = ${fri.id}::uuid`;
+  assert.equal((await mine())[0][0], "2037-06-04T10:00", "runs from the real handover");
+  await sql`UPDATE bus_keys SET is_active = FALSE WHERE id = ${added[0].id}::uuid`;
+  assert.equal((await mine()).length, 1);
+  await sql`UPDATE bus_keys SET is_active = TRUE WHERE id = ${added[0].id}::uuid`;
+
+  // Overdue on Tuesday: back at the earliest when WAW can next take it. Ticked back: gone.
+  assert.equal((await mine("2037-06-09T18:00"))[0][1], "2037-06-10T09:00");
+  assert.equal((await mine("2037-06-09T18:00")).length, 1, "a confirmed booking nobody came for stops counting");
+  await sql`UPDATE bookings SET status = 'returned', keys_returned_at = NOW() WHERE id = ${fri.id}::uuid`;
+  assert.equal((await mine()).length, 1);
+  await cancelBooking(sun.id, "customer");
+  assert.equal((await mine()).length, 0);
+  await sql`UPDATE bookings SET key_id = NULL WHERE key_id = ${added[0].id}::uuid`;
+  await sql`DELETE FROM bus_keys WHERE id = ${added[0].id}::uuid`;
+});

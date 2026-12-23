@@ -3,6 +3,8 @@
 import { useState } from "react";
 import type { PricingZone } from "@/lib/queries/home";
 import DateRangePicker from "./DateRangePicker";
+import { datesHaveKey, NO_KEY_DATES, type KeySupply } from "@/lib/key-supply";
+import { nowInMelbourne } from "@/lib/time";
 
 interface Props {
   zones: PricingZone[];
@@ -12,12 +14,14 @@ interface Props {
   setSelectedDates: (d: string[]) => void;
   zoneId: string;
   setZoneId: (id: string) => void;
+  /** Set for hirers: dates with no key free are refused here, before they fill in the form. */
+  keySupply?: KeySupply;
   onNext: () => void;
 }
 
 export default function Step1Dates({
   zones, unavailableDates, closedWeekdays,
-  selectedDates, setSelectedDates, zoneId, setZoneId, onNext,
+  selectedDates, setSelectedDates, zoneId, setZoneId, keySupply, onNext,
 }: Props) {
   const days = selectedDates.length;
   const selectedZone = zones.find((z) => z.id === zoneId);
@@ -29,6 +33,8 @@ export default function Step1Dates({
 
   function next() {
     if (days === 0) { setProblem("Choose your pick-up and drop-off days on the calendar first."); return; }
+    const sorted = [...selectedDates].sort();
+    if (keySupply && !datesHaveKey(keySupply, sorted[0], sorted[sorted.length - 1], nowInMelbourne())) { setProblem(NO_KEY_DATES); return; }
     if (zoneId === "") { setProblem("Choose where you're going."); return; }
     setProblem(null);
     onNext();

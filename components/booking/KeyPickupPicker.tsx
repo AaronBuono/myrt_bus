@@ -12,7 +12,7 @@ import { fmtWallTime, nowInMelbourne } from "@/lib/time";
  * Day first, then time (AJ, 23 Dec). `value` is "YYYY-MM-DDTHH:MM", or "YYYY-MM-DDT" while only the
  * day is chosen: validation refuses that, so a half-made choice is never dropped silently.
  */
-export default function KeyPickupPicker({ windows, startDate, pickupTime, value, onChange, error, staffMode = false }: {
+export default function KeyPickupPicker({ windows, startDate, pickupTime, value, onChange, error, staffMode = false, isFree }: {
   windows: HireWindows;
   startDate: string;
   pickupTime: string;
@@ -21,8 +21,12 @@ export default function KeyPickupPicker({ windows, startDate, pickupTime, value,
   error?: string;
   /** Staff booking: "the hirer", and the choice is optional (WAW can hand the key over now). */
   staffMode?: boolean;
+  /** Hirers are only offered times when a key is free. */
+  isFree?: (keyPickup: string) => boolean;
 }) {
-  const options = startDate && pickupTime ? keyPickupOptions(windows, startDate, pickupTime, staffMode ? undefined : nowInMelbourne()) : [];
+  const options = (startDate && pickupTime ? keyPickupOptions(windows, startDate, pickupTime, staffMode ? undefined : nowInMelbourne()) : [])
+    .map((o) => (isFree ? { ...o, times: o.times.filter((t) => isFree(`${o.date}T${t}`)) } : o))
+    .filter((o) => o.times.length > 0);
   const [chosenDay, chosenTime = ""] = value.split("T");
   const chosen = options.find((o) => o.date === chosenDay);
   const offered = !!chosen && (!chosenTime || chosen.times.includes(chosenTime));

@@ -2,6 +2,8 @@ import "server-only";
 import { NextResponse, after } from "next/server";
 import { lookupCustomerCode, getPricingSnapshot, getCurrentConditions, createBooking, getHireWindows, getPickupPlace } from "@/lib/queries/booking";
 import { hireWindowError, checkKeyPickup } from "@/lib/hours";
+import { keyShortage } from "@/lib/key-supply";
+import { getKeySupply } from "@/lib/queries/keys";
 import { startsTooFarAhead, type BookingData, type StaffSource } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
 import { melbourneToUtc, nowInMelbourne } from "@/lib/time";
@@ -12,7 +14,7 @@ import { sendConfirmationFor, notifyStaff } from "@/lib/notifications";
  * time checks, zone, conditions version, insert, overlap, and the confirmation email.
  * A paper booking skips the opening-hours check: its times were agreed before the portal existed.
  */
-export async function submitBooking(d: BookingData, staff?: { userId: string; label: string; source: StaffSource; noSmartphone?: boolean }) {
+export async function submitBooking(d: BookingData, staff?: { userId: string; label: string; source: StaffSource; noSmartphone?: boolean; keyShortageOk?: boolean }) {
   if (melbourneToUtc(d.startDate, d.pickupTime).getTime() <= Date.now()) {
     return NextResponse.json(
       { error: "The pick-up time has already passed.", fieldErrors: { pickupTime: "Choose a pick-up time in the future" } },
@@ -25,11 +27,12 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
   }
 
   try {
-    const [{ zones, additionalDayRate }, conditions, org, windows] = await Promise.all([
+    const [{ zones, additionalDayRate }, conditions, org, windows, keySupply] = await Promise.all([
       getPricingSnapshot(),
       getCurrentConditions(),
       d.customerCode ? lookupCustomerCode(d.customerCode) : Promise.resolve(null),
       getHireWindows(),
+      getKeySupply(),
     ]);
 
     if (d.customerCode && !org) {
@@ -48,6 +51,12 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
       : checkKeyPickup(windows, d, d.keyPickup, { required: !staff, now: staff ? undefined : nowInMelbourne() });
     if (!keyCheck.ok) {
       return NextResponse.json({ error: keyCheck.message, fieldErrors: { keyPickup: keyCheck.message } }, { status: 400 });
+    }
+
+    // No key would be free: refused online; staff are warned and can book anyway.
+    const noKey = staff?.keyShortageOk ? null : keyShortage(keySupply, d, { keyPickup: keyCheck.value, now: staff ? undefined : nowInMelbourne() });
+    if (noKey) {
+      return NextResponse.json({ error: noKey, code: "key_shortage", fieldErrors: { keyShortage: noKey } }, { status: 409 });
     }
 
     const zone = zones.find((z) => z.id === d.zoneId);

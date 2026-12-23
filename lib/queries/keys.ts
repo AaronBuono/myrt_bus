@@ -1,5 +1,8 @@
 import { sql } from "@/lib/db";
 import { holderState, type BusKey, type KeyHolder } from "@/lib/keys";
+import { keyFreeAgain, keySpan, type KeySpan, type KeySupply } from "@/lib/key-supply";
+import { getHireWindows } from "@/lib/queries/booking";
+import { nowInMelbourne } from "@/lib/time";
 
 type Row = Record<string, unknown>;
 type Actor = { userId: string; userLabel: string };
@@ -145,4 +148,51 @@ export async function getKeyCollections(from: string, to: string) {
            AND (b.pickup_at AT TIME ZONE 'Australia/Melbourne')::date BETWEEN ${from}::date AND ${to}::date + 7)
     ORDER BY COALESCE(b.keys_collected_at, b.key_pickup_at, b.pickup_at)
   `) as Row[];
+}
+
+export type KeyNeed = KeySpan & { id: string; reference: string; contact: string | null };
+
+/**
+ * Every key that is out or promised, and for how long (see lib/key-supply.ts). A key that should be back
+ * but isn't ticked counts as back at WAW's next opening: the tick is optional, so it can't block bookings for good.
+ */
+export async function getKeyNeeds(excludeBookingId: string | null = null, now: string = nowInMelbourne()) {
+  const [windows, rows, counts] = await Promise.all([
+    getHireWindows(),
+    sql`
+      SELECT b.id, b.reference, b.contact_person, b.status::text AS status,
+             to_char(b.keys_collected_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI') AS collected,
+             to_char(b.key_pickup_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI') AS key_pickup,
+             to_char(b.pickup_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI') AS pickup,
+             to_char(b.return_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI') AS ret
+      FROM bookings b
+      LEFT JOIN bus_keys k ON k.id = b.key_id
+      WHERE b.keys_returned_at IS NULL
+        AND (b.status IN ('confirmed', 'picked_up') OR b.keys_collected_at IS NOT NULL)
+        AND (${excludeBookingId}::uuid IS NULL OR b.id <> ${excludeBookingId}::uuid)
+        AND k.is_active IS DISTINCT FROM FALSE  -- a retired key isn't one of the keys counted below
+      ORDER BY b.pickup_at
+    ` as Promise<Row[]>,
+    sql`SELECT COUNT(*)::int AS n FROM bus_keys WHERE is_active` as Promise<Row[]>,
+  ]);
+  const needs: KeyNeed[] = [];
+  for (const r of rows) {
+    const [startDate, pickupTime] = (r.pickup as string).split("T");
+    const [endDate, returnTime] = (r.ret as string).split("T");
+    const status = r.status as string;
+    const collected = r.collected as string | null;
+    const past = (r.ret as string) < now;
+    if (past && status === "confirmed" && !collected) continue; // never came for it
+    const span = keySpan(windows, { startDate, endDate, pickupTime, returnTime }, collected ?? (r.key_pickup as string | null));
+    // Bus dropped off, booking cancelled, or running late: the earliest the key can be back is the next opening.
+    if (past || status === "returned" || status === "cancelled") span.to = keyFreeAgain(windows, now);
+    needs.push({ ...span, id: r.id as string, reference: r.reference as string, contact: (r.contact_person as string | null) ?? null });
+  }
+  return { keys: Number(counts[0]?.n ?? 0), needs, windows };
+}
+
+/** The same for the booking forms and checks, with nothing that identifies a booking. */
+export async function getKeySupply(excludeBookingId: string | null = null): Promise<KeySupply> {
+  const { keys, needs, windows } = await getKeyNeeds(excludeBookingId);
+  return { keys, windows, spans: needs.map(({ from, to }) => ({ from, to })) };
 }

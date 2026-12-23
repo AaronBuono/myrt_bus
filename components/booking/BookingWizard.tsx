@@ -6,6 +6,7 @@ import Step2Details from "./Step2Details";
 import Step3Confirmed from "./Step3Confirmed";
 import type { PricingZone } from "@/lib/queries/home";
 import type { HireWindows } from "@/lib/hours";
+import type { KeySupply } from "@/lib/key-supply";
 import type { StaffSource } from "@/lib/validation/booking";
 import type { Category } from "@/lib/category";
 
@@ -40,13 +41,15 @@ interface Props {
   conditions: ConditionsInfo;
   /** Opening hours (pick-up) and the return window. */
   windows: HireWindows;
+  /** Bus keys and when they're out, to refuse (or warn staff about) a hire with no key. */
+  keySupply: KeySupply;
   /** Staff booking on a hirer's behalf: WAW counter (/coordinator), or an admin entering a paper booking or taking one (/admin). */
   staffSource?: StaffSource;
 }
 
 const STEPS = ["Dates and destination", "Your details", "Booked"];
 
-export default function BookingWizard({ zones, unavailableDates, conditions, windows, staffSource }: Props) {
+export default function BookingWizard({ zones, unavailableDates, conditions, windows, keySupply, staffSource }: Props) {
   const staffMode = !!staffSource;
   const [step, setStep] = useState(1);
   const [selectedDates, setSelectedDates] = useState<string[]>([]);
@@ -103,6 +106,7 @@ export default function BookingWizard({ zones, unavailableDates, conditions, win
             zones={zones} unavailableDates={unavailableDates} closedWeekdays={[]}
             selectedDates={selectedDates} setSelectedDates={setSelectedDates}
             zoneId={zoneId} setZoneId={setZoneId}
+            keySupply={staffMode ? undefined : keySupply}
             onNext={() => { history.pushState({ step: 2 }, ""); setStep(2); }}
           />
         )}
@@ -111,6 +115,7 @@ export default function BookingWizard({ zones, unavailableDates, conditions, win
             selectedDates={selectedDates} zoneId={zoneId} zones={zones}
             initialConditions={conditions}
             windows={windows}
+            keySupply={keySupply}
             staffSource={staffSource}
             onBack={() => history.back()}
             onConfirmed={(r) => { history.pushState({ step: 3 }, ""); setResult(r); setStep(3); }}

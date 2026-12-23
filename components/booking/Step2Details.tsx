@@ -19,6 +19,7 @@ import {
 import TimeSelect from "./TimeSelect";
 import { pickupWindow, hireWindowError, checkKeyPickup, type HireWindows } from "@/lib/hours";
 import KeyPickupPicker from "./KeyPickupPicker";
+import { keyIsFree, keyShortage, keySpan, type KeySupply } from "@/lib/key-supply";
 import type { StaffSource } from "@/lib/validation/booking";
 import { normaliseCustomerCode, rateFor, type Category } from "@/lib/category";
 import { daysInclusive, fmtWallTime, nowInMelbourne } from "@/lib/time";
@@ -53,6 +54,7 @@ interface Props {
   zones: PricingZone[];
   initialConditions: ConditionsInfo;
   windows: HireWindows;
+  keySupply: KeySupply;
   staffSource?: StaffSource;
   onBack: () => void;
   onConfirmed: (result: BookingResult) => void;
@@ -75,11 +77,11 @@ const FIELD_ORDER = [
   "driverName", "driverMobile", "licenceState", "licenceNumber", "licenceExpiry", "driverAddress", "ageConfirmed",
   "additionalDrivers",
   ...Array.from({ length: MAX_ADDITIONAL_DRIVERS }, (_, i) => DRIVER_KEYS.map((k) => `additionalDrivers.${i}.${k}`)).flat(),
-  "pickupTime", "returnTime", "keyPickup", "destination", "conditionsAccepted",
+  "pickupTime", "returnTime", "keyPickup", "keyShortage", "destination", "conditionsAccepted",
 ];
 
 export default function Step2Details({
-  selectedDates, zoneId, zones, initialConditions, windows, staffSource, onBack, onConfirmed,
+  selectedDates, zoneId, zones, initialConditions, windows, keySupply, staffSource, onBack, onConfirmed,
 }: Props) {
   const staffMode = !!staffSource;
   // Copying an old paper form: phone, address, driver and licence details may be missing.
@@ -128,6 +130,13 @@ export default function Step2Details({
   const [destination, setDestination] = useState("");
   // Out-of-hours pick-up: when the hirer will collect the key from WAW ("YYYY-MM-DDTHH:MM").
   const [keyPickup, setKeyPickup] = useState("");
+  // No key would be free: hirers have to change something; staff are warned and can book anyway.
+  const [keyShortageOk, setKeyShortageOk] = useState(false);
+  const clearKeyShortage = () => setErrors(({ keyShortage: _, ...rest }) => rest);
+  const period = { startDate, endDate, pickupTime, returnTime };
+  const noKey = keyShortage(keySupply, period, {
+    keyPickup: keyPickup.split("T")[1] ? keyPickup : null, now: staffMode ? undefined : nowInMelbourne(),
+  });
 
   const [conditionsAccepted, setConditionsAccepted] = useState(false);
   const [submitting, setSubmitting] = useState(false);
@@ -226,7 +235,9 @@ export default function Step2Details({
     const keyCheck = paper || !pickupTime
       ? null
       : checkKeyPickup(windows, payload, keyPickup, { required: !staffMode, now: staffMode ? undefined : nowInMelbourne() });
-    const keyError = keyCheck && !keyCheck.ok ? { keyPickup: keyCheck.message } : null;
+    const keyError: Record<string, string> | null = noKey && !(staffMode && keyShortageOk)
+      ? { keyShortage: staffMode ? "No key would be free. Change the times, or tick to book anyway." : noKey }
+      : keyCheck && !keyCheck.ok ? { keyPickup: keyCheck.message } : null;
     if (!parsed.success) {
       showErrors({ ...fieldErrors(parsed.error), ...keyError });
       setFormError("Please check the highlighted fields.");
@@ -249,7 +260,7 @@ export default function Step2Details({
       const res = await fetch(staffMode ? "/api/staff/bookings" : "/api/bookings", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(staffSource ? { ...payload, source: staffSource, noSmartphone } : payload),
+        body: JSON.stringify(staffSource ? { ...payload, source: staffSource, noSmartphone, keyShortageOk } : payload),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -473,16 +484,30 @@ export default function Step2Details({
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
           <div style={grid2}>
             <Field id="pickupTime" label={`Pick-up time, ${fmtDateLong(startDate)}`} required error={errors.pickupTime}>
-              <TimeSelect id="pickupTime" value={pickupTime} onChange={setPickupTime} invalid={!!errors.pickupTime}
+              <TimeSelect id="pickupTime" value={pickupTime} onChange={(t) => { setPickupTime(t); clearKeyShortage(); }} invalid={!!errors.pickupTime}
                 from={pick?.from} to={pick?.to} placeholder="Select time" />
             </Field>
             <Field id="returnTime" label={`Drop-off time, ${fmtDateLong(endDate)}`} required error={errors.returnTime}>
-              <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} invalid={!!errors.returnTime}
+              <TimeSelect id="returnTime" value={returnTime} onChange={(t) => { setReturnTime(t); clearKeyShortage(); }} invalid={!!errors.returnTime}
                 from={windows.returnFrom} to={windows.returnTo} />
             </Field>
           </div>
           {!paper && <KeyPickupPicker windows={windows} startDate={startDate} pickupTime={pickupTime} value={keyPickup}
-            onChange={(v) => { setKeyPickup(v); setErrors(({ keyPickup: _, ...rest }) => rest); }} error={errors.keyPickup} staffMode={staffMode} />}
+            onChange={(v) => { setKeyPickup(v); setErrors(({ keyPickup: _, ...rest }) => rest); }} error={errors.keyPickup} staffMode={staffMode}
+            isFree={staffMode ? undefined : (k) => keyIsFree(keySupply, keySpan(keySupply.windows, period, k))} />}
+          {/* The server's answer covers a key taken by another booking while this form was open. */}
+          {(noKey || errors.keyShortage) && (
+            <div id="field-keyShortage" className="wiz-key-early" role="alert">
+              <p style={{ fontWeight: 700, fontSize: 19, margin: 0 }}>No key free</p>
+              <p style={{ margin: "6px 0 0" }}>{noKey ?? errors.keyShortage}</p>
+              {staffMode && (
+                <label className="checkbox-label" style={{ fontSize: 16, marginTop: 12 }}>
+                  <input type="checkbox" checked={keyShortageOk} onChange={(e) => setKeyShortageOk(e.target.checked)} className="form-checkbox" />
+                  <span>Book it anyway. I&apos;ll make sure they have a key.</span>
+                </label>
+              )}
+            </div>
+          )}
           <Field id="destination" label="Destination" required error={errors.destination}>
             <input id="destination" className="form-input form-input-lg" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Town or venue" aria-invalid={!!errors.destination || undefined} />
           </Field>
