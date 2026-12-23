@@ -1,4 +1,5 @@
 import { sql } from "@/lib/db";
+import { isKeyConflict } from "@/lib/reference";
 import type { PaymentMethod } from "@/lib/payment";
 
 type Row = Record<string, unknown>;
@@ -111,6 +112,7 @@ export async function getBookingDetail(id: string) {
       b.destination, b.purpose, b.passenger_count,
       b.amount_due, b.payment_method::text AS payment_method, b.paid_at, pd.display_name AS paid_recorded_by,
       b.conditions_accepted_at, c.version AS conditions_version,
+      b.key_id, bk.name AS key_name,
       b.keys_collected_at, b.licence_sighted, b.key_handed_over, b.odometer_out, pu.display_name AS picked_up_by,
       b.keys_returned_at, b.odometer_in, b.fuel_full, b.bus_cleaned, b.damage_notes, b.damage_photo_url,
       rt.display_name AS returned_by,
@@ -134,6 +136,7 @@ export async function getBookingDetail(id: string) {
     FROM bookings b
     LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     LEFT JOIN conditions_of_use c ON c.id = b.conditions_version_id
+    LEFT JOIN bus_keys bk ON bk.id = b.key_id
     LEFT JOIN users pu ON pu.id = b.picked_up_by_user_id
     LEFT JOIN users pd ON pd.id = b.paid_recorded_by_user_id
     LEFT JOIN users rt ON rt.id = b.returned_by_user_id
@@ -192,7 +195,7 @@ export async function getDayView(date: string) {
       b.id, b.reference, b.status, b.booker_name, b.organisation_name, b.contact_person, b.contact_phone,
       b.booker_email, b.contact_address, b.destination, b.zone_name, b.amount_due, b.category, b.is_invoiced_org,
       b.pickup_at, b.return_at, b.cancelled_at, b.cancellation_reason,
-      b.keys_collected_at, b.odometer_out, b.keys_returned_at, b.odometer_in,
+      b.key_id, bk.name AS key_name, b.keys_collected_at, b.odometer_out, b.keys_returned_at, b.odometer_in,
       b.fuel_full, b.bus_cleaned, b.damage_notes, b.damage_photo_url,
       b.paid_at, b.payment_method::text AS payment_method,
       b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at,
@@ -200,6 +203,7 @@ export async function getDayView(date: string) {
       prev.id AS prev_keys_id, prev.reference AS prev_keys_reference, prev.contact_person AS prev_keys_contact,
       -- Still on the road (or the key was collected early): WAW must not tick it back from this pop-up.
       (prev.status = 'picked_up' AND prev.return_at > NOW()) AS prev_keys_still_out, prev.return_at AS prev_keys_return_at,
+      prev.key_id AS prev_keys_key_id, prev.key_name AS prev_keys_key_name,
       kb.display_name AS keys_back_by,
       d.full_name AS driver_name, d.mobile AS driver_mobile,
       d.licence_number, d.licence_state, d.licence_expiry::text AS licence_expiry, d.home_address,
@@ -216,10 +220,12 @@ export async function getDayView(date: string) {
     LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     LEFT JOIN bookings nxt ON nxt.replaces_booking_id = b.id
     LEFT JOIN users kb ON kb.id = b.returned_by_user_id
+    LEFT JOIN bus_keys bk ON bk.id = b.key_id
     -- The hire before this one, if its keys were never ticked back (warned about at the next handover).
     LEFT JOIN LATERAL (
-      SELECT p.id, p.reference, p.contact_person, p.keys_returned_at, p.status, p.return_at
+      SELECT p.id, p.reference, p.contact_person, p.keys_returned_at, p.status, p.return_at, p.key_id, pk.name AS key_name
       FROM bookings p
+      LEFT JOIN bus_keys pk ON pk.id = p.key_id
       WHERE p.id <> b.id AND p.status IN ('picked_up', 'returned') AND p.pickup_at < b.pickup_at
       ORDER BY p.pickup_at DESC
       LIMIT 1
@@ -238,7 +244,7 @@ export async function getDayView(date: string) {
   `) as Row[];
 }
 
-/** Hires holding a key right now (handed over, not ticked back, not dropped off). There are two keys. */
+/** Hires holding a key right now (handed over, not ticked back, not dropped off), whether or not the key was named. */
 export async function getKeysOut(): Promise<Array<{ id: string; reference: string; contact: string | null; returnAt: string }>> {
   const rows = (await sql`
     SELECT id, reference, contact_person, return_at FROM bookings
@@ -266,21 +272,27 @@ export async function getCalendarBookings(from: string, to: string) {
 }
 
 /**
- * Returns "ok", "not_confirmed" (cancelled or already out) or "unpaid" (the hirer pays at pickup
- * and no payment was recorded, before or with this pickup).
+ * Returns "ok", "not_confirmed" (cancelled or already out), "unpaid" (the hirer pays at pickup
+ * and no payment was recorded, before or with this pickup) or "key_out" (that key is recorded as
+ * being with another booking).
  */
 export async function recordPickup(bookingId: string, data: {
   userId: string; userLabel: string; licenceSighted: boolean; keyHandedOver: boolean;
   paymentMethod: PaymentMethod | null;
   /** The driver now types the reading at check-in; WAW no longer does. Kept for admin corrections and tests. */
   odometerOut?: number | null;
-}): Promise<"ok" | "not_confirmed" | "unpaid"> {
-  const rows = (await sql`
+  /** Which key (bus_keys.id). Null = WAW couldn't tell. */
+  keyId?: string | null;
+}): Promise<"ok" | "not_confirmed" | "unpaid" | "key_out"> {
+  const keyId = data.keyId ?? null;
+  let rows: Row[];
+  try {
+    rows = (await sql`
     WITH u AS (
       UPDATE bookings SET
         status = 'picked_up', keys_collected_at = NOW(), picked_up_by_user_id = ${data.userId}::uuid,
         odometer_out = COALESCE(${data.odometerOut ?? null}::int, odometer_out), licence_sighted = ${data.licenceSighted}, key_handed_over = ${data.keyHandedOver},
-        manage_token_hash = NULL,
+        manage_token_hash = NULL, key_id = ${keyId}::uuid,
         paid_at = CASE WHEN paid_at IS NULL AND ${data.paymentMethod}::text IS NOT NULL THEN NOW() ELSE paid_at END,
         payment_method = CASE WHEN paid_at IS NULL AND ${data.paymentMethod}::text IS NOT NULL
                               THEN ${data.paymentMethod}::text::payment_method ELSE payment_method END,
@@ -296,11 +308,16 @@ export async function recordPickup(bookingId: string, data: {
       INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
       SELECT 'booking', id::text, id, 'picked_up', ${data.userId}::uuid, ${data.userLabel},
              jsonb_build_object('odometer_out', ${data.odometerOut ?? null}::int, 'licence_sighted', ${data.licenceSighted}::boolean,
-                                'key_handed_over', ${data.keyHandedOver}::boolean, 'payment_method', ${data.paymentMethod}::text)
+                                'key_handed_over', ${data.keyHandedOver}::boolean, 'payment_method', ${data.paymentMethod}::text,
+                                'key', (SELECT name FROM bus_keys WHERE id = ${keyId}::uuid), 'key_id', ${keyId}::uuid)
       FROM u
     )
     SELECT id FROM u
   `) as Row[];
+  } catch (err) {
+    if (isKeyConflict(err)) return "key_out";
+    throw err;
+  }
   if (rows.length > 0) return "ok";
   const cur = (await sql`
     SELECT status = 'confirmed' OR (status = 'picked_up' AND auto_picked_up_at IS NOT NULL AND keys_collected_at IS NULL) AS open
@@ -357,12 +374,12 @@ export async function clearPaid(bookingId: string, data: { userId: string; userL
 export async function undoPickup(bookingId: string, data: { userId: string; userLabel: string }): Promise<boolean> {
   const rows = (await sql`
     WITH old AS (
-      SELECT id, keys_collected_at, picked_up_by_user_id, licence_sighted, key_handed_over, no_smartphone, auto_picked_up_at
+      SELECT id, keys_collected_at, picked_up_by_user_id, licence_sighted, key_handed_over, no_smartphone, auto_picked_up_at, key_id
       FROM bookings WHERE id = ${bookingId}::uuid AND status = 'picked_up'
       FOR UPDATE
     ), u AS (
       UPDATE bookings b SET status = 'confirmed', keys_collected_at = NULL, picked_up_by_user_id = NULL,
-                            licence_sighted = NULL, key_handed_over = NULL,
+                            licence_sighted = NULL, key_handed_over = NULL, key_id = NULL,
                             -- Otherwise the no-smartphone sweep would move it straight back out.
                             no_smartphone = FALSE, auto_picked_up_at = NULL
       FROM old WHERE b.id = old.id
@@ -372,7 +389,7 @@ export async function undoPickup(bookingId: string, data: { userId: string; user
       SELECT 'booking', old.id::text, old.id, 'pickup_undone', ${data.userId}::uuid, ${data.userLabel},
              jsonb_build_object('keys_collected_at', old.keys_collected_at, 'picked_up_by_user_id', old.picked_up_by_user_id,
                                 'licence_sighted', old.licence_sighted, 'key_handed_over', old.key_handed_over,
-                                'no_smartphone', old.no_smartphone, 'auto_picked_up_at', old.auto_picked_up_at)
+                                'no_smartphone', old.no_smartphone, 'auto_picked_up_at', old.auto_picked_up_at, 'key_id', old.key_id)
       FROM old JOIN u ON u.id = old.id
     )
     SELECT id FROM u
@@ -384,7 +401,7 @@ export async function undoPickup(bookingId: string, data: { userId: string; user
  * Admin fallback for a return recorded by mistake: back to picked_up, return readings cleared.
  * Also turns off "No smartphone", so an automatic return that's undone stays undone
  * (damage notes and photos are kept). Throws an overlap violation (23P01) if another booking
- * now holds those dates.
+ * now holds those dates, or a key conflict if its key has since gone out with someone else.
  */
 export async function undoReturn(bookingId: string, data: { userId: string; userLabel: string }): Promise<boolean> {
   const rows = (await sql`
@@ -445,8 +462,9 @@ export async function recordReturn(bookingId: string, data: {
 /**
  * WAW (or an admin) ticks that the keys are back through the key slot. Sets keys_returned_at and who.
  * A booking still out (the hirer didn't record a drop-off) moves to returned, so the bus is free.
- * Returns "returned" when it moved the booking, "ok" when it was already dropped off, or
- * "not_out" (cancelled, never picked up, or the keys were already ticked back).
+ * A booking cancelled after its key went out stays cancelled; only the key is ticked.
+ * Returns "returned" when it moved the booking, "ok" when only the key was ticked, or
+ * "not_out" (never picked up, or the keys were already ticked back).
  */
 export async function markKeysBack(
   bookingId: string,
@@ -455,11 +473,13 @@ export async function markKeysBack(
   const rows = (await sql`
     WITH old AS (
       SELECT id, status FROM bookings
-      WHERE id = ${bookingId}::uuid AND status IN ('picked_up', 'returned') AND keys_returned_at IS NULL
-        AND (NOT ${data.onlyIfEnded ?? false}::boolean OR status = 'returned' OR return_at <= NOW())
+      WHERE id = ${bookingId}::uuid AND keys_returned_at IS NULL
+        AND (status IN ('picked_up', 'returned') OR (status = 'cancelled' AND keys_collected_at IS NOT NULL))
+        AND (NOT ${data.onlyIfEnded ?? false}::boolean OR status <> 'picked_up' OR return_at <= NOW())
       FOR UPDATE
     ), u AS (
-      UPDATE bookings b SET keys_returned_at = NOW(), returned_by_user_id = ${data.userId}::uuid, status = 'returned'
+      UPDATE bookings b SET keys_returned_at = NOW(), returned_by_user_id = ${data.userId}::uuid,
+        status = CASE WHEN old.status = 'cancelled' THEN old.status ELSE 'returned'::booking_status END
       FROM old WHERE b.id = old.id
       RETURNING b.id
     ), log AS (

@@ -8,6 +8,7 @@ const TABS = [
   { key: "bookings", label: "Bookings" },
   { key: "book", label: "New booking" },
   { key: "bus", label: "Bus" },
+  { key: "assets", label: "Assets" },
   { key: "settings", label: "Settings" },
 ] as const;
 

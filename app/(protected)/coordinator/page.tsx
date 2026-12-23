@@ -3,6 +3,7 @@ import Link from "next/link";
 import { runNoSmartphoneSweep } from "@/lib/notifications";
 import DashboardSection from "../admin/sections/DashboardSection";
 import BookingsSection from "../admin/sections/BookingsSection";
+import AssetsSection from "../admin/sections/AssetsSection";
 import DaySection from "../admin/sections/DaySection";
 import NewBookingSection from "../admin/sections/NewBookingSection";
 
@@ -21,6 +22,7 @@ type SearchParams = Promise<{
 
 const TABS = [
   { key: "day", label: "Today" },
+  { key: "assets", label: "Assets" },
   { key: "dashboard", label: "Dashboard" },
   { key: "bookings", label: "Bookings" },
   { key: "book", label: "New booking" },
@@ -67,6 +69,7 @@ export default async function CoordinatorPage({ searchParams }: { searchParams: 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
         {section === "day" && <DaySection date={params.date} month={params.month} showPii={showPii} canAct={canUseCounter(user)} basePath="/coordinator" />}
         {section === "dashboard" && <DashboardSection basePath="/coordinator" />}
+        {section === "assets" && <AssetsSection basePath="/coordinator" canAct={canUseCounter(user)} />}
         {section === "book" && canMakeBookings && <NewBookingSection source="waw" />}
         {section === "bookings" && (
           <BookingsSection
