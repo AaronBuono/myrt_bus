@@ -51,3 +51,15 @@ export const GALLERY: readonly GalleryPhoto[] = [
   photo("back", "Back", "The bus from straight behind"),
   photo("back-driver-side", "Back and driver's side", "The bus from behind, showing the driver's side"),
 ];
+
+/**
+ * Photos in the home page's "Where to go" boxes. `src: null` shows a drawn stand-in marked
+ * "Photo coming soon". To add one, put a 3:2 WebP (about 1200x800) in /public/places and set `src`.
+ */
+export type Place = "bank" | "bus" | "keySlot";
+
+export const PLACE_PHOTOS: Record<Place, { src: string | null; alt: string }> = {
+  bank: { src: null, alt: "The front of the WAW Credit Union branch" },
+  bus: { src: null, alt: "The Alpine Community Bus parked at Alpine Health Myrtleford" },
+  keySlot: { src: null, alt: "The key slot at WAW Credit Union" },
+};

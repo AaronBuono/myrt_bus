@@ -40,8 +40,5 @@ export const BUS_PARKING = {
   address: "30 O'Donnell Ave, Myrtleford VIC 3737",
 } as const;
 
-/** Photo of the wrapped bus at its sign, once it exists (put the file in /public). null = placeholder. */
-export const BUS_PARKING_PHOTO: string | null = null;
-
 export const RETURN_INSTRUCTION =
   `Park the bus back at ${BUS_PARKING.name}, then drop the key through the key slot at WAW.`;

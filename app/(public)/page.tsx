@@ -2,9 +2,10 @@ export const dynamic = "force-dynamic";
 
 import Link from "next/link";
 import HeroPhotos from "@/components/HeroPhotos";
+import PlacePhoto from "@/components/PlacePhoto";
 import { getHomePageData } from "@/lib/queries/home";
 import { hoursLines } from "@/lib/hours";
-import { HELP_TEAM, CONTACT_PATH, BUS_PARKING, BUS_PARKING_PHOTO, RETURN_INSTRUCTION } from "@/lib/site";
+import { HELP_TEAM, CONTACT_PATH, BUS_PARKING, RETURN_INSTRUCTION } from "@/lib/site";
 
 const STEPS = [
   {
@@ -122,6 +123,7 @@ export default async function HomePage() {
           <div className="home-three">
             {bank && (
               <div className="home-card">
+                <PlacePhoto place="bank" />
                 <h3>Get the key</h3>
                 <p>{bank.bankName}<br />{bank.streetAddress}</p>
                 {lines.length > 0 && (
@@ -135,24 +137,30 @@ export default async function HomePage() {
               </div>
             )}
             <div className="home-card">
+              <PlacePhoto place="bus" />
               <h3>Collect and return the bus</h3>
               <p>{BUS_PARKING.name}<br />{BUS_PARKING.address}</p>
-              <p className="home-muted" style={{ marginTop: 12 }}>{RETURN_INSTRUCTION}</p>
-              {BUS_PARKING_PHOTO && (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img src={BUS_PARKING_PHOTO} alt={`The Alpine Community Bus parked at ${BUS_PARKING.name}`} />
-              )}
             </div>
-            <div className="home-card">
+            {bank && (
+              <div className="home-card">
+                <PlacePhoto place="keySlot" />
+                <h3>Drop off the key</h3>
+                <p>{bank.bankName}<br />{bank.streetAddress}</p>
+                <p className="home-muted" style={{ marginTop: 12 }}>
+                  This is where the key goes back. Put it through the key slot.
+                </p>
+              </div>
+            )}
+          </div>
+          <div className="home-card home-contact">
+            <div>
               <h3>Questions</h3>
               <p>Send {HELP_TEAM} a message and we&apos;ll reply by email.</p>
-              <p style={{ marginTop: 12 }}>
-                <Link href={CONTACT_PATH} className="d-btn d-btn-sm">Send us a message</Link>
-              </p>
-              <p className="home-muted" style={{ marginTop: 12 }}>
+              <p className="home-muted">
                 To change or cancel a booking, use the link in your confirmation email.
               </p>
             </div>
+            <Link href={CONTACT_PATH} className="d-btn d-btn-sm">Send us a message</Link>
           </div>
         </div>
       </section>
