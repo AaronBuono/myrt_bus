@@ -25,8 +25,14 @@ export function isReferenceCollision(err: unknown): boolean {
   return e?.code === "23505" && e?.constraint === "bookings_reference_key";
 }
 
-/** Postgres exclusion_violation from bookings_no_overlap — the dates were taken. */
+/** Postgres exclusion_violation from bookings_no_overlap or a bus block-out: the dates were taken. */
 export function isOverlapViolation(err: unknown): boolean {
   const e = err as { code?: string; constraint?: string };
-  return e?.code === "23P01";
+  return e?.code === "23P01" && !isKeyConflict(err);
+}
+
+/** The bus key is already out with another booking (bookings_key_out_once, migration 012). */
+export function isKeyConflict(err: unknown): boolean {
+  const e = err as { code?: string; constraint?: string };
+  return e?.code === "23P01" && e?.constraint === "bookings_key_out_once";
 }

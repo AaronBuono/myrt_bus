@@ -10,6 +10,7 @@ import OrgsSection from "./sections/OrgsSection";
 import StaffSection from "./sections/StaffSection";
 import SettingsSection from "./sections/SettingsSection";
 import NewBookingSection from "./sections/NewBookingSection";
+import AssetsSection from "./sections/AssetsSection";
 import BusSection from "./sections/BusSection";
 
 type SearchParams = Promise<{
@@ -74,6 +75,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
           />
         )}
         {section === "bus" && <BusSection editId={params.editId} />}
+        {section === "assets" && <AssetsSection editId={params.editId} basePath="/admin" canAct canManage />}
         {section === "settings" && <SettingsSection part="general" />}
         {section === "hours" && <SettingsSection part="hours" />}
         {section === "bank" && <SettingsSection part="bank" />}
