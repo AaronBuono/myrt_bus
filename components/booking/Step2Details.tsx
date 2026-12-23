@@ -351,7 +351,7 @@ export default function Step2Details({
           </div>
           <div style={grid2}>
             <Field id="licenceState" label="Licence issued in" required={!paper} error={errors.licenceState}>
-              <select id="licenceState" className="form-input form-input-lg" value={licenceState} onChange={(e) => setLicenceState(e.target.value)} aria-invalid={!!errors.licenceState || undefined}>
+              <select id="licenceState" className="form-input form-input-lg select-menu" value={licenceState} onChange={(e) => setLicenceState(e.target.value)} aria-invalid={!!errors.licenceState || undefined}>
                 <option value="">Select state or country</option>
                 {LICENCE_STATES.map((s) => <option key={s} value={s}>{LICENCE_STATE_LABELS[s]}</option>)}
               </select>
@@ -362,16 +362,16 @@ export default function Step2Details({
             </Field>
           </div>
           <Field id="licenceExpiry" label="Licence expiry" required={!paper} error={errors.licenceExpiry}>
-            <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr", gap: 10, maxWidth: 380 }}>
-              <select aria-label="Expiry day" id="licenceExpiry" className="form-input form-input-lg" value={licenceDay} onChange={(e) => setLicenceDay(e.target.value)}>
+            <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.25fr)", gap: 6, maxWidth: 380 }}>
+              <select aria-label="Expiry day" id="licenceExpiry" className="form-input form-input-lg select-menu select-menu-sm" value={licenceDay} onChange={(e) => setLicenceDay(e.target.value)}>
                 <option value="">Day</option>
                 {days31.map((d) => <option key={d} value={d}>{d}</option>)}
               </select>
-              <select aria-label="Expiry month" className="form-input form-input-lg" value={licenceMonth} onChange={(e) => setLicenceMonth(e.target.value)}>
+              <select aria-label="Expiry month" className="form-input form-input-lg select-menu select-menu-sm" value={licenceMonth} onChange={(e) => setLicenceMonth(e.target.value)}>
                 <option value="">Month</option>
                 {months.map((m, i) => <option key={m} value={m}>{monthNames[i]}</option>)}
               </select>
-              <select aria-label="Expiry year" className="form-input form-input-lg" value={licenceYear} onChange={(e) => setLicenceYear(e.target.value)}>
+              <select aria-label="Expiry year" className="form-input form-input-lg select-menu select-menu-sm" value={licenceYear} onChange={(e) => setLicenceYear(e.target.value)}>
                 <option value="">Year</option>
                 {years.map((y) => <option key={y} value={y}>{y}</option>)}
               </select>
@@ -415,7 +415,7 @@ export default function Step2Details({
                 </div>
                 <div style={grid2}>
                   <Field id={id("licenceState")} label="Licence issued in" required error={err("licenceState")}>
-                    <select id={id("licenceState")} className="form-input form-input-lg" value={x.licenceState} onChange={(e) => updateExtra(i, { licenceState: e.target.value })} aria-invalid={!!err("licenceState") || undefined}>
+                    <select id={id("licenceState")} className="form-input form-input-lg select-menu" value={x.licenceState} onChange={(e) => updateExtra(i, { licenceState: e.target.value })} aria-invalid={!!err("licenceState") || undefined}>
                       <option value="">Select state or country</option>
                       {LICENCE_STATES.map((s) => <option key={s} value={s}>{LICENCE_STATE_LABELS[s]}</option>)}
                     </select>
@@ -426,16 +426,16 @@ export default function Step2Details({
                   </Field>
                 </div>
                 <Field id={id("licenceExpiry")} label="Licence expiry" required error={err("licenceExpiry")}>
-                  <div style={{ display: "grid", gridTemplateColumns: "1fr 1fr 1.2fr", gap: 10, maxWidth: 380 }}>
-                    <select aria-label="Expiry day" id={id("licenceExpiry")} className="form-input form-input-lg" value={x.day} onChange={(e) => updateExtra(i, { day: e.target.value })}>
+                  <div style={{ display: "grid", gridTemplateColumns: "minmax(0, 1fr) minmax(0, 1.4fr) minmax(0, 1.25fr)", gap: 6, maxWidth: 380 }}>
+                    <select aria-label="Expiry day" id={id("licenceExpiry")} className="form-input form-input-lg select-menu select-menu-sm" value={x.day} onChange={(e) => updateExtra(i, { day: e.target.value })}>
                       <option value="">Day</option>
                       {days31.map((d) => <option key={d} value={d}>{d}</option>)}
                     </select>
-                    <select aria-label="Expiry month" className="form-input form-input-lg" value={x.month} onChange={(e) => updateExtra(i, { month: e.target.value })}>
+                    <select aria-label="Expiry month" className="form-input form-input-lg select-menu select-menu-sm" value={x.month} onChange={(e) => updateExtra(i, { month: e.target.value })}>
                       <option value="">Month</option>
                       {months.map((m, mi) => <option key={m} value={m}>{monthNames[mi]}</option>)}
                     </select>
-                    <select aria-label="Expiry year" className="form-input form-input-lg" value={x.year} onChange={(e) => updateExtra(i, { year: e.target.value })}>
+                    <select aria-label="Expiry year" className="form-input form-input-lg select-menu select-menu-sm" value={x.year} onChange={(e) => updateExtra(i, { year: e.target.value })}>
                       <option value="">Year</option>
                       {years.map((y) => <option key={y} value={y}>{y}</option>)}
                     </select>

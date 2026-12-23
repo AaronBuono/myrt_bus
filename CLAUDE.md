@@ -148,7 +148,7 @@ The multi-step booking form is in [components/booking/](components/booking/):
 - `Step1Dates.tsx` — `DateRangePicker` (also used by the manage page) + zone choice
 - `Step2Details.tsx` — contact, driver (licence state, "I am the driver" copies name, mobile and address and keeps them in step while ticked; the address stays editable with a hint to check it against the licence (Lions ask), autofill off), trip, conditions checkbox; validates with the shared zod schema and shows per-field errors
 - `Step3Confirmed.tsx` — confirmation screen shown after successful `POST /api/bookings`
-- Dropdowns: real `<select>`s, no component library. Add class `select-menu` inside `.wiz` for the styled look (`app/globals.css`): CSS `appearance: base-select` styles the open list in Chrome/Edge 135+ and Safari 27+, others open their own list. Only the key pick-up uses it so far
+- Dropdowns: real `<select>`s, no component library. Add class `select-menu` inside `.wiz` for the styled look (`app/globals.css`): CSS `appearance: base-select` styles the open list in Chrome/Edge 135+ and Safari 27+, others open their own list. Used by every hirer dropdown; staff pages still use plain selects
 - `Calendar.tsx` — month grid + date helpers. `toISO()` uses **local** date parts (UTC would shift Melbourne mornings back a day)
 
 ### Booking Categories
