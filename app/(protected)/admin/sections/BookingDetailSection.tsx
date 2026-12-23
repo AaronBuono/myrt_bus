@@ -134,7 +134,8 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
       {detailsPending && (
         <div className="card flex flex-wrap items-center gap-3 border-amber-400 bg-amber-50 py-3">
           <p className="basis-full text-base">
-            <strong>Some details are missing.</strong> WAW took this booking with only the basics. The key can&apos;t be handed over until the rest is filled in.
+            <strong>Some details are missing.</strong>{" "}
+            WAW took this booking with only the basics. The key can&apos;t be handed over until the rest is filled in.
           </p>
           {viewer.canFlag && <a href={`${viewer.basePath}?section=details&bookingId=${b.id as string}`} className="btn-primary">Fill in the rest</a>}
         </div>
