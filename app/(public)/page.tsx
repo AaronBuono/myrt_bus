@@ -33,33 +33,6 @@ const CONDITIONS_SUMMARY = [
   "Report any damage or incident straight away.",
 ];
 
-/** Stand-in until the wrapped bus photo exists (HOME_HERO_PHOTO). Hills with the bus to the right, clear of the heading card. */
-function HeroStandIn() {
-  return (
-    <svg viewBox="0 0 1200 600" preserveAspectRatio="xMidYMid slice" role="img" aria-label="The Alpine Community Bus in the hills">
-      <defs>
-        <linearGradient id="home-sky" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0" stopColor="#C9DCEB" />
-          <stop offset="1" stopColor="#EEF3F6" />
-        </linearGradient>
-      </defs>
-      <rect width="1200" height="600" fill="url(#home-sky)" />
-      <path d="M0 330 Q220 210 470 290 T1200 250 V600 H0Z" fill="#A3BCA6" />
-      <path d="M0 420 Q300 340 640 400 T1200 380 V600 H0Z" fill="#6F9479" />
-      <g transform="translate(640 330)">
-        <rect width="440" height="150" rx="22" fill="#F6F5F1" />
-        <rect y="78" width="440" height="34" fill="#002868" />
-        <rect x="30" y="20" width="80" height="46" rx="6" fill="#9FB3C8" />
-        <rect x="126" y="20" width="80" height="46" rx="6" fill="#9FB3C8" />
-        <rect x="222" y="20" width="80" height="46" rx="6" fill="#9FB3C8" />
-        <rect x="318" y="20" width="92" height="46" rx="6" fill="#9FB3C8" />
-        <circle cx="90" cy="152" r="27" fill="#222" />
-        <circle cx="350" cy="152" r="27" fill="#222" />
-      </g>
-    </svg>
-  );
-}
-
 function Tick() {
   return (
     <svg width="20" height="20" viewBox="0 0 20 20" aria-hidden="true">
@@ -74,7 +47,7 @@ export default async function HomePage() {
 
   return (
     <div className="home">
-      {/* Hero: photo with the heading card over it on computers; photo above the text on phones */}
+      {/* Hero: the heading card overlaps the photo's left edge on computers, clear of the bus; photo above the text on phones */}
       <section className="home-hero" aria-labelledby="hero-title">
         <div className="d-wrap">
           <div className="home-hero-in">
@@ -86,10 +59,12 @@ export default async function HomePage() {
               <Link href="/book" className="d-btn">Check dates and book</Link>
             </div>
             <div className="home-photo">
-              {HOME_HERO_PHOTO
-                // eslint-disable-next-line @next/next/no-img-element
-                ? <img src={HOME_HERO_PHOTO} alt="The Alpine Community Bus" />
-                : <HeroStandIn />}
+              <picture>
+                <source media="(min-width: 900px)" srcSet={HOME_HERO_PHOTO.wide} width={1717} height={1260} />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={HOME_HERO_PHOTO.phone} width={1200} height={800} fetchPriority="high"
+                  alt="The blue and white Alpine Community Bus parked on a gravel road, with pine trees and hills behind it" />
+              </picture>
             </div>
           </div>
         </div>
