@@ -7,8 +7,8 @@ export type HeroPhoto = { wide: string; phone: string; alt: string };
 
 export const HERO_PHOTOS: readonly HeroPhoto[] = [
   {
-    wide: "/bus-hero.webp",
-    phone: "/bus-hero-phone.webp",
+    wide: "/bus/road-home-wide.webp",
+    phone: "/bus/road-home-phone.webp",
     alt: "The blue and white Alpine Community Bus parked on a gravel road, with pine trees and hills behind it",
   },
   {
