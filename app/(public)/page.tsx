@@ -43,6 +43,13 @@ function Tick() {
   );
 }
 
+/** Keeps "Myrtleford VIC 3737" together, so a narrow box never leaves the postcode on its own line. */
+function Address({ text }: { text: string }) {
+  const i = text.indexOf(", ");
+  if (i < 0) return text;
+  return <>{text.slice(0, i + 1)} <span className="home-town">{text.slice(i + 2)}</span></>;
+}
+
 export default async function HomePage() {
   const { zones, bank, hours } = await getHomePageData();
   const lines = hours.length ? hoursLines(hours) : [];
@@ -125,7 +132,7 @@ export default async function HomePage() {
               <div className="home-card">
                 <PlacePhoto place="bank" />
                 <h3>Get the key</h3>
-                <p>{bank.bankName}<br />{bank.streetAddress}</p>
+                <p>{bank.bankName}<br /><Address text={bank.streetAddress} /></p>
                 {lines.length > 0 && (
                   <>
                     <p className="home-muted" style={{ marginTop: 12, fontSize: 16 }}>Open</p>
@@ -139,13 +146,13 @@ export default async function HomePage() {
             <div className="home-card">
               <PlacePhoto place="bus" />
               <h3>Collect and return the bus</h3>
-              <p>{BUS_PARKING.name}<br />{BUS_PARKING.address}</p>
+              <p>{BUS_PARKING.name}<br /><Address text={BUS_PARKING.address} /></p>
             </div>
             {bank && (
               <div className="home-card">
                 <PlacePhoto place="keySlot" />
                 <h3>Drop off the key</h3>
-                <p>{bank.bankName}<br />{bank.streetAddress}</p>
+                <p>{bank.bankName}<br /><Address text={bank.streetAddress} /></p>
                 <p className="home-muted" style={{ marginTop: 12 }}>
                   This is where the key goes back. Put it through the key slot.
                 </p>
