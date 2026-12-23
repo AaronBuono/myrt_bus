@@ -139,6 +139,7 @@ CREATE TABLE bus_keys (
   name                 TEXT        NOT NULL CHECK (length(btrim(name)) > 0),
   notes                TEXT,
   is_active            BOOLEAN     NOT NULL DEFAULT TRUE,   -- FALSE = lost or retired; kept for old bookings
+  kept_with            TEXT        CHECK (length(btrim(kept_with)) > 0),  -- who has it when it isn't at WAW; NULL = at WAW
   created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   created_by_user_id   UUID        REFERENCES users(id)
 );

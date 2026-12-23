@@ -22,7 +22,7 @@ export default function ChangeKeyForm({ bookingId, currentKeyId, keys, keyIsOut 
             const other = keyIsOut && k.holder && k.holder.bookingId !== bookingId ? k.holder : null;
             return (
               <option key={k.id} value={k.id}>
-                {k.name}{k.isActive ? "" : " (not in use)"}
+                {k.name}{!k.isActive ? " (not in use)" : k.keptWith ? ` (with ${k.keptWith})` : ""}
                 {other ? ` (swap with ${other.reference}, which gets ${current?.name ?? "no key recorded"})` : ""}
               </option>
             );

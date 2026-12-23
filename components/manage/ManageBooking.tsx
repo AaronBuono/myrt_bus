@@ -8,6 +8,7 @@ import DateRangePicker from "@/components/booking/DateRangePicker";
 import TimeSelect from "@/components/booking/TimeSelect";
 import { periodSchema, fieldErrors } from "@/lib/validation/booking";
 import { pickupWindow, hireWindowError, checkKeyPickup, type HireWindows } from "@/lib/hours";
+import { keyIsFree, keyShortage, keySpan, type KeySupply } from "@/lib/key-supply";
 import KeyPickupPicker from "@/components/booking/KeyPickupPicker";
 import { fmtDateTime, fmtIsoDateLong, fmtWallTime, daysInclusive, nowInMelbourne } from "@/lib/time";
 
@@ -18,6 +19,8 @@ interface Props {
   booking: ManageableBooking;
   unavailableDates: string[];
   windows: HireWindows;
+  /** Without this booking's own key. */
+  keySupply: KeySupply;
   lockedReason: string | null;
 }
 
@@ -25,7 +28,7 @@ function SummaryRow({ label, value }: { label: string; value: string }) {
   return <div><dt>{label}</dt><dd>{value}</dd></div>;
 }
 
-export default function ManageBooking({ token, booking, unavailableDates, windows, lockedReason }: Props) {
+export default function ManageBooking({ token, booking, unavailableDates, windows, keySupply, lockedReason }: Props) {
   const [view, setView] = useState<View>("overview");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -51,6 +54,8 @@ export default function ManageBooking({ token, booking, unavailableDates, window
   const endDate = sorted[sorted.length - 1];
   const days = selectedDates.length;
   const pick = startDate ? pickupWindow(windows, startDate) : null;
+  const period = { startDate: startDate ?? "", endDate: endDate ?? "", pickupTime, returnTime };
+  const noKey = keyShortage(keySupply, period, { keyPickup: keyPickup.split("T")[1] ? keyPickup : null, now: nowInMelbourne() });
   const newAmount = booking.category === "c" ? 0 : booking.ratePerDay * days;
 
   const contactLine = (
@@ -90,6 +95,10 @@ export default function ManageBooking({ token, booking, unavailableDates, window
     const outside = hireWindowError(payload, windows, nowInMelbourne());
     if (outside) {
       setError(outside.message);
+      return;
+    }
+    if (noKey) {
+      setError(noKey);
       return;
     }
     const keyCheck = checkKeyPickup(windows, payload, keyPickup, { required: true, now: nowInMelbourne() });
@@ -211,7 +220,9 @@ export default function ManageBooking({ token, booking, unavailableDates, window
               </div>
             </div>
             <div style={{ marginTop: 16 }}>
-              <KeyPickupPicker windows={windows} startDate={startDate ?? ""} pickupTime={pickupTime} value={keyPickup} onChange={setKeyPickup} />
+              <KeyPickupPicker windows={windows} startDate={startDate ?? ""} pickupTime={pickupTime} value={keyPickup} onChange={setKeyPickup}
+                isFree={(k) => keyIsFree(keySupply, keySpan(keySupply.windows, period, k))} />
+              {noKey && !error && <p className="wiz-key-early" role="alert">{noKey}</p>}
             </div>
             {days > 0 && (
               <p style={{ color: "var(--d-ink-2)", marginTop: 16 }}>

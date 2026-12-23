@@ -4,6 +4,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { headers } from "next/headers";
 import { getManageableBooking, getUnavailableDates, getBookingSettings, getHireWindows } from "@/lib/queries/booking";
+import { getKeySupply } from "@/lib/queries/keys";
 import { hashToken, looksLikeToken } from "@/lib/tokens";
 import { rateLimit, clientKey } from "@/lib/rate-limit";
 import ManageBooking from "@/components/manage/ManageBooking";
@@ -48,10 +49,11 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
     );
   }
 
-  const [unavailableDates, settings, windows] = await Promise.all([
+  const [unavailableDates, settings, windows, keySupply] = await Promise.all([
     getUnavailableDates(booking.id),
     getBookingSettings(),
     getHireWindows(),
+    getKeySupply(booking.id),
   ]);
 
   const hoursToPickup = (new Date(booking.pickupAt).getTime() - Date.now()) / 3_600_000;
@@ -76,6 +78,7 @@ export default async function ManagePage({ params }: { params: Promise<{ token: 
           booking={booking}
           unavailableDates={unavailableDates}
           windows={windows}
+          keySupply={keySupply}
           lockedReason={lockedReason}
         />
       </div>

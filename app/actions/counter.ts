@@ -5,7 +5,7 @@ import { after } from "next/server";
 import { requireRole, COUNTER_ROLES } from "@/lib/auth";
 import { recordPickup, recordReturn, markKeysBack } from "@/lib/queries/admin";
 import { getKeys } from "@/lib/queries/keys";
-import { KEY_UNKNOWN } from "@/lib/keys";
+import { KEY_UNKNOWN, isAtWaw } from "@/lib/keys";
 import { saveStaffDamagePhoto } from "@/lib/queries/trip";
 import { readUploadedPhoto } from "@/lib/trip-photo";
 import { sendTripLinkFor, notifyPickedUp, notifyDroppedOff } from "@/lib/notifications";
@@ -45,8 +45,8 @@ export async function recordPickupAction(_prev: CounterState, formData: FormData
   if (!paidTicked && method) return { error: "Tick 'Paid' if the hirer has paid, or clear the payment type." };
   if (!keyChoice) return { error: "Which key are you handing over? Choose one." };
 
-  const key = keyChoice === KEY_UNKNOWN ? null : (await getKeys()).find((k) => k.id === keyChoice && k.isActive);
-  if (key === undefined) return { error: "That key isn't in use any more. Refresh the page and choose again." };
+  const key = keyChoice === KEY_UNKNOWN ? null : (await getKeys()).find((k) => k.id === keyChoice && isAtWaw(k));
+  if (key === undefined) return { error: "That key isn't one WAW can hand out any more. Refresh the page and choose again." };
 
   // Holding a key that was never ticked back means it's back. A hire still on the road is
   // refused here (onlyIfEnded), and then recordPickup reports that the key is out.
