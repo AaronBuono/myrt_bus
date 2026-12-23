@@ -177,7 +177,7 @@ CREATE TABLE bookings (
   passenger_count             INT               CHECK (passenger_count BETWEEN 1 AND 12),  -- ditto
   amount_due                  NUMERIC(10,2)     NOT NULL,
   conditions_version_id       UUID              REFERENCES conditions_of_use(id),
-  conditions_accepted_at      TIMESTAMPTZ       NOT NULL,
+  conditions_accepted_at      TIMESTAMPTZ,                         -- NULL only while details_pending
   manage_token_hash           TEXT              UNIQUE,            -- SHA-256 of the manage-link token
   replaces_booking_id         UUID              REFERENCES bookings(id),
   payment_method              payment_method,
@@ -213,8 +213,14 @@ CREATE TABLE bookings (
   key_pickup_at               TIMESTAMPTZ,
   -- Which key the hirer was given (migration 012). NULL = not recorded
   key_id                      UUID              REFERENCES bus_keys(id),
+  -- Migration 013: a WAW booking taken with only dates, name and phone. No key until the rest is filled in.
+  details_pending             BOOLEAN           NOT NULL DEFAULT FALSE,
   created_at                  TIMESTAMPTZ       NOT NULL DEFAULT NOW(),
 
+  CONSTRAINT bookings_details_complete CHECK (
+    (details_pending OR conditions_accepted_at IS NOT NULL)
+    AND NOT (details_pending AND status IN ('picked_up', 'returned'))
+  ),
   CONSTRAINT bookings_period_valid   CHECK (return_at > pickup_at),
   CONSTRAINT bookings_odometer_order CHECK (odometer_in IS NULL OR odometer_out IS NULL OR odometer_in >= odometer_out),
   -- One bus: no two active bookings may overlap. DEFERRABLE so a date change can

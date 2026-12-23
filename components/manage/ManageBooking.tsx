@@ -153,7 +153,7 @@ export default function ManageBooking({ token, booking, unavailableDates, window
           <SummaryRow label="Name" value={booking.contactName} />
           <SummaryRow label="Pick up" value={fmtDateTime(booking.pickupAt)} />
           <SummaryRow label="Drop-off" value={fmtDateTime(booking.returnAt)} />
-          <SummaryRow label="Going to" value={`${booking.destination} (${booking.zoneName})`} />
+          <SummaryRow label="Going to" value={booking.destination === booking.zoneName ? booking.destination : `${booking.destination} (${booking.zoneName})`} />
         </dl>
       </div>
 
@@ -218,6 +218,8 @@ export default function ManageBooking({ token, booking, unavailableDates, window
                 {days} day{days !== 1 ? "s" : ""}.{" "}
                 {booking.category === "c"
                   ? "No charge."
+                  : booking.amountUnknown
+                    ? "The cost is worked out when you pick up the key."
                   : booking.isInvoicedOrg
                     ? "Your organisation will be invoiced."
                     : <>Amount due at pickup: <strong style={{ color: "var(--d-ink)" }}>${newAmount}</strong></>}

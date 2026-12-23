@@ -5,6 +5,7 @@ import DashboardSection from "../admin/sections/DashboardSection";
 import BookingsSection from "../admin/sections/BookingsSection";
 import AssetsSection from "../admin/sections/AssetsSection";
 import DaySection from "../admin/sections/DaySection";
+import CompleteDetailsSection from "../admin/sections/CompleteDetailsSection";
 import NewBookingSection from "../admin/sections/NewBookingSection";
 
 type SearchParams = Promise<{
@@ -70,6 +71,7 @@ export default async function CoordinatorPage({ searchParams }: { searchParams: 
         {section === "day" && <DaySection date={params.date} month={params.month} showPii={showPii} canAct={canUseCounter(user)} basePath="/coordinator" />}
         {section === "dashboard" && <DashboardSection basePath="/coordinator" />}
         {section === "assets" && <AssetsSection basePath="/coordinator" canAct={canUseCounter(user)} />}
+        {params.section === "details" && canMakeBookings && <CompleteDetailsSection bookingId={params.bookingId} date={params.date} basePath="/coordinator" />}
         {section === "book" && canMakeBookings && <NewBookingSection source="waw" />}
         {section === "bookings" && (
           <BookingsSection

@@ -12,7 +12,7 @@ import ResendConfirmationBtn from "@/components/admin/ResendConfirmationBtn";
 import ModifyDatesForm from "@/components/admin/ModifyDatesForm";
 import PaymentForm from "@/components/admin/PaymentForm";
 import UndoHandoverBtn from "@/components/admin/UndoHandoverBtn";
-import { isPaymentMethod, PAYMENT_METHOD_LABELS } from "@/lib/payment";
+import { isAmountUnknown, isPaymentMethod, PAYMENT_METHOD_LABELS } from "@/lib/payment";
 import { fmtDateTime, fmtIsoDateLong, daysInclusive, isoDate } from "@/lib/time";
 import { formatAuMobile } from "@/lib/validation/booking";
 import type { BookingViewer } from "./BookingsSection";
@@ -54,6 +54,7 @@ const AUDIT_LABELS: Record<string, string> = {
   picked_up: "Picked up",
   returned: "Dropped off",
   updated: "Updated",
+  details_completed: "Details filled in",
   paid: "Marked paid",
   payment_cleared: "Paid tick undone",
   pickup_undone: "Pick-up undone",
@@ -112,6 +113,8 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
   const endDate = b.end_date as string;
   const days = daysInclusive(startDate, endDate);
   const self = `${viewer.basePath}?section=bookings&bookingId=${b.id as string}`;
+  const detailsPending = b.details_pending === true && status === "confirmed";
+  const amountUnknown = isAmountUnknown(b);
   const canCancelThis = viewer.canManage && (status === "confirmed" || status === "picked_up");
   const canChangeThis = viewer.canManage && status === "confirmed";
 
@@ -135,6 +138,16 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
           {!!b.replaces_booking_id && (
             <p>Replaces <a className="font-mono font-bold underline" href={`${viewer.basePath}?section=bookings&bookingId=${b.replaces_booking_id as string}`}>{b.replaces_reference as string}</a> (dates changed).</p>
           )}
+        </div>
+      )}
+
+      {detailsPending && (
+        <div className="card flex flex-wrap items-center gap-3 border-amber-400 bg-amber-50 py-3">
+          <p className="basis-full text-base">
+            <strong>Some details are missing.</strong>{" "}
+            WAW took this booking with only the basics. The key can&apos;t be handed over until the rest is filled in.
+          </p>
+          {viewer.canFlag && <a href={`${viewer.basePath}?section=details&bookingId=${b.id as string}`} className="btn-primary">Fill in the rest</a>}
         </div>
       )}
 
@@ -207,8 +220,8 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
           `${isCategory(b.category) ? CATEGORY_LABELS[b.category] : String(b.category)}${b.is_invoiced_org ? ", invoiced" : ""}`
         } />
         <Row label="Customer code" value={(b.customer_code as string | null) ?? "None"} />
-        <Row label="Rate (snapshotted)" value={`${fmtAUD(Number(b.rate_per_day))}/day`} />
-        <Row label="Amount due" value={<span className="font-semibold">{fmtAUD(Number(b.amount_due))}</span>} />
+        <Row label="Rate (snapshotted)" value={amountUnknown ? "To be confirmed" : `${fmtAUD(Number(b.rate_per_day))}/day`} />
+        <Row label="Amount due" value={<span className="font-semibold">{amountUnknown ? "To be confirmed" : fmtAUD(Number(b.amount_due))}</span>} />
         <Row label="Paid" value={
           b.paid_at
             ? <span className="font-semibold text-green-800">
@@ -218,9 +231,9 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
               </span>
             : Number(b.amount_due) > 0
               ? <span className="font-semibold text-red-700">Not paid: {fmtAUD(Number(b.amount_due))} outstanding</span>
-              : "Nothing to pay"
+              : amountUnknown ? "Not yet: no price until the details are filled in" : "Nothing to pay"
         } />
-        {viewer.canManage && status !== "cancelled" && (!!b.paid_at || Number(b.amount_due) > 0) && (
+        {viewer.canManage && status !== "cancelled" && !b.details_pending && (!!b.paid_at || Number(b.amount_due) > 0) && (
           <PaymentForm bookingId={b.id as string} paid={!!b.paid_at} />
         )}
       </SectionCard>
@@ -306,7 +319,7 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
       {/* Timeline */}
       <SectionCard title="Timeline">
         <Row label="Booking created" value={fmtDateTime(b.created_at)} />
-        <Row label="Conditions accepted" value={`${fmtDateTime(b.conditions_accepted_at)}${b.conditions_version ? ` (version ${b.conditions_version})` : ""}`} />
+        <Row label="Conditions accepted" value={!b.conditions_accepted_at ? "Not yet" : `${fmtDateTime(b.conditions_accepted_at)}${b.conditions_version ? ` (version ${b.conditions_version})` : ""}`} />
         {!!b.cancelled_at && (
           <Row label="Cancelled" value={`${fmtDateTime(b.cancelled_at)}${b.cancelled_by ? ` by ${b.cancelled_by}` : ""}${b.cancellation_reason ? `: ${b.cancellation_reason}` : ""}`} />
         )}

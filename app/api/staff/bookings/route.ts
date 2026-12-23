@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { staffBookingSchema, paperBookingSchema, fieldErrors, type StaffSource } from "@/lib/validation/booking";
+import { parseStaffBooking, fieldErrors, type StaffSource } from "@/lib/validation/booking";
 import { getUser, canUseCounter } from "@/lib/auth";
 import { submitBooking } from "@/lib/booking-submit";
 
@@ -33,10 +33,8 @@ export async function POST(req: NextRequest) {
     source = "waw";
   }
 
-  // Old paper forms often lack phone, address and licence details: only those are optional there.
-  const parsed = source === "paper"
-    ? paperBookingSchema.safeParse(body) as ReturnType<typeof staffBookingSchema.safeParse>
-    : staffBookingSchema.safeParse(body);
+  // Old paper forms often lack details, and WAW may hold the bus with just dates, a name and a mobile.
+  const parsed = parseStaffBooking(source, body);
   if (!parsed.success) {
     return NextResponse.json(
       { error: "Please check the highlighted fields.", fieldErrors: fieldErrors(parsed.error) },
@@ -48,5 +46,5 @@ export async function POST(req: NextRequest) {
   const d = { ...parsed.data, contactEmail: parsed.data.contactEmail || user.email.toLowerCase() };
   // No smartphone: the portal marks the bus out and back at the booked times (lib/queries/no-smartphone.ts).
   const noSmartphone = (body as { noSmartphone?: unknown }).noSmartphone === true;
-  return submitBooking(d, { userId: user.id, label: user.displayName, source, noSmartphone });
+  return submitBooking(d, { userId: user.id, label: user.displayName, source, noSmartphone, pending: parsed.pending });
 }

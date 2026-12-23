@@ -10,6 +10,8 @@ export const AUTO_ACTOR_LABEL = "Automatic (no smartphone)";
  *   confirmed  -> picked_up  once pickup_at has passed (auto_picked_up_at = pickup_at)
  *   picked_up  -> returned   once return_at has passed (auto_returned_at = return_at)
  *
+ * A booking whose details WAW hasn't filled in (details_pending) can't have the key, so it stays put.
+ *
  * Runs whenever a staff page loads, rather than from a cron: every screen that shows a
  * status calls it first, so staff never see a stale one, and there's no schedule or
  * secret to set up on Vercel. Idempotent and safe to run concurrently (each UPDATE
@@ -26,7 +28,7 @@ export async function applyNoSmartphoneTransitions(now: Date = new Date()): Prom
     WITH due AS (
       SELECT id, pickup_at, return_at, status
       FROM bookings
-      WHERE no_smartphone
+      WHERE no_smartphone AND NOT details_pending
         AND status IN ('confirmed', 'picked_up')
         AND pickup_at <= ${at}::timestamptz
       FOR UPDATE

@@ -5,14 +5,16 @@ import { hireWindowError, checkKeyPickup } from "@/lib/hours";
 import { startsTooFarAhead, type BookingData, type StaffSource } from "@/lib/validation/booking";
 import { isOverlapViolation } from "@/lib/reference";
 import { melbourneToUtc, nowInMelbourne } from "@/lib/time";
+import { TO_BE_CONFIRMED } from "@/lib/payment";
 import { sendConfirmationFor, notifyStaff } from "@/lib/notifications";
 
 /**
  * Everything after validation, shared by the public booking route and the staff route:
  * time checks, zone, conditions version, insert, overlap, and the confirmation email.
+ * `staff.pending`: WAW is holding the bus with some details still to come (details_pending).
  * A paper booking skips the opening-hours check: its times were agreed before the portal existed.
  */
-export async function submitBooking(d: BookingData, staff?: { userId: string; label: string; source: StaffSource; noSmartphone?: boolean }) {
+export async function submitBooking(d: BookingData, staff?: { userId: string; label: string; source: StaffSource; noSmartphone?: boolean; pending?: boolean }) {
   if (melbourneToUtc(d.startDate, d.pickupTime).getTime() <= Date.now()) {
     return NextResponse.json(
       { error: "The pick-up time has already passed.", fieldErrors: { pickupTime: "Choose a pick-up time in the future" } },
@@ -50,8 +52,9 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
       return NextResponse.json({ error: keyCheck.message, fieldErrors: { keyPickup: keyCheck.message } }, { status: 400 });
     }
 
-    const zone = zones.find((z) => z.id === d.zoneId);
-    if (!zone) return NextResponse.json({ error: "Please choose a destination zone." }, { status: 400 });
+    const pending = staff?.pending === true;
+    const zone = zones.find((z) => z.id === d.zoneId) ?? null;
+    if (!zone && !(pending && !d.zoneId)) return NextResponse.json({ error: "Please choose a destination zone." }, { status: 400 });
 
     // No published conditions means nobody can agree to them, so nobody can book.
     if (!conditions) {
@@ -61,8 +64,8 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
       );
     }
 
-    // The booker must have agreed to the version that is current now.
-    if (d.conditionsVersionId !== conditions.id) {
+    // The booker must have agreed to the version that is current now (a pending booking agrees later).
+    if (!pending && d.conditionsVersionId !== conditions.id) {
       return NextResponse.json(
         {
           error: "The conditions of use were updated while you were booking. Please read them again and tick the box to agree.",
@@ -90,7 +93,8 @@ export async function submitBooking(d: BookingData, staff?: { userId: string; la
       pickupTime: d.pickupTime,
       returnTime: d.returnTime,
       keyPickup: keyCheck.value,
-      destination: d.destination,
+      destination: d.destination || TO_BE_CONFIRMED,
+      detailsPending: pending,
       zoneName: created.zoneName,
       contactEmail: d.contactEmail,
       pickupPlace,

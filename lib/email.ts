@@ -228,6 +228,9 @@ export interface BookingEmailData {
   customerCode: string | null;
   isInvoicedOrg: boolean;
   source: "online" | StaffSource;
+  /** WAW booking with details still to be filled in at WAW before the key is handed over. */
+  detailsPending?: boolean;
+  amountUnknown?: boolean;  // pending, and no destination zone yet: amountDue is a placeholder
   replacesReference?: string | null;  // set on a booking that replaced another (date change)
   pickupLocation: { name: string; address: string; phone: string; hoursText: string } | null;
   conditions: { version: number; content: string; acceptedText: string } | null;
@@ -237,7 +240,12 @@ export interface BookingEmailData {
 const money = (n: number) => `$${n.toFixed(2)}`;
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
+const COST_TO_COME = "Worked out when you pick up the key";
+
 function paymentLine(d: BookingEmailData): string {
+  if (d.detailsPending) {
+    return `We still need a few details before you can have the key: the driver's name, address and licence, where you're going, and your OK to the conditions of use. WAW staff will fill them in with you. Please bring the driver's licence${d.amountUnknown || d.category === "c" || d.isInvoicedOrg ? "" : ` and payment of ${money(d.amountDue)}`}.`;
+  }
   if (d.category === "c") return "No payment required.";
   if (d.isInvoicedOrg) return "Your organisation will be invoiced. No payment is needed at pickup.";
   return `Amount due at pickup: ${money(d.amountDue)}. Please bring this email and the driver's licence.`;
@@ -245,6 +253,7 @@ function paymentLine(d: BookingEmailData): string {
 
 function costText(d: BookingEmailData): string {
   if (d.category === "c") return "No charge";
+  if (d.amountUnknown) return COST_TO_COME;
   // Legacy rows may not follow rate x days: then show the total only.
   const breakdown =
     Math.abs(d.ratePerDay * d.hireDays - d.amountDue) < 0.005 ? `\n${money(d.ratePerDay)} a day x ${plural(d.hireDays, "day")}` : "";
@@ -322,7 +331,7 @@ function pickupRows(d: BookingEmailData): Rows {
     ["Pick up", d.pickupText],
     ["Drop off", d.returnText],
     ["Destination", d.destination],
-    ["Cost", d.category === "c" ? "No charge" : money(d.amountDue)],
+    ["Cost", d.category === "c" ? "No charge" : d.amountUnknown ? COST_TO_COME : money(d.amountDue)],
   ];
 }
 
@@ -357,16 +366,20 @@ export async function bookingPdfAttachments(d: BookingEmailData, opts: { cancell
 export function renderBookingConfirmation(
   d: BookingEmailData,
   manageUrl: string,
-  opts: { isChange?: boolean; hasPdf?: boolean } = {},
+  opts: { isChange?: boolean; isCompleted?: boolean; hasPdf?: boolean } = {},
 ): { subject: string; html: string; text: string } {
-  const heading = opts.isChange ? "Your new dates are booked" : "You're booked";
+  const heading = opts.isChange ? "Your new dates are booked" : opts.isCompleted ? "Your booking details are complete" : "You're booked";
   const intro = opts.isChange
     ? "Your new dates are confirmed. This email replaces your previous confirmation: the old reference and link no longer work."
+    : opts.isCompleted
+      ? "WAW staff have filled in the rest of your booking. Your reference is the same, but this email replaces your earlier confirmation and its link."
     : d.source === "paper"
       ? "We've moved your paper booking into our new online booking system. Keep this email; you'll need the reference when you pick up the key."
       : "Thanks for booking the Alpine Community Bus. Keep this email; you'll need the reference when you pick up the key.";
   const attached = opts.hasPdf === false
     ? ""
+    : d.detailsPending
+      ? "Your booking so far is in the attached PDF."
     : "Your full booking details, drivers and the conditions you agreed to are in the attached PDF.";
   const help = d.replyTo ? `Questions about your booking? Send ${HELP_TEAM} a message: ${CONTACT_URL}` : "";
   const loc = locationBlock(d);
@@ -408,7 +421,7 @@ export function renderBookingConfirmation(
   return { subject: `${opts.isChange ? "Booking changed" : "Booking confirmed"}: ${d.reference}`, html, text };
 }
 
-export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: string, opts: { isChange?: boolean } = {}) {
+export async function sendBookingConfirmation(d: BookingEmailData, manageUrl: string, opts: { isChange?: boolean; isCompleted?: boolean } = {}) {
   // A PDF failure shouldn't stop the confirmation: send without it rather than not at all.
   const attachments = await bookingPdfAttachments(d);
   const { subject, html, text } = renderBookingConfirmation(d, manageUrl, { ...opts, hasPdf: attachments.length > 0 });
@@ -564,6 +577,8 @@ export async function sendDropOffLink(d: BookingEmailData, tripUrl: string) {
 
 export type StaffNoticeEvent =
   | { type: "new" }
+  /** The rest of a WAW booking taken with only the basics (details_pending) was filled in. */
+  | { type: "details_completed"; by: string }
   | { type: "changed"; by: "customer" | "staff" }
   | { type: "cancelled"; by: "customer" | "staff" }
   | { type: "bounced"; to: string; error: string | null }
@@ -596,7 +611,9 @@ export function renderStaffNotice(
   const { subject, heading, note } = (() => {
     switch (e.type) {
       case "new":
-        return { subject: `New booking ${d.reference}: ${d.pickupText}`, heading: "New booking", note: "" };
+        return { subject: `New booking ${d.reference}: ${d.pickupText}`, heading: "New booking", note: d.detailsPending ? "WAW took this with only the basics. The driver, licence and conditions are filled in before the key is handed over." : "" };
+      case "details_completed":
+        return { subject: `Details filled in ${d.reference}: ${d.pickupText}`, heading: "Booking details filled in", note: `${e.by} filled in the rest of this booking. The key can now be handed over.` };
       case "changed":
         return {
           subject: `Dates changed ${d.reference}: ${d.pickupText}`,
@@ -669,18 +686,19 @@ export function renderStaffNotice(
     ["When", when],
     ["Destination", d.destination],
     ["Category", rateText(d, true)],
-    ["Cost", d.category === "c" ? "No charge" : `${money(d.amountDue)}${d.isInvoicedOrg ? " (invoiced)" : ""}`],
+    ["Cost", d.category === "c" ? "No charge" : d.amountUnknown ? "To be confirmed" : `${money(d.amountDue)}${d.isInvoicedOrg ? " (invoiced)" : ""}`],
     ["Booked via", SOURCE_LABELS[d.source]],
   ];
+  const pdfNote = d.detailsPending ? "The booking so far is in the attached PDF." : STAFF_PDF_NOTE;
   const html = layout(
     subject,
     `${heading1(heading)}
      ${note ? `<p style="margin:0;">${esc(note)}</p>` : ""}
      ${detailRows(rows)}
      ${button(adminUrl, "Open in admin")}
-     ${opts.hasPdf ? `<p style="margin:0;font-size:15px;">${esc(STAFF_PDF_NOTE)}</p>` : ""}`,
+     ${opts.hasPdf ? `<p style="margin:0;font-size:15px;">${esc(pdfNote)}</p>` : ""}`,
   );
-  const text = [heading.toUpperCase(), note, "", textRows(rows), "", `Open in admin: ${adminUrl}`, ...(opts.hasPdf ? ["", STAFF_PDF_NOTE] : [])]
+  const text = [heading.toUpperCase(), note, "", textRows(rows), "", `Open in admin: ${adminUrl}`, ...(opts.hasPdf ? ["", pdfNote] : [])]
     .filter((l, i) => l !== "" || i > 1)
     .join("\n");
   return { subject, html, text };
