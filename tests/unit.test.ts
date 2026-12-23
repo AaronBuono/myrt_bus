@@ -19,6 +19,7 @@ import {
 } from "@/lib/validation/booking";
 import { generateReference, REFERENCE_ALPHABET } from "@/lib/reference";
 import { summariseHours, hoursLines } from "@/lib/hours";
+import { keyDay, holderState } from "@/lib/keys";
 import { monthWeeks, monthBounds, shiftMonth, bookingsByDay, isMonth } from "@/lib/month-calendar";
 
 // ── Time ────────────────────────────────────────────────────
@@ -612,6 +613,27 @@ test("hirer emails point to the contact form, not the help address", async () =>
   assert.ok(conf.html.includes("/contact\""));
   assert.ok(!conf.html.includes(`mailto:${sampleBooking.replyTo}`));
   assert.match(renderBookingCancelled(sampleBooking, "staff").text, /\/contact/);
+});
+
+test("key day: handed over, else the chosen time, else WAW's last opening before the pick-up", () => {
+  const w = {
+    hours: [0, 1, 2, 3, 4, 5, 6].map((d) => ({ dayOfWeek: d, isOpen: d < 5, openingTime: "09:00", closingTime: "17:00" })),
+    returnFrom: "06:00", returnTo: "23:00",
+  } as Parameters<typeof keyDay>[0];
+  const base = { collectedDay: null, keyPickup: null, startDay: "2027-06-21", pickupTime: "10:00" }; // a Monday
+  assert.equal(keyDay(w, base), "2027-06-21", "WAW open at the pick-up");
+  assert.equal(keyDay(w, { ...base, pickupTime: "07:00" }), "2027-06-18", "Friday before");
+  assert.equal(keyDay(w, { ...base, pickupTime: "07:00", keyPickup: "2027-06-17T14:00" }), "2027-06-17");
+  assert.equal(keyDay(w, { ...base, collectedDay: "2027-06-16", keyPickup: "2027-06-17T14:00" }), "2027-06-16");
+});
+
+test("a key's holder state follows the booking", () => {
+  const now = new Date("2027-01-02T00:00:00Z");
+  const past = new Date("2027-01-01T00:00:00Z"), future = new Date("2027-01-03T00:00:00Z");
+  assert.equal(holderState("picked_up", future, now), "on_hire");
+  assert.equal(holderState("picked_up", past, now), "overdue");
+  assert.equal(holderState("returned", future, now), "dropped_off");
+  assert.equal(holderState("cancelled", past, now), "cancelled");
 });
 
 test("WAW can hold the bus with dates, a name and a mobile; other bookings can't", () => {

@@ -1,7 +1,9 @@
 import Link from "next/link";
 import { getDayView, getKeysOut } from "@/lib/queries/admin";
+import { getKeys } from "@/lib/queries/keys";
+import { keyDay, type BusKey } from "@/lib/keys";
 import { getHireWindows } from "@/lib/queries/booking";
-import { keyCollection, addDaysIso, keyPickupText } from "@/lib/hours";
+import { addDaysIso, keyPickupText } from "@/lib/hours";
 import { getBlockoutsBetween } from "@/lib/queries/bus";
 import { BLOCKOUT_REASONS, blockoutDates } from "@/lib/bus";
 import StatusBadge from "@/components/admin/StatusBadge";
@@ -36,12 +38,13 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
 
 type KeyOut = { reference: string; contact: string | null; returnAt: string };
 
-function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, day, keysOut = [] }: {
+function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, day, keysOut = [], keys = [] }: {
   b: Row; mode: "pickup" | "return"; showPii: boolean; canAct: boolean; adminTools: boolean; basePath: string;
   /** The day being viewed, to come back to after filling in a booking's details. */
   day: string;
-  /** Other hires holding a key now: two keys, so a third handover gets a warning (not a block). */
+  /** Other hires holding a key now: with every key out, a handover gets a warning (not a block). */
   keysOut?: KeyOut[];
+  keys?: BusKey[];
 }) {
   const status = b.status as string;
   const cancelled = status === "cancelled";
@@ -141,6 +144,7 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, day, keys
             {!!b.damage_notes && <> · damage: {b.damage_notes as string}</>}
           </Detail>
         )}
+        {!cancelled && !!b.keys_collected_at && <Detail label="Key">{(b.key_name as string | null) ?? "Not recorded"}</Detail>}
         {mode === "return" && !!b.keys_returned_at && (
           <Detail label="Keys back">
             <span className="text-green-800">✓ {fmtDateTime(b.keys_returned_at)}{b.keys_back_by ? ` by ${b.keys_back_by as string}` : ""}</span>
@@ -167,10 +171,18 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, day, keys
               bookingId={b.id as string}
               owing={owing}
               keysOut={keysOut.filter((k) => k.reference !== b.reference).map((k) => ({ reference: k.reference, contact: k.contact, until: fmtDateTime(k.returnAt) }))}
+              keys={keys.filter((k) => k.isActive).map((k) => ({
+                id: k.id, name: k.name,
+                heldBy: k.holder && {
+                  bookingId: k.holder.bookingId, reference: k.holder.reference, contact: k.holder.contact,
+                  until: fmtDateTime(k.holder.returnAt), live: k.holder.state === "on_hire",
+                },
+              }))}
               prevKeys={b.prev_keys_id ? {
                 id: b.prev_keys_id as string, reference: b.prev_keys_reference as string,
                 contact: (b.prev_keys_contact as string | null) ?? null,
                 stillOutUntil: b.prev_keys_still_out === true ? fmtDateTime(b.prev_keys_return_at as string) : null,
+                keyId: (b.prev_keys_key_id as string | null) ?? null, keyName: (b.prev_keys_key_name as string | null) ?? null,
               } : null}
             />
           </div>
@@ -203,7 +215,7 @@ export default async function DaySection({ date, month, showPii, canAct, adminTo
 }) {
   const today = todayInMelbourne();
   const day = date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? date : today;
-  const [rows, blockouts, windows, keysOut] = await Promise.all([getDayView(day), getBlockoutsBetween(day, day), getHireWindows(), getKeysOut()]);
+  const [rows, blockouts, windows, keysOut, keys] = await Promise.all([getDayView(day), getBlockoutsBetween(day, day), getHireWindows(), getKeysOut(), getKeys()]);
   const calMonth = isMonth(month) ? month : day.slice(0, 7);
 
   const pickups = rows.filter((b) => b.is_pickup_day === true);
@@ -214,8 +226,8 @@ export default async function DaySection({ date, month, showPii, canAct, adminTo
     if (b.status === "picked_up") return true;
     const start = b.start_day as string;
     // The hirer's chosen key pick-up day, else the last WAW opening before an out-of-hours pick-up.
-    const keyDay = b.key_pickup ? (b.key_pickup as string).slice(0, 10) : keyCollection(windows, start, b.pickup_hm as string)?.date;
-    return addDaysIso(day, 1) === start || (!!keyDay && keyDay <= day);
+    const collect = keyDay(windows, { collectedDay: null, keyPickup: b.key_pickup as string | null, startDay: start, pickupTime: b.pickup_hm as string });
+    return addDaysIso(day, 1) === start || collect <= day;
   });
   const returns = rows.filter(
     (b) =>
@@ -254,13 +266,13 @@ export default async function DaySection({ date, month, showPii, canAct, adminTo
         </div>
       ))}
 
-      <MonthCalendar month={calMonth} selected={day} today={today} basePath={basePath} />
+      <MonthCalendar month={calMonth} selected={day} today={today} basePath={basePath} windows={windows} />
 
       <section className="space-y-3">
         <h3 className="text-lg font-bold">Pick-ups ({pickups.length})</h3>
         {pickups.length === 0 && <p className="card text-[15px] text-[#5E6470]">No pick-ups on this day.</p>}
         {pickups.map((b) => (
-          <BookingCard key={`p-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} day={day} keysOut={keysOut} />
+          <BookingCard key={`p-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} day={day} keysOut={keysOut} keys={keys} />
         ))}
       </section>
 
@@ -269,7 +281,7 @@ export default async function DaySection({ date, month, showPii, canAct, adminTo
           <h3 className="text-lg font-bold">Getting the key early ({earlyKeys.length})</h3>
           <p className="text-[15px] text-[#5E6470]">These hires start on a later day. The hirer can collect the key now.</p>
           {earlyKeys.map((b) => (
-            <BookingCard key={`k-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} day={day} keysOut={keysOut} />
+            <BookingCard key={`k-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} day={day} keysOut={keysOut} keys={keys} />
           ))}
         </section>
       )}

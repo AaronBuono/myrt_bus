@@ -131,6 +131,21 @@ CREATE TABLE pricing_history (
   changed_at            TIMESTAMPTZ    NOT NULL DEFAULT NOW()
 );
 
+-- ── Bus keys (migration 012) ─────────────────────────────────
+-- One row per physical key. bookings.key_id says which one the hirer was given.
+
+CREATE TABLE bus_keys (
+  id                   UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
+  name                 TEXT        NOT NULL CHECK (length(btrim(name)) > 0),
+  notes                TEXT,
+  is_active            BOOLEAN     NOT NULL DEFAULT TRUE,   -- FALSE = lost or retired; kept for old bookings
+  created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  created_by_user_id   UUID        REFERENCES users(id)
+);
+CREATE UNIQUE INDEX bus_keys_name_key ON bus_keys (UPPER(name));
+
+INSERT INTO bus_keys (name) VALUES ('Key 1'), ('Key 2');
+
 -- ── Bookings ─────────────────────────────────────────────────
 
 CREATE TABLE bookings (
@@ -196,6 +211,8 @@ CREATE TABLE bookings (
   auto_returned_at            TIMESTAMPTZ,
   -- Key pick-up (migration 011): when WAW is closed at pickup_at, when the hirer will collect the key
   key_pickup_at               TIMESTAMPTZ,
+  -- Which key the hirer was given (migration 012). NULL = not recorded
+  key_id                      UUID              REFERENCES bus_keys(id),
   -- Migration 013: a WAW booking taken with only dates, name and phone. No key until the rest is filled in.
   details_pending             BOOLEAN           NOT NULL DEFAULT FALSE,
   created_at                  TIMESTAMPTZ       NOT NULL DEFAULT NOW(),
@@ -211,6 +228,11 @@ CREATE TABLE bookings (
   CONSTRAINT bookings_no_overlap
     EXCLUDE USING gist (tstzrange(pickup_at, return_at, '[)') WITH &&)
     WHERE (status IN ('confirmed', 'picked_up'))
+    DEFERRABLE INITIALLY IMMEDIATE,
+  -- A key can only be out with one booking. DEFERRABLE so an admin can swap two bookings' keys.
+  CONSTRAINT bookings_key_out_once
+    EXCLUDE USING btree (key_id WITH =)
+    WHERE (key_id IS NOT NULL AND keys_collected_at IS NOT NULL AND keys_returned_at IS NULL)
     DEFERRABLE INITIALLY IMMEDIATE
 );
 

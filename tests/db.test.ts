@@ -20,6 +20,7 @@ import {
 import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, getKeysOut, getCalendarBookings, publishNewConditions, updateZoneRates, getBookingDetail, getBookingsList,
   markPaid, clearPaid, getDashboardStats, undoPickup, undoReturn, markKeysBack,
   createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
+import { getKeys, getUnnamedKeysOut, getKeyCollections, getKeyHistory, saveKey, setBookingKey } from "@/lib/queries/keys";
 import { rateLimit } from "@/lib/rate-limit";
 import { createBlockout, updateBlockout, deleteBlockout, getBlockoutsBetween, getBookingsClashingWith, getBusDetails, updateBusDetails } from "@/lib/queries/bus";
 import { getUserByAuthId } from "@/lib/auth";
@@ -27,7 +28,7 @@ import { createTripLink, getTripByTokenHash, findBookingForQr, saveTripPhoto, su
 import { applyNoSmartphoneTransitions, setNoSmartphone } from "@/lib/queries/no-smartphone";
 import { getPendingBooking, mergePendingDetails, completeBookingDetails } from "@/lib/queries/details";
 import { hashToken } from "@/lib/tokens";
-import { isOverlapViolation, isReferenceCollision } from "@/lib/reference";
+import { isKeyConflict, isOverlapViolation, isReferenceCollision } from "@/lib/reference";
 import { bookingSchema, staffBookingSchema, parseStaffBooking, type BookingData, type StaffSource } from "@/lib/validation/booking";
 
 type PgHandle = { exec: (s: string) => Promise<unknown> };
@@ -1079,6 +1080,124 @@ test("pricing: four zones, the last is Melbourne and beyond at $150 / $175, and 
   const after = await getPricingSnapshot();
   assert.ok(!after.zones.some((z) => z.id === old.id), "a retired zone can't be chosen for a new booking");
   await sql`DELETE FROM pricing_zones WHERE id = ${old.id}`;
+});
+
+// ── Bus keys (migration 012) ─────────────────────────────────
+
+const keyPay = () => ({ userId: staff.id, userLabel: staff.displayName, licenceSighted: true, keyHandedOver: true, paymentMethod: "cash" as const });
+const keyActor = () => ({ userId: staff.id, userLabel: staff.displayName });
+const keyNamed = async (name: string) => (await getKeys()).find((k) => k.name === name)!;
+const keyOf = async (id: string) => (await sql`SELECT k.name FROM bookings b LEFT JOIN bus_keys k ON k.id = b.key_id WHERE b.id = ${id}`)[0].name;
+
+test("bus keys: a handover names the key, and it can't go out twice until it's back", async () => {
+  const k1 = await keyNamed("Key 1");
+  assert.equal(k1.holder, null);
+  const a = await makeBooking({ startDate: "2037-03-02", endDate: "2037-03-02", licenceExpiry: "2039-01-01" });
+  const b = await makeBooking({ startDate: "2037-03-04", endDate: "2037-03-04", licenceExpiry: "2039-01-01" });
+  assert.equal(await recordPickup(a.id, { ...keyPay(), keyId: k1.id }), "ok");
+  const held = (await keyNamed("Key 1")).holder!;
+  assert.equal(held.reference, a.reference);
+  assert.equal(held.state, "on_hire");
+  assert.equal((await getDayView("2037-03-02")).find((r) => r.id === a.id)!.key_name, "Key 1");
+
+  assert.equal(await recordPickup(b.id, { ...keyPay(), keyId: k1.id }), "key_out");
+  const [rb] = await sql`SELECT status, paid_at FROM bookings WHERE id = ${b.id}`;
+  assert.deepEqual(rb, { status: "confirmed", paid_at: null }, "a refused handover saves nothing");
+
+  // The hirer records the drop-off: the bus is back, the key still needs its tick.
+  await sql`UPDATE bookings SET status = 'returned' WHERE id = ${a.id}`;
+  assert.equal((await keyNamed("Key 1")).holder!.state, "dropped_off");
+  assert.equal(await markKeysBack(a.id, keyActor()), "ok");
+  assert.equal((await keyNamed("Key 1")).holder, null);
+  assert.equal(await recordPickup(b.id, { ...keyPay(), keyId: k1.id }), "ok");
+  assert.ok((await getKeyHistory(100)).some((h) => h.id === a.id && h.key_name === "Key 1" && h.keys_returned_at));
+
+  // Undoing A's return would put Key 1 in two places. It isn't reported as a date clash.
+  await assert.rejects(undoReturn(a.id, keyActor()), (err) => isKeyConflict(err) && !isOverlapViolation(err));
+  assert.equal(await undoPickup(b.id, keyActor()), true);
+  assert.equal(await keyOf(b.id), null, "undoing the pick-up gives the key back");
+  assert.equal(await undoReturn(a.id, keyActor()), true);
+  assert.equal(await markKeysBack(a.id, keyActor()), "returned");
+});
+
+test("bus keys: an admin can correct a booking's key, and two hires out swap", async () => {
+  const [k1, k2] = [await keyNamed("Key 1"), await keyNamed("Key 2")];
+  const a = await makeBooking({ startDate: "2037-04-01", endDate: "2037-04-01", licenceExpiry: "2039-01-01" });
+  const b = await makeBooking({ startDate: "2037-04-03", endDate: "2037-04-03", licenceExpiry: "2039-01-01" });
+  assert.equal(await setBookingKey(a.id, k1.id, keyActor()), false, "no key handed over yet");
+  await recordPickup(a.id, { ...keyPay(), keyId: k1.id });
+  await recordPickup(b.id, { ...keyPay(), keyId: k2.id });
+
+  assert.equal(await setBookingKey(a.id, k2.id, keyActor()), true);
+  assert.deepEqual([await keyOf(a.id), await keyOf(b.id)], ["Key 2", "Key 1"]);
+  for (const [id, from, to] of [[a.id, "Key 1", "Key 2"], [b.id, "Key 2", "Key 1"]]) {
+    const [log] = await sql`SELECT details->>'from' AS f, details->>'to' AS t FROM audit_log WHERE booking_id = ${id} AND action = 'key_changed'`;
+    assert.deepEqual(log, { f: from, t: to });
+  }
+  assert.equal(await setBookingKey(a.id, k2.id, keyActor()), false, "already has it");
+
+  // Not recorded, then named again; taking B's key leaves B with none recorded.
+  assert.equal(await setBookingKey(a.id, null, keyActor()), true);
+  assert.ok((await getUnnamedKeysOut()).some((h) => h.bookingId === a.id));
+  assert.equal(await setBookingKey(a.id, k1.id, keyActor()), true);
+  assert.deepEqual([await keyOf(a.id), await keyOf(b.id)], ["Key 1", null]);
+
+  // A finished hire can be corrected without touching whoever has that key now.
+  await markKeysBack(b.id, keyActor());
+  assert.equal(await setBookingKey(b.id, k1.id, keyActor()), true);
+  assert.deepEqual([await keyOf(a.id), await keyOf(b.id)], ["Key 1", "Key 1"]);
+  await markKeysBack(a.id, keyActor());
+});
+
+test("bus keys: a booking cancelled after its key went out still shows the key, and can be ticked", async () => {
+  const k2 = await keyNamed("Key 2");
+  const a = await makeBooking({ startDate: "2037-05-01", endDate: "2037-05-01", licenceExpiry: "2039-01-01" });
+  await recordPickup(a.id, { ...keyPay(), keyId: k2.id });
+  assert.equal(await cancelBooking(a.id, "system", { allowPickedUp: true }), true);
+  assert.equal((await keyNamed("Key 2")).holder!.state, "cancelled");
+  assert.equal(await markKeysBack(a.id, keyActor()), "ok");
+  const [r] = await sql`SELECT status FROM bookings WHERE id = ${a.id}`;
+  assert.equal(r.status, "cancelled");
+  assert.equal((await keyNamed("Key 2")).holder, null);
+});
+
+test("bus keys: add, rename and retire; names are unique", async () => {
+  const add = (name: string) => saveKey({ id: null, name, notes: null, isActive: true }, keyActor());
+  assert.equal(await add("Key 3"), "ok");
+  assert.equal(await add("key 3"), "duplicate");
+  const k3 = await keyNamed("Key 3");
+  assert.equal(await saveKey({ id: k3.id, name: "Key 1", notes: null, isActive: true }, keyActor()), "duplicate");
+  assert.equal(await saveKey({ id: k3.id, name: "Red spare", notes: "Red tag", isActive: false }, keyActor()), "ok");
+  const red = await keyNamed("Red spare");
+  assert.deepEqual([red.notes, red.isActive], ["Red tag", false]);
+});
+
+test("bus keys: collections for the calendar cover handed-over, chosen and upcoming keys", async () => {
+  const b = await makeBooking({ startDate: "2037-07-06", endDate: "2037-07-06", licenceExpiry: "2039-01-01" });
+  await sql`UPDATE bookings SET key_pickup_at = '2037-07-03T04:00:00Z' WHERE id = ${b.id}`;
+  const row = (await getKeyCollections("2037-07-01", "2037-07-05")).find((r) => r.id === b.id)!;
+  assert.deepEqual([row.key_pickup, row.start_day, row.collected_day], ["2037-07-03T14:00", "2037-07-06", null]);
+  await sql`UPDATE bookings SET keys_collected_at = '2037-07-02T04:00:00Z', status = 'picked_up' WHERE id = ${b.id}`;
+  assert.equal((await getKeyCollections("2037-07-02", "2037-07-02")).find((r) => r.id === b.id)!.collected_day, "2037-07-02");
+  await cancelBooking(b.id, "system", { allowPickedUp: true });
+  assert.ok(!(await getKeyCollections("2037-07-01", "2037-07-10")).some((r) => r.id === b.id));
+});
+
+test("migration 012 matches the schema and can run twice without bringing back a renamed key", async () => {
+  const m = readFileSync("db/migrations/012_bus_keys.sql", "utf8");
+  const k = await keyNamed("Key 2");
+  await saveKey({ id: k.id, name: "Blue", notes: null, isActive: true }, keyActor());
+  await (pg as PgHandle).exec(m);
+  await (pg as PgHandle).exec(m);
+  assert.ok(!(await getKeys()).some((x) => x.name === "Key 2"));
+  await saveKey({ id: k.id, name: "Key 2", notes: null, isActive: true }, keyActor());
+  // An existing database: drop what 012 adds, then run it.
+  await sql`ALTER TABLE bookings DROP COLUMN key_id`;
+  await sql`DROP TABLE bus_keys`;
+  await (pg as PgHandle).exec(m);
+  assert.deepEqual((await getKeys()).map((x) => x.name), ["Key 1", "Key 2"]);
+  const [c] = await sql`SELECT COUNT(*)::int AS n FROM pg_constraint WHERE conname = 'bookings_key_out_once' AND condeferrable`;
+  assert.equal(c.n, 1);
 });
 
 /** WAW holding the bus: only dates, a name and a mobile, unless `extra` says more. */

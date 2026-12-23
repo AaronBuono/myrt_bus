@@ -30,7 +30,7 @@ import { isPaymentMethod } from "@/lib/payment";
 import { isCategory, normaliseCustomerCode, CUSTOMER_CODE } from "@/lib/category";
 import { cancelBooking, modifyBookingDates, rotateManageToken } from "@/lib/queries/booking";
 import { periodSchema, fieldErrors } from "@/lib/validation/booking";
-import { isOverlapViolation } from "@/lib/reference";
+import { isKeyConflict, isOverlapViolation } from "@/lib/reference";
 import { logAudit } from "@/lib/audit";
 import { sendStaffInvite } from "@/lib/email";
 import { sendConfirmationFor, notifyCancelled, notifyStaff } from "@/lib/notifications";
@@ -94,6 +94,7 @@ export async function undoHandoverAction(_prev: ActionState, formData: FormData)
     if (!ok) return { error: which === "pickup" ? "This booking isn't picked up." : "This booking isn't dropped off." };
     return { ok: true };
   } catch (err) {
+    if (isKeyConflict(err)) return { error: "Can't undo: this booking's key has since gone out with another hirer. Change the key on one of them first." };
     if (isOverlapViolation(err)) return { error: "Can't undo: another booking now has these dates. Move or cancel it first." };
     throw err;
   }

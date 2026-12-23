@@ -3,6 +3,8 @@ import { CATEGORY_LABELS, isCategory } from "@/lib/category";
 import { getBookingDetail, getBookingAudit, getBookingEmails } from "@/lib/queries/admin";
 import { getTripForStaff, PHOTO_RETENTION_DAYS, type StaffTripView, type TripCheck } from "@/lib/queries/trip";
 import { PHOTO_LABELS } from "@/lib/trip-messages";
+import { getKeys } from "@/lib/queries/keys";
+import ChangeKeyForm from "@/components/admin/ChangeKeyForm";
 import KeysBackBtn from "@/components/admin/KeysBackBtn";
 import StatusBadge from "@/components/admin/StatusBadge";
 import CancelBookingBtn from "@/components/admin/CancelBookingBtn";
@@ -57,6 +59,7 @@ const AUDIT_LABELS: Record<string, string> = {
   payment_cleared: "Paid tick undone",
   pickup_undone: "Pick-up undone",
   keys_back: "Keys back (ticked)",
+  key_changed: "Key changed",
   return_undone: "Drop-off undone",
   confirmation_resent: "Confirmation resent",
   hirer_check_in: "Hirer pick-up (photos)",
@@ -71,6 +74,12 @@ const EMAIL_STATUS_CLS: Record<string, string> = {
   complained: "badge-red",
   failed: "badge-red",
 };
+
+/** "Key 1 to Key 2" for a key_changed history entry. */
+function keyChange(details: unknown): string {
+  const d = (details ?? {}) as { from?: string | null; to?: string | null };
+  return `${d.from ?? "not recorded"} to ${d.to ?? "not recorded"}`;
+}
 
 function yesNo(v: unknown) {
   return v === null || v === undefined ? "—" : v ? "Yes" : "No";
@@ -99,6 +108,7 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
   }
 
   const status = b.status as string;
+  const keys = viewer.canManage && b.keys_collected_at ? await getKeys() : [];
   const startDate = b.start_date as string;
   const endDate = b.end_date as string;
   const days = daysInclusive(startDate, endDate);
@@ -277,6 +287,12 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
             <Row label="Out (automatic)" value={`${fmtDateTime(b.auto_picked_up_at)}, marked by the portal (no smartphone)`} />
           )}
           <Row label="Keys handed over" value={b.keys_collected_at ? `${fmtDateTime(b.keys_collected_at)} by ${(b.picked_up_by as string) ?? "—"}` : "—"} />
+          {!!b.keys_collected_at && <Row label="Which key" value={(b.key_name as string | null) ?? "Not recorded"} />}
+          {viewer.canManage && !!b.keys_collected_at && (
+            <div className="border-b border-[#F0F1F4] py-3">
+              <ChangeKeyForm bookingId={b.id as string} currentKeyId={(b.key_id as string | null) ?? null} keys={keys} keyIsOut={!b.keys_returned_at} />
+            </div>
+          )}
           <Row label="Licence sighted" value={yesNo(b.licence_sighted)} />
           <Row label="Key handed over" value={yesNo(b.key_handed_over)} />
           <Row label="Odometer out" value={b.odometer_out !== null ? `${b.odometer_out} km` : "—"} />
@@ -284,7 +300,7 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
             <Row label="Back (automatic)" value={`${fmtDateTime(b.auto_returned_at)}, marked by the portal (no smartphone)`} />
           )}
           <Row label="Keys back" value={b.keys_returned_at ? `${fmtDateTime(b.keys_returned_at)} by ${(b.returned_by as string) ?? "—"}` : "Not ticked yet"} />
-          {(viewer.canManage || viewer.canFlag) && !b.keys_returned_at && (status === "picked_up" || status === "returned") && (
+          {(viewer.canManage || viewer.canFlag) && !b.keys_returned_at && (status === "picked_up" || status === "returned" || !!b.keys_collected_at) && (
             <div className="py-3"><KeysBackBtn bookingId={b.id as string} stillOut={status === "picked_up"} /></div>
           )}
           <Row label="Odometer in" value={b.odometer_in !== null ? `${b.odometer_in} km (${Number(b.odometer_in) - Number(b.odometer_out)} km travelled)` : "—"} />
@@ -331,7 +347,7 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
           <Row
             key={i}
             label={fmtDateTime(a.created_at)}
-            value={<><span className="font-semibold">{AUDIT_LABELS[a.action as string] ?? (a.action as string)}</span> by {a.actor_label as string}</>}
+            value={<><span className="font-semibold">{AUDIT_LABELS[a.action as string] ?? (a.action as string)}</span>{a.action === "key_changed" && `: ${keyChange(a.details)}`} by {a.actor_label as string}</>}
           />
         ))}
       </SectionCard>
