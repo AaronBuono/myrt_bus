@@ -4,11 +4,12 @@ import Image from "next/image";
 import Link from "next/link";
 import { useState } from "react";
 import { OPERATOR_NAME } from "@/lib/site";
+import { PHOTOS_PATH } from "@/lib/photos";
 
 const LINKS = [
   { href: "/#prices", label: "Prices" },
   { href: "/#where", label: "Where to go" },
-  { href: "/conditions", label: "Conditions" },
+  { href: PHOTOS_PATH, label: "Bus photos" },
   { href: "/contact", label: "Contact" },
 ];
 

@@ -1,9 +1,10 @@
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
+import HeroPhotos from "@/components/HeroPhotos";
 import { getHomePageData } from "@/lib/queries/home";
 import { hoursLines } from "@/lib/hours";
-import { HELP_TEAM, CONTACT_PATH, BUS_PARKING, BUS_PARKING_PHOTO, HOME_HERO_PHOTO, RETURN_INSTRUCTION } from "@/lib/site";
+import { HELP_TEAM, CONTACT_PATH, BUS_PARKING, BUS_PARKING_PHOTO, RETURN_INSTRUCTION } from "@/lib/site";
 
 const STEPS = [
   {
@@ -58,14 +59,7 @@ export default async function HomePage() {
               </p>
               <Link href="/book" className="d-btn">Check dates and book</Link>
             </div>
-            <div className="home-photo">
-              <picture>
-                <source media="(min-width: 900px)" srcSet={HOME_HERO_PHOTO.wide} width={1717} height={1260} />
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={HOME_HERO_PHOTO.phone} width={1200} height={800} fetchPriority="high"
-                  alt="The blue and white Alpine Community Bus parked on a gravel road, with pine trees and hills behind it" />
-              </picture>
-            </div>
+            <HeroPhotos />
           </div>
         </div>
       </section>
