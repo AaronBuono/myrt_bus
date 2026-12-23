@@ -377,7 +377,7 @@
 .home-card dd { margin: 0; }
 .home-hours { list-style: none; padding: 0; margin: 4px 0 0; }
 .home-hours li { display: flex; justify-content: space-between; gap: 12px; }
-.home-three p { text-wrap: balance; }
+.home-town { display: inline-block; }
 .home-place { aspect-ratio: 3 / 2; border-radius: var(--d-radius); overflow: hidden; margin-bottom: 20px; background: #DCE6EC; color: var(--d-navy); }
 .home-place img { width: 100%; height: 100%; object-fit: cover; display: block; }
 .home-place-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; font-size: 16px; }
