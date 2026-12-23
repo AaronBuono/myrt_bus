@@ -30,13 +30,13 @@ export async function recordPickupAction(_prev: CounterState, formData: FormData
   const user = await requireRole(...COUNTER_ROLES);
   const bookingId = formData.get("bookingId") as string;
   const licenceSighted = formData.get("licence_sighted") === "on";
-  const keyHandedOver = formData.get("key_handed_over") === "on";
   // Only sent when the hirer still owes money (see PickupForm).
   const paidTicked = formData.get("paid") === "on";
   const method = formData.get("payment_method");
   // Set when WAW confirmed the pop-up: the previous hire's keys weren't ticked back.
   const prevKeysBack = (formData.get("prev_keys_back") as string | null) || null;
 
+  // Choosing a key (or "Not sure, or no tag") is what says it was handed over; there's no separate tick.
   const keyChoice = formData.get("key_id") as string | null;
 
   if (!bookingId) return { error: "Missing booking." };
@@ -44,7 +44,6 @@ export async function recordPickupAction(_prev: CounterState, formData: FormData
   if (paidTicked && !isPaymentMethod(method)) return { error: "How did they pay? Choose cash, card or bank transfer." };
   if (!paidTicked && method) return { error: "Tick 'Paid' if the hirer has paid, or clear the payment type." };
   if (!keyChoice) return { error: "Which key are you handing over? Choose one." };
-  if (!keyHandedOver) return { error: "Tick 'Key handed over' once the key is with the driver." };
 
   const key = keyChoice === KEY_UNKNOWN ? null : (await getKeys()).find((k) => k.id === keyChoice && k.isActive);
   if (key === undefined) return { error: "That key isn't in use any more. Refresh the page and choose again." };
@@ -58,7 +57,7 @@ export async function recordPickupAction(_prev: CounterState, formData: FormData
   }
 
   const result = await recordPickup(bookingId, {
-    userId: user.id, userLabel: user.displayName, licenceSighted, keyHandedOver,
+    userId: user.id, userLabel: user.displayName, licenceSighted, keyHandedOver: true,
     paymentMethod: paidTicked && isPaymentMethod(method) ? method : null,
     keyId: key?.id ?? null,
   });

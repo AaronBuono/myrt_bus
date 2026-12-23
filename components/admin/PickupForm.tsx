@@ -46,6 +46,7 @@ export default function PickupForm({ bookingId, owing, prevKeys = null, keysOut 
   // No pop-up when the key list already covers it: that hire's key is the one being handed over
   // (choosing it ticks it back), or it's shown there as still out.
   const askAboutPrev = !!prevKeys && !(prevKeys.keyId && (prevKeys.keyId === keyId || prevKeys.stillOutUntil));
+  const unpaid = owing !== null && !paid;
   const chosen = keys.find((k) => k.id === keyId);
   const answer = (back: boolean) => {
     flushSync(() => { setPrevBack(back); setAskPrev(false); });
@@ -142,7 +143,8 @@ export default function PickupForm({ bookingId, owing, prevKeys = null, keysOut 
           {!paid && <p className="text-[15px] text-[#5E6470]">The key can&apos;t be handed over until this is paid.</p>}
         </fieldset>
       )}
-      <fieldset className="space-y-2">
+      {/* Choosing a key is the record that it was handed over (AJ 23 Dec), so nothing is pre-selected. */}
+      <fieldset className="space-y-2 disabled:opacity-60" disabled={unpaid}>
         <legend className="field-label">Which key are you handing over?</legend>
         {keys.map((k) => {
           const live = !!k.heldBy?.live;
@@ -170,12 +172,8 @@ export default function PickupForm({ bookingId, owing, prevKeys = null, keysOut 
           <p className="text-[15px] text-[#5E6470]">This also ticks {chosen.name} back from {chosen.heldBy.reference}.</p>
         )}
       </fieldset>
-      <label className="counter-check">
-        <input type="checkbox" name="key_handed_over" className="form-checkbox" disabled={owing !== null && !paid} />
-        <span>Key handed over</span>
-      </label>
       {state?.error && <p className="field-error" role="alert">{state.error}</p>}
-      <button type="submit" disabled={pending} className="btn-primary btn-lg w-full">
+      <button type="submit" disabled={pending || unpaid} className="btn-primary btn-lg w-full">
         {pending ? "Saving…" : "Confirm keys handed over"}
       </button>
     </form>
