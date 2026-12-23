@@ -46,5 +46,7 @@ export async function POST(req: NextRequest) {
   const d = { ...parsed.data, contactEmail: parsed.data.contactEmail || user.email.toLowerCase() };
   // No smartphone: the portal marks the bus out and back at the booked times (lib/queries/no-smartphone.ts).
   const noSmartphone = (body as { noSmartphone?: unknown }).noSmartphone === true;
-  return submitBooking(d, { userId: user.id, label: user.displayName, source, noSmartphone, pending: parsed.pending });
+  // They saw the "no key would be free" warning and are booking anyway.
+  const keyShortageOk = (body as { keyShortageOk?: unknown }).keyShortageOk === true;
+  return submitBooking(d, { userId: user.id, label: user.displayName, source, noSmartphone, keyShortageOk, pending: parsed.pending });
 }

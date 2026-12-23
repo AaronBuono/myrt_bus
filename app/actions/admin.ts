@@ -32,6 +32,8 @@ import { cancelBooking, modifyBookingDates, rotateManageToken } from "@/lib/quer
 import { periodSchema, fieldErrors } from "@/lib/validation/booking";
 import { isKeyConflict, isOverlapViolation } from "@/lib/reference";
 import { logAudit } from "@/lib/audit";
+import { keyShortage } from "@/lib/key-supply";
+import { getKeySupply } from "@/lib/queries/keys";
 import { sendStaffInvite } from "@/lib/email";
 import { sendConfirmationFor, notifyCancelled, notifyStaff } from "@/lib/notifications";
 import { SITE_URL } from "@/lib/site";
@@ -58,7 +60,7 @@ export async function cancelBookingAction(formData: FormData) {
   revalidateBookings();
 }
 
-export type ActionState = { ok?: boolean; error?: string; message?: string } | null;
+export type ActionState = { ok?: boolean; error?: string; message?: string; keyShortage?: boolean } | null;
 
 export async function markPaidAction(_prev: ActionState, formData: FormData): Promise<ActionState> {
   const user = await requireRole("admin");
@@ -129,6 +131,9 @@ export async function modifyBookingAction(_prev: ActionState, formData: FormData
   });
   if (!id) return { error: "Missing booking" };
   if (!parsed.success) return { error: Object.values(fieldErrors(parsed.error))[0] };
+
+  const noKey = formData.get("keyShortageOk") === "on" ? null : keyShortage(await getKeySupply(id), parsed.data);
+  if (noKey) return { error: noKey, keyShortage: true };
 
   let result;
   try {

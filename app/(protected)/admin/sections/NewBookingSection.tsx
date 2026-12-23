@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getPricingSnapshot, getUnavailableDates, getCurrentConditions, getHireWindows } from "@/lib/queries/booking";
+import { getKeySupply } from "@/lib/queries/keys";
 import BookingWizard from "@/components/booking/BookingWizard";
 import type { StaffSource } from "@/lib/validation/booking";
 
@@ -16,11 +17,12 @@ const ADMIN_KINDS = [
  * WAW staff (/coordinator) always book as "waw"; an admin (/admin) picks "paper" or "admin".
  */
 export default async function NewBookingSection({ source, basePath }: { source: StaffSource; basePath?: string }) {
-  const [{ zones }, unavailableDates, conditions, windows] = await Promise.all([
+  const [{ zones }, unavailableDates, conditions, windows, keySupply] = await Promise.all([
     getPricingSnapshot(),
     getUnavailableDates(),
     getCurrentConditions(),
     getHireWindows(),
+    getKeySupply(),
   ]);
 
   if (!conditions) {
@@ -60,6 +62,7 @@ export default async function NewBookingSection({ source, basePath }: { source: 
         staffSource={source}
         zones={zones}
         unavailableDates={unavailableDates}
+        keySupply={keySupply}
         windows={source === "paper" ? ANY_TIME : windows}
         conditions={{ id: conditions.id, version: conditions.version, content: conditions.content }}
       />

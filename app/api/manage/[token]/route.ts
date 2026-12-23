@@ -7,6 +7,8 @@ import {
   getHireWindows,
 } from "@/lib/queries/booking";
 import { hireWindowError, checkKeyPickup } from "@/lib/hours";
+import { keyShortage } from "@/lib/key-supply";
+import { getKeySupply } from "@/lib/queries/keys";
 import { periodSchema, fieldErrors, startsTooFarAhead } from "@/lib/validation/booking";
 import { hashToken, looksLikeToken } from "@/lib/tokens";
 import { isOverlapViolation } from "@/lib/reference";
@@ -82,6 +84,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
       if (!keyCheck.ok) {
         return NextResponse.json({ error: keyCheck.message, fieldErrors: { keyPickup: keyCheck.message } }, { status: 400 });
       }
+
+      const noKey = keyShortage(await getKeySupply(booking.id), p, { keyPickup: keyCheck.value, now });
+      if (noKey) return NextResponse.json({ error: noKey, code: "key_shortage" }, { status: 409 });
 
       const result = await modifyBookingDates(booking.id, { ...p, keyPickup: keyCheck.value }, "customer");
       if (!result.ok) return NextResponse.json({ error: LINK_EXPIRED }, { status: 404 });
