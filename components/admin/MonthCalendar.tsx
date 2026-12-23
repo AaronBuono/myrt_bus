@@ -79,7 +79,7 @@ export default async function MonthCalendar({ month, selected, today, basePath, 
                 const blocked = !!blockoutOn(d);
                 const keyCount = keysByDay.get(d)?.length ?? 0;
                 const isSelected = d === selected;
-                const label = `${fmtIsoDateLong(d)}${blocked ? ", bus blocked out" : booked ? `, bus booked (${list.length})` : ", free"}${keyCount ? `, key collected from WAW (${keyCount})` : ""}`;
+                const label = `${fmtIsoDateLong(d)}${blocked ? ", bus blocked out" : booked ? `, bus booked (${list.length})` : ", free"}${keyCount ? `, key pick-up from WAW (${keyCount})` : ""}`;
                 return (
                   <td key={j} className="p-0">
                     <Link
@@ -119,7 +119,7 @@ export default async function MonthCalendar({ month, selected, today, basePath, 
 
       <div className="flex flex-wrap gap-4 text-[14px] text-[#5E6470]">
         <span className="flex items-center gap-1.5"><span className="h-4 w-4 rounded bg-brand-amber/25" aria-hidden /> Bus booked</span>
-        <span className="flex items-center gap-1.5"><span className="flex h-4 w-4 items-center justify-center rounded bg-[#99E0D6] text-teal-900" aria-hidden><KeyIcon className="h-3 w-3" /></span> Key collected</span>
+        <span className="flex items-center gap-1.5"><span className="flex h-4 w-4 items-center justify-center rounded bg-[#99E0D6] text-teal-900" aria-hidden><KeyIcon className="h-3 w-3" /></span> Key pick-up</span>
         <span className="flex items-center gap-1.5"><span className="h-4 w-4 rounded bg-red-100" aria-hidden /> Blocked out</span>
         <span className="flex items-center gap-1.5"><span className="h-4 w-4 rounded ring-2 ring-brand-blue" aria-hidden /> Today</span>
       </div>
@@ -146,7 +146,7 @@ export default async function MonthCalendar({ month, selected, today, basePath, 
           </ul>
           {selectedKeys.length > 0 && (
             <>
-              <p className="mt-3 text-[15px] font-bold">Key collected from WAW</p>
+              <p className="mt-3 text-[15px] font-bold">Key pick-up from WAW</p>
               <ul className="mt-1 space-y-1">
                 {selectedKeys.map((k) => (
                   <li key={k.id} className="text-[15px]">
