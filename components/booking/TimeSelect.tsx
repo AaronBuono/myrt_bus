@@ -31,7 +31,7 @@ export default function TimeSelect({ id, value, onChange, invalid, name, from = 
     options.sort();
   }
   return (
-    <select id={id} name={name} value={value} onChange={(e) => onChange(e.target.value)} className="form-input form-input-lg" aria-invalid={invalid || undefined}>
+    <select id={id} name={name} value={value} onChange={(e) => onChange(e.target.value)} className="form-input form-input-lg select-menu" aria-invalid={invalid || undefined}>
       <option value="">{placeholder}</option>
       {options.map((t) => <option key={t} value={t}>{fmtWallTime(t)}</option>)}
     </select>
