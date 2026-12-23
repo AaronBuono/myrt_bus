@@ -94,9 +94,6 @@ export default function Step2Details({
   // WAW holding the bus for a caller: only the name and mobile are needed now, the rest before the key goes out.
   const hold = staffSource === "waw" && !complete;
   const loose = paper || hold;
-  // A phone call needs a short form: everything that can wait is behind a button.
-  const [showRest, setShowRest] = useState(false);
-  const brief = hold && !showRest;
   const router = useRouter();
   const sortedDates = [...selectedDates].sort();
   const startDate = sortedDates[0];
@@ -324,6 +321,30 @@ export default function Step2Details({
 
   const grid2: React.CSSProperties = { display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(240px, 1fr))", gap: 16 };
 
+  // WAW holds need the times, so this card sits above the optional driver details for them.
+  const tripCard = (
+    <div className="card">
+      <SectionHeader title={complete ? "Destination" : "Your trip"} />
+      <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
+        {!complete && <div style={grid2}>
+          <Field id="pickupTime" label={`Pick-up time, ${fmtDateLong(startDate)}`} required error={errors.pickupTime}>
+            <TimeSelect id="pickupTime" value={pickupTime} onChange={setPickupTime} invalid={!!errors.pickupTime}
+              from={pick?.from} to={pick?.to} placeholder="Select time" />
+          </Field>
+          <Field id="returnTime" label={`Drop-off time, ${fmtDateLong(endDate)}`} required error={errors.returnTime}>
+            <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} invalid={!!errors.returnTime}
+              from={windows.returnFrom} to={windows.returnTo} />
+          </Field>
+        </div>}
+        {!paper && !complete && <KeyPickupPicker windows={windows} startDate={startDate} pickupTime={pickupTime} value={keyPickup}
+          onChange={(v) => { setKeyPickup(v); setErrors(({ keyPickup: _, ...rest }) => rest); }} error={errors.keyPickup} staffMode={staffMode} />}
+        <Field id="destination" label="Destination" required={!hold} error={errors.destination}>
+          <input id="destination" className="form-input form-input-lg" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Town or venue" aria-invalid={!!errors.destination || undefined} />
+        </Field>
+      </div>
+    </div>
+  );
+
   return (
     <form onSubmit={handleSubmit} noValidate style={{ display: "flex", flexDirection: "column", gap: 20 }}>
 
@@ -341,8 +362,8 @@ export default function Step2Details({
 
       {hold && (
         <p className="wiz-sub" style={{ margin: 0 }}>
-          Taking a call? <strong>The contact name and mobile are enough to hold the bus.</strong> The rest can
-          wait, but it must be filled in before the key is handed over.
+          Taking a call? <strong>The contact name, mobile and times are enough to hold the bus.</strong> Everything
+          else is optional for now, but it must be filled in before the key is handed over.
         </p>
       )}
 
@@ -350,7 +371,7 @@ export default function Step2Details({
       <div className="card">
         <SectionHeader title={staffMode ? "Hirer's details" : "Your details"} />
         <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          {!brief && <><Field id="customerCode" label="Customer code" error={errors.customerCode}
+          <Field id="customerCode" label="Customer code" error={errors.customerCode}
             hint="Only for groups given a code by the Alpine Community Bus team. Leave blank if you don't have one.">
             <input id="customerCode" className="form-input form-input-lg" value={customerCode}
               onChange={(e) => { setCustomerCode(e.target.value.toUpperCase()); if (codeOrg) setCodeOrg(null); }}
@@ -364,7 +385,7 @@ export default function Step2Details({
             hint={codeOrg ? "Filled in from your customer code." : "Leave blank if you're booking as an individual."}>
             <input id="organisation" className="form-input form-input-lg" value={organisation} onChange={(e) => setOrganisation(e.target.value)}
               readOnly={!!codeOrg} autoComplete="organization" placeholder="e.g. Myrtleford Senior Citizens" />
-          </Field></>}
+          </Field>
           <Field id="contactName" label="Contact name" required error={errors.contactName}>
             <input id="contactName" className="form-input form-input-lg" value={contactName} onChange={(e) => setContactName(e.target.value)} autoComplete="name" aria-invalid={!!errors.contactName || undefined} />
           </Field>
@@ -377,15 +398,16 @@ export default function Step2Details({
               <input id="contactEmail" className="form-input form-input-lg" type="email" inputMode="email" value={contactEmail} onChange={(e) => setContactEmail(e.target.value)} autoComplete={staffMode ? "off" : "email"} placeholder="name@example.com" aria-invalid={!!errors.contactEmail || undefined} />
             </Field>
           </div>
-          {!brief && <Field id="contactAddress" label="Address" required={!loose} hint={onFile.contactAddress ? ON_FILE_HINT : undefined} error={errors.contactAddress}>
+          <Field id="contactAddress" label="Address" required={!loose} hint={onFile.contactAddress ? ON_FILE_HINT : undefined} error={errors.contactAddress}>
             <input id="contactAddress" className="form-input form-input-lg" value={contactAddress}
               onChange={(e) => setContactAddress(e.target.value)}
               autoComplete="street-address" placeholder="Street, town, postcode" aria-invalid={!!errors.contactAddress || undefined} />
-          </Field>}
+          </Field>
         </div>
       </div>
 
-      {!brief && <>
+      {hold && tripCard}
+
       {/* Section B */}
       <div className="card">
         <SectionHeader title="Driver" />
@@ -525,29 +547,8 @@ export default function Step2Details({
         </div>
       </div>
 
-      </>}
-
       {/* Section C */}
-      <div className="card">
-        <SectionHeader title={complete ? "Destination" : brief ? "Pick-up and drop-off times" : "Your trip"} />
-        <div style={{ display: "flex", flexDirection: "column", gap: 18 }}>
-          {!complete && <div style={grid2}>
-            <Field id="pickupTime" label={`Pick-up time, ${fmtDateLong(startDate)}`} required error={errors.pickupTime}>
-              <TimeSelect id="pickupTime" value={pickupTime} onChange={setPickupTime} invalid={!!errors.pickupTime}
-                from={pick?.from} to={pick?.to} placeholder="Select time" />
-            </Field>
-            <Field id="returnTime" label={`Drop-off time, ${fmtDateLong(endDate)}`} required error={errors.returnTime}>
-              <TimeSelect id="returnTime" value={returnTime} onChange={setReturnTime} invalid={!!errors.returnTime}
-                from={windows.returnFrom} to={windows.returnTo} />
-            </Field>
-          </div>}
-          {!paper && !complete && <KeyPickupPicker windows={windows} startDate={startDate} pickupTime={pickupTime} value={keyPickup}
-            onChange={(v) => { setKeyPickup(v); setErrors(({ keyPickup: _, ...rest }) => rest); }} error={errors.keyPickup} staffMode={staffMode} />}
-          {!brief && <Field id="destination" label="Destination" required={!hold} error={errors.destination}>
-            <input id="destination" className="form-input form-input-lg" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Town or venue" aria-invalid={!!errors.destination || undefined} />
-          </Field>}
-        </div>
-      </div>
+      {!hold && tripCard}
 
       {/* No smartphone (staff bookings only) */}
       {staffMode && !complete && (
@@ -565,14 +566,8 @@ export default function Step2Details({
         </div>
       )}
 
-      {brief && (
-        <button type="button" className="btn-secondary" onClick={() => setShowRest(true)}>
-          Add the driver, licence and other details now
-        </button>
-      )}
-
       {/* Conditions of Use */}
-      {!brief && <div className="card">
+      <div className="card">
         <SectionHeader title="Conditions of use" />
         <div tabIndex={0} aria-label="Conditions of use" className="wiz-conditions">
           {conditions.content}
@@ -585,7 +580,7 @@ export default function Step2Details({
           {hold && <p className="field-hint" style={{ marginTop: 6 }}>This can wait until they collect the key.</p>}
           {errors.conditionsAccepted && <p className="field-error" role="alert">{errors.conditionsAccepted}</p>}
         </div>
-      </div>}
+      </div>
 
       {/* Errors */}
       {formError && (
