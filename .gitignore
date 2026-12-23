@@ -20,3 +20,6 @@ npm-debug.log*
 # vercel
 .vercel
 *.tsbuildinfo
+
+# original bus photos (about 300 MB); the site uses the resized copies in public/bus
+bus images/
