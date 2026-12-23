@@ -208,6 +208,7 @@ export function checkKeyPickup(
     return opts.required ? { ok: false, message: "Choose when you'll collect the key from WAW" } : { ok: true, value: null };
   }
   const [date, time] = keyPickup.split("T");
+  if (!time) return { ok: false, message: "Choose a time to collect the key" };
   if (!options.some((o) => o.date === date && o.times.includes(time))) {
     return { ok: false, message: "That key pick-up time isn't available. Please choose another." };
   }

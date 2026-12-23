@@ -223,8 +223,12 @@ export default function Step2Details({
 
     const payload = buildPayload();
     const parsed = (paper ? paperBookingSchema : staffMode ? staffBookingSchema : bookingSchema).safeParse(payload);
+    const keyCheck = paper || !pickupTime
+      ? null
+      : checkKeyPickup(windows, payload, keyPickup, { required: !staffMode, now: staffMode ? undefined : nowInMelbourne() });
+    const keyError = keyCheck && !keyCheck.ok ? { keyPickup: keyCheck.message } : null;
     if (!parsed.success) {
-      showErrors(fieldErrors(parsed.error));
+      showErrors({ ...fieldErrors(parsed.error), ...keyError });
       setFormError("Please check the highlighted fields.");
       return;
     }
@@ -234,13 +238,10 @@ export default function Step2Details({
       setFormError("Please check the highlighted fields.");
       return;
     }
-    if (!paper) {
-      const keyCheck = checkKeyPickup(windows, payload, keyPickup, { required: !staffMode, now: staffMode ? undefined : nowInMelbourne() });
-      if (!keyCheck.ok) {
-        showErrors({ keyPickup: keyCheck.message });
-        setFormError("Please check the highlighted fields.");
-        return;
-      }
+    if (keyError) {
+      showErrors(keyError);
+      setFormError("Please check the highlighted fields.");
+      return;
     }
     setErrors({});
     setSubmitting(true);
@@ -481,7 +482,7 @@ export default function Step2Details({
             </Field>
           </div>
           {!paper && <KeyPickupPicker windows={windows} startDate={startDate} pickupTime={pickupTime} value={keyPickup}
-            onChange={setKeyPickup} error={errors.keyPickup} staffMode={staffMode} />}
+            onChange={(v) => { setKeyPickup(v); setErrors(({ keyPickup: _, ...rest }) => rest); }} error={errors.keyPickup} staffMode={staffMode} />}
           <Field id="destination" label="Destination" required error={errors.destination}>
             <input id="destination" className="form-input form-input-lg" value={destination} onChange={(e) => setDestination(e.target.value)} placeholder="Town or venue" aria-invalid={!!errors.destination || undefined} />
           </Field>
