@@ -42,7 +42,8 @@ function Holder({ h, basePath, canAct }: { h: KeyHolder; basePath: string; canAc
 }
 
 function KeyCard({ k, basePath, canAct, canManage }: { k: BusKey; basePath: string; canAct: boolean; canManage: boolean }) {
-  const badge = k.holder ? STATE[k.holder.state] : k.isActive ? { label: "At WAW", cls: "badge-green" } : { label: "Not in use", cls: "badge-slate" };
+  const badge = k.holder ? STATE[k.holder.state] : !k.isActive ? { label: "Not in use", cls: "badge-slate" }
+    : k.keptWith ? { label: `With ${k.keptWith}`, cls: "badge-blue" } : { label: "At WAW", cls: "badge-green" };
   return (
     <li className="card space-y-3">
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -53,6 +54,7 @@ function KeyCard({ k, basePath, canAct, canManage }: { k: BusKey; basePath: stri
         </div>
         {canManage && <Link href={`/admin?section=assets&editId=${k.id}`} className="text-[15px] font-semibold text-brand-blue hover:underline">Edit</Link>}
       </div>
+      {k.isActive && k.keptWith && <p className="text-[15px] text-[#5E6470]">WAW can&apos;t hand this key out until it&apos;s marked as at WAW.</p>}
       {k.notes && <p className="text-[15px] text-[#5E6470]">{k.notes}</p>}
       {k.holder && <Holder h={k.holder} basePath={basePath} canAct={canAct} />}
     </li>
@@ -72,7 +74,7 @@ export default async function AssetsSection({ editId, basePath, canAct, canManag
       {shortages.length > 0 && (
         <section role="alert" className="space-y-2 rounded-lg border-2 border-amber-400 bg-amber-50 p-4 text-[15px]" aria-labelledby="shortage-heading">
           <h2 id="shortage-heading" className="text-lg font-bold">Not enough keys</h2>
-          <p>More bookings need a key at the same time than the {supply.keys} in use. A key dropped off while WAW is closed can&apos;t go out again until WAW opens.</p>
+          <p>More bookings need a key at the same time than WAW has to hand out ({supply.keys}). A key dropped off while WAW is closed can&apos;t go out again until WAW opens.</p>
           <ul className="list-disc space-y-1 pl-5">
             {shortages.map((x) => (
               <li key={x.at}>

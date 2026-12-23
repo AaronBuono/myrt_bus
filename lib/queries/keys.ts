@@ -20,7 +20,7 @@ function toHolder(r: Row): KeyHolder {
 /** Every key with whoever has it now. In-use keys first, then by name ("Key 2" before "Key 10"). */
 export async function getKeys(): Promise<BusKey[]> {
   const rows = (await sql`
-    SELECT k.id, k.name, k.notes, k.is_active,
+    SELECT k.id, k.name, k.notes, k.is_active, k.kept_with,
            b.id AS booking_id, b.reference, b.contact_person, b.contact_phone, b.status::text AS status,
            b.keys_collected_at, b.return_at
     FROM bus_keys k
@@ -29,7 +29,7 @@ export async function getKeys(): Promise<BusKey[]> {
   `) as Row[];
   return rows.map((r) => ({
     id: r.id as string, name: r.name as string, notes: (r.notes as string | null) ?? null,
-    isActive: r.is_active as boolean, holder: r.booking_id ? toHolder(r) : null,
+    isActive: r.is_active as boolean, keptWith: (r.kept_with as string | null) ?? null, holder: r.booking_id ? toHolder(r) : null,
   }));
 }
 
@@ -61,31 +61,33 @@ export async function getKeyHistory(limit = 30) {
 
 /** Adds a key (no id) or edits one. "duplicate" = another key has that name. */
 export async function saveKey(
-  data: { id: string | null; name: string; notes: string | null; isActive: boolean }, actor: Actor,
+  data: { id: string | null; name: string; notes: string | null; isActive: boolean; keptWith: string | null }, actor: Actor,
 ): Promise<"ok" | "duplicate" | "not_found"> {
   try {
     const rows = (data.id
       ? await sql`
           WITH old AS (
-            SELECT id, name, notes, is_active FROM bus_keys WHERE id = ${data.id}::uuid FOR UPDATE
+            SELECT id, name, notes, is_active, kept_with FROM bus_keys WHERE id = ${data.id}::uuid FOR UPDATE
           ), u AS (
-            UPDATE bus_keys k SET name = ${data.name}, notes = ${data.notes}::text, is_active = ${data.isActive}::boolean
+            UPDATE bus_keys k SET name = ${data.name}, notes = ${data.notes}::text, is_active = ${data.isActive}::boolean,
+                                   kept_with = ${data.keptWith}::text
             FROM old WHERE k.id = old.id RETURNING k.id
           ), log AS (
             INSERT INTO audit_log (entity_type, entity_id, action, actor_user_id, actor_label, details)
             SELECT 'key', old.id::text, 'updated', ${actor.userId}::uuid, ${actor.userLabel},
                    jsonb_build_object('name', ${data.name}::text, 'notes', ${data.notes}::text, 'is_active', ${data.isActive}::boolean,
-                                      'was', jsonb_build_object('name', old.name, 'notes', old.notes, 'is_active', old.is_active))
+                                      'kept_with', ${data.keptWith}::text,
+                                      'was', jsonb_build_object('name', old.name, 'notes', old.notes, 'is_active', old.is_active, 'kept_with', old.kept_with))
             FROM old JOIN u ON u.id = old.id
           )
           SELECT id FROM u`
       : await sql`
           WITH u AS (
-            INSERT INTO bus_keys (name, notes, is_active, created_by_user_id)
-            VALUES (${data.name}, ${data.notes}::text, ${data.isActive}::boolean, ${actor.userId}::uuid) RETURNING id
+            INSERT INTO bus_keys (name, notes, is_active, kept_with, created_by_user_id)
+            VALUES (${data.name}, ${data.notes}::text, ${data.isActive}::boolean, ${data.keptWith}::text, ${actor.userId}::uuid) RETURNING id
           ), log AS (
             INSERT INTO audit_log (entity_type, entity_id, action, actor_user_id, actor_label, details)
-            SELECT 'key', id::text, 'created', ${actor.userId}::uuid, ${actor.userLabel}, jsonb_build_object('name', ${data.name}::text)
+            SELECT 'key', id::text, 'created', ${actor.userId}::uuid, ${actor.userLabel}, jsonb_build_object('name', ${data.name}::text, 'kept_with', ${data.keptWith}::text)
             FROM u
           )
           SELECT id FROM u`) as Row[];
@@ -170,10 +172,10 @@ export async function getKeyNeeds(excludeBookingId: string | null = null, now: s
       WHERE b.keys_returned_at IS NULL
         AND (b.status IN ('confirmed', 'picked_up') OR b.keys_collected_at IS NOT NULL)
         AND (${excludeBookingId}::uuid IS NULL OR b.id <> ${excludeBookingId}::uuid)
-        AND k.is_active IS DISTINCT FROM FALSE  -- a retired key isn't one of the keys counted below
+        AND k.is_active IS DISTINCT FROM FALSE AND k.kept_with IS NULL  -- only the keys counted below (or an unnamed one)
       ORDER BY b.pickup_at
     ` as Promise<Row[]>,
-    sql`SELECT COUNT(*)::int AS n FROM bus_keys WHERE is_active` as Promise<Row[]>,
+    sql`SELECT COUNT(*)::int AS n FROM bus_keys WHERE is_active AND kept_with IS NULL` as Promise<Row[]>,
   ]);
   const needs: KeyNeed[] = [];
   for (const r of rows) {

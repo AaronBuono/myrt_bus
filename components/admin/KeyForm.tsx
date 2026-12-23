@@ -23,6 +23,11 @@ export default function KeyForm({ busKey }: { busKey?: BusKey }) {
           <input id={`key-notes-${uid}`} name="notes" maxLength={500} defaultValue={busKey?.notes ?? ""} placeholder="Red tag, spare from the dealer" className="form-input" />
         </div>
       </div>
+      <div>
+        <label htmlFor={`key-kept-${uid}`} className="form-label">Who has it, if it isn&apos;t at WAW?</label>
+        <input id={`key-kept-${uid}`} name="kept_with" maxLength={60} defaultValue={busKey?.keptWith ?? ""} placeholder="Lions Club" aria-describedby={`key-kept-hint-${uid}`} className="form-input" />
+        <p id={`key-kept-hint-${uid}`} className="mt-1 text-[15px] text-[#5E6470]">Leave this blank when the key is at WAW. WAW can only hand out keys that are at WAW.</p>
+      </div>
       {busKey && (
         <label className="flex items-start gap-3 text-[15px]">
           <input type="checkbox" name="is_active" defaultChecked={busKey.isActive} className="form-checkbox" />

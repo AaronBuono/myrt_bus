@@ -19,7 +19,17 @@ export type KeyHolder = {
   collectedAt: string; returnAt: string; state: HolderState;
 };
 
-export type BusKey = { id: string; name: string; notes: string | null; isActive: boolean; holder: KeyHolder | null };
+export type BusKey = {
+  id: string; name: string; notes: string | null; isActive: boolean;
+  /** Who has it when it isn't at WAW or out with a hirer, e.g. "Lions Club". Null = kept at WAW. */
+  keptWith: string | null;
+  holder: KeyHolder | null;
+};
+
+/** WAW can hand out a key that's in use and kept at WAW. Only these count towards the booking limit. */
+export function isAtWaw(k: Pick<BusKey, "isActive" | "keptWith">): boolean {
+  return k.isActive && !k.keptWith;
+}
 
 /** What the handover form shows for each key. `heldBy.live` = still on hire, so it can't be the key in WAW's hand. */
 export type KeyChoice = {

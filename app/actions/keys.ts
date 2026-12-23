@@ -20,11 +20,12 @@ export async function saveKeyAction(_prev: ActionState, formData: FormData): Pro
   const id = (formData.get("id") as string | null) || null;
   const name = ((formData.get("name") as string | null) ?? "").trim().replace(/\s+/g, " ").slice(0, 40);
   const notes = ((formData.get("notes") as string | null) ?? "").trim().slice(0, 500) || null;
+  const keptWith = ((formData.get("kept_with") as string | null) ?? "").trim().replace(/\s+/g, " ").slice(0, 60) || null;
   if (id && !UUID.test(id)) return { error: "That key wasn't found. Refresh and try again." };
   if (!name) return { error: "Give the key a name, like Key 3." };
 
   const result = await saveKey(
-    { id, name, notes, isActive: id ? formData.get("is_active") === "on" : true },
+    { id, name, notes, isActive: id ? formData.get("is_active") === "on" : true, keptWith },
     { userId: user.id, userLabel: user.displayName },
   );
   if (result === "duplicate") return { error: `There's already a key called ${name}.` };

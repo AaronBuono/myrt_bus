@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { getDayView, getKeysOut } from "@/lib/queries/admin";
 import { getKeys } from "@/lib/queries/keys";
-import { keyDay, type BusKey } from "@/lib/keys";
+import { isAtWaw, keyDay, type BusKey } from "@/lib/keys";
 import { getHireWindows } from "@/lib/queries/booking";
 import { addDaysIso, keyPickupText } from "@/lib/hours";
 import { getBlockoutsBetween } from "@/lib/queries/bus";
@@ -156,7 +156,7 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, keysOut =
               bookingId={b.id as string}
               owing={owing}
               keysOut={keysOut.filter((k) => k.reference !== b.reference).map((k) => ({ reference: k.reference, contact: k.contact, until: fmtDateTime(k.returnAt) }))}
-              keys={keys.filter((k) => k.isActive).map((k) => ({
+              keys={keys.filter(isAtWaw).map((k) => ({
                 id: k.id, name: k.name,
                 heldBy: k.holder && {
                   bookingId: k.holder.bookingId, reference: k.holder.reference, contact: k.holder.contact,

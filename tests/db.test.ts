@@ -20,6 +20,7 @@ import {
 import { recordEmailStatus, updateOpeningHour, recordPickup, recordReturn, getDayView, getKeysOut, getCalendarBookings, publishNewConditions, updateZoneRates, getBookingDetail, getBookingsList,
   markPaid, clearPaid, getDashboardStats, undoPickup, undoReturn, markKeysBack,
   createStaffInvite, getOpenStaffInvites, revokeStaffInvite, getUsableInviteByTokenHash, deleteStaffUser } from "@/lib/queries/admin";
+import { isAtWaw } from "@/lib/keys";
 import { getKeys, getUnnamedKeysOut, getKeyCollections, getKeyHistory, saveKey, setBookingKey } from "@/lib/queries/keys";
 import { rateLimit } from "@/lib/rate-limit";
 import { createBlockout, updateBlockout, deleteBlockout, getBlockoutsBetween, getBookingsClashingWith, getBusDetails, updateBusDetails } from "@/lib/queries/bus";
@@ -1161,14 +1162,31 @@ test("bus keys: a booking cancelled after its key went out still shows the key, 
 });
 
 test("bus keys: add, rename and retire; names are unique", async () => {
-  const add = (name: string) => saveKey({ id: null, name, notes: null, isActive: true }, keyActor());
+  const add = (name: string) => saveKey({ id: null, name, notes: null, isActive: true, keptWith: null }, keyActor());
   assert.equal(await add("Key 3"), "ok");
   assert.equal(await add("key 3"), "duplicate");
   const k3 = await keyNamed("Key 3");
-  assert.equal(await saveKey({ id: k3.id, name: "Key 1", notes: null, isActive: true }, keyActor()), "duplicate");
-  assert.equal(await saveKey({ id: k3.id, name: "Red spare", notes: "Red tag", isActive: false }, keyActor()), "ok");
+  assert.equal(await saveKey({ id: k3.id, name: "Key 1", notes: null, isActive: true, keptWith: null }, keyActor()), "duplicate");
+  assert.equal(await saveKey({ id: k3.id, name: "Red spare", notes: "Red tag", isActive: false, keptWith: null }, keyActor()), "ok");
   const red = await keyNamed("Red spare");
   assert.deepEqual([red.notes, red.isActive], ["Red tag", false]);
+});
+
+test("bus keys: one kept away from WAW can't be handed out and doesn't raise the booking limit", async () => {
+  const { getKeySupply } = await import("@/lib/queries/keys");
+  const before = (await getKeySupply()).keys;
+  const save = (id: string | null, keptWith: string | null) => saveKey({ id, name: "Lions key", notes: null, isActive: true, keptWith }, keyActor());
+  assert.equal(await save(null, "Lions Club"), "ok");
+  const k = await keyNamed("Lions key");
+  assert.deepEqual([k.keptWith, isAtWaw(k)], ["Lions Club", false]);
+  assert.equal((await getKeySupply()).keys, before);
+
+  assert.equal(await save(k.id, null), "ok");
+  assert.equal(isAtWaw(await keyNamed("Lions key")), true);
+  assert.equal((await getKeySupply()).keys, before + 1);
+  const [log] = await sql`SELECT details FROM audit_log WHERE entity_type = 'key' AND entity_id = ${k.id} AND action = 'updated'`;
+  assert.equal((log.details as { was: { kept_with: string } }).was.kept_with, "Lions Club");
+  await sql`DELETE FROM bus_keys WHERE id = ${k.id}::uuid`;
 });
 
 test("bus keys: collections for the calendar cover handed-over, chosen and upcoming keys", async () => {
@@ -1185,15 +1203,18 @@ test("bus keys: collections for the calendar cover handed-over, chosen and upcom
 test("migration 012 matches the schema and can run twice without bringing back a renamed key", async () => {
   const m = readFileSync("db/migrations/012_bus_keys.sql", "utf8");
   const k = await keyNamed("Key 2");
-  await saveKey({ id: k.id, name: "Blue", notes: null, isActive: true }, keyActor());
+  await saveKey({ id: k.id, name: "Blue", notes: null, isActive: true, keptWith: null }, keyActor());
   await (pg as PgHandle).exec(m);
   await (pg as PgHandle).exec(m);
   assert.ok(!(await getKeys()).some((x) => x.name === "Key 2"));
-  await saveKey({ id: k.id, name: "Key 2", notes: null, isActive: true }, keyActor());
+  await saveKey({ id: k.id, name: "Key 2", notes: null, isActive: true, keptWith: null }, keyActor());
   // An existing database: drop what 012 adds, then run it.
   await sql`ALTER TABLE bookings DROP COLUMN key_id`;
   await sql`DROP TABLE bus_keys`;
   await (pg as PgHandle).exec(m);
+  const m14 = readFileSync("db/migrations/014_key_kept_with.sql", "utf8");
+  await (pg as PgHandle).exec(m14);
+  await (pg as PgHandle).exec(m14);
   assert.deepEqual((await getKeys()).map((x) => x.name), ["Key 1", "Key 2"]);
   const [c] = await sql`SELECT COUNT(*)::int AS n FROM pg_constraint WHERE conname = 'bookings_key_out_once' AND condeferrable`;
   assert.equal(c.n, 1);
