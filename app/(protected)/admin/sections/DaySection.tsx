@@ -12,7 +12,7 @@ import MonthCalendar from "@/components/admin/MonthCalendar";
 import { isMonth } from "@/lib/month-calendar";
 import { fmtInstantTime, fmtDateTime, fmtIsoDateLong, todayInMelbourne } from "@/lib/time";
 import { formatAuMobile } from "@/lib/validation/booking";
-import { isPayable, isPaymentMethod, PAYMENT_METHOD_LABELS } from "@/lib/payment";
+import { isPayable, isAmountUnknown, isPaymentMethod, PAYMENT_METHOD_LABELS } from "@/lib/payment";
 
 type Row = Record<string, unknown>;
 
@@ -36,8 +36,10 @@ function Detail({ label, children }: { label: string; children: React.ReactNode 
 
 type KeyOut = { reference: string; contact: string | null; returnAt: string };
 
-function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, keysOut = [] }: {
+function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, day, keysOut = [] }: {
   b: Row; mode: "pickup" | "return"; showPii: boolean; canAct: boolean; adminTools: boolean; basePath: string;
+  /** The day being viewed, to come back to after filling in a booking's details. */
+  day: string;
   /** Other hires holding a key now: two keys, so a third handover gets a warning (not a block). */
   keysOut?: KeyOut[];
 }) {
@@ -52,6 +54,8 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, keysOut =
   const phone = b.contact_phone as string;
   const driverMobile = b.driver_mobile as string | null;
   // The portal moved it to picked_up at the booked time (no smartphone); WAW can still record the handover.
+  // Taken by WAW with only dates, name and mobile: the rest must be filled in before the key goes out.
+  const detailsPending = b.details_pending === true && status === "confirmed";
   const autoOutNoHandover = status === "picked_up" && !!b.auto_picked_up_at && !b.keys_collected_at;
 
   return (
@@ -69,6 +73,7 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, keysOut =
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {!!b.no_smartphone && !cancelled && <span className="badge-amber">No smartphone</span>}
+          {detailsPending && <span className="badge-amber">Details needed</span>}
           <StatusBadge status={status} />
         </div>
       </header>
@@ -111,7 +116,7 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, keysOut =
           </Detail>
         )}
         {showPii && !!b.home_address && <Detail label="Address">{b.home_address as string}</Detail>}
-        <Detail label="Trip">{b.destination as string} ({b.zone_name as string})</Detail>
+        <Detail label="Trip">{b.destination === b.zone_name ? (b.destination as string) : `${b.destination as string} (${b.zone_name as string})`}</Detail>
         <Detail label={mode === "pickup" ? "Drops off" : "Went out"}>
           {mode === "pickup" ? fmtDateTime(b.return_at) : fmtDateTime(b.keys_collected_at ?? b.pickup_at)}
         </Detail>
@@ -120,6 +125,7 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, keysOut =
             {paid
               ? <span className="text-green-800">✓ Paid {fmtAUD(Number(b.amount_due))}{method ? ` by ${method}` : ""}, {fmtDateTime(b.paid_at)}</span>
               : b.category === "c" ? "No charge"
+              : isAmountUnknown(b) ? "Worked out once the details are filled in"
               : b.is_invoiced_org ? "Invoiced to organisation"
               : owing !== null ? <span className="font-bold text-red-700">{fmtAUD(owing)} to pay, not paid yet</span>
               : "Nothing to pay"}
@@ -142,7 +148,16 @@ function BookingCard({ b, mode, showPii, canAct, adminTools, basePath, keysOut =
         )}
       </div>
 
-      {canAct && mode === "pickup" && (status === "confirmed" || autoOutNoHandover) && (b.is_pickup_day === true || b.is_key_ahead === true) && (
+      {canAct && detailsPending && mode === "pickup" && (
+        <div className="space-y-2 rounded-lg border-2 border-amber-400 bg-amber-50 p-3">
+          <p className="text-[15px]">
+            <strong>Some details are missing.</strong> Fill in the driver, licence and destination, and have the hirer
+            agree to the conditions. Then you can hand over the key.
+          </p>
+          <Link href={`${basePath}?section=details&bookingId=${b.id as string}&date=${day}`} className="btn-primary btn-lg flex w-full justify-center">Fill in the rest</Link>
+        </div>
+      )}
+      {canAct && !detailsPending && mode === "pickup" && (status === "confirmed" || autoOutNoHandover) && (b.is_pickup_day === true || b.is_key_ahead === true) && (
         <details className="rounded-lg border border-[#DDE1EA] p-3 open:bg-[#F8F9FC]">
           <summary className="cursor-pointer text-base font-bold text-brand-blue">
             Hand over keys{owing !== null ? `: collect ${fmtAUD(owing)}` : ""}
@@ -245,7 +260,7 @@ export default async function DaySection({ date, month, showPii, canAct, adminTo
         <h3 className="text-lg font-bold">Pick-ups ({pickups.length})</h3>
         {pickups.length === 0 && <p className="card text-[15px] text-[#5E6470]">No pick-ups on this day.</p>}
         {pickups.map((b) => (
-          <BookingCard key={`p-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} keysOut={keysOut} />
+          <BookingCard key={`p-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} day={day} keysOut={keysOut} />
         ))}
       </section>
 
@@ -254,7 +269,7 @@ export default async function DaySection({ date, month, showPii, canAct, adminTo
           <h3 className="text-lg font-bold">Getting the key early ({earlyKeys.length})</h3>
           <p className="text-[15px] text-[#5E6470]">These hires start on a later day. The hirer can collect the key now.</p>
           {earlyKeys.map((b) => (
-            <BookingCard key={`k-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} keysOut={keysOut} />
+            <BookingCard key={`k-${b.id as string}`} b={b} mode="pickup" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} day={day} keysOut={keysOut} />
           ))}
         </section>
       )}
@@ -263,7 +278,7 @@ export default async function DaySection({ date, month, showPii, canAct, adminTo
         <h3 className="text-lg font-bold">Drop-offs ({returns.length})</h3>
         {returns.length === 0 && <p className="card text-[15px] text-[#5E6470]">No drop-offs due on this day.</p>}
         {returns.map((b) => (
-          <BookingCard key={`r-${b.id as string}`} b={b} mode="return" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} />
+          <BookingCard key={`r-${b.id as string}`} b={b} mode="return" showPii={showPii} canAct={canAct} adminTools={adminTools} basePath={basePath} day={day} />
         ))}
       </section>
     </div>

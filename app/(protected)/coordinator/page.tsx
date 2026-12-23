@@ -4,6 +4,7 @@ import { runNoSmartphoneSweep } from "@/lib/notifications";
 import DashboardSection from "../admin/sections/DashboardSection";
 import BookingsSection from "../admin/sections/BookingsSection";
 import DaySection from "../admin/sections/DaySection";
+import CompleteDetailsSection from "../admin/sections/CompleteDetailsSection";
 import NewBookingSection from "../admin/sections/NewBookingSection";
 
 type SearchParams = Promise<{
@@ -67,6 +68,7 @@ export default async function CoordinatorPage({ searchParams }: { searchParams: 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6">
         {section === "day" && <DaySection date={params.date} month={params.month} showPii={showPii} canAct={canUseCounter(user)} basePath="/coordinator" />}
         {section === "dashboard" && <DashboardSection basePath="/coordinator" />}
+        {params.section === "details" && canMakeBookings && <CompleteDetailsSection bookingId={params.bookingId} date={params.date} basePath="/coordinator" />}
         {section === "book" && canMakeBookings && <NewBookingSection source="waw" />}
         {section === "bookings" && (
           <BookingsSection

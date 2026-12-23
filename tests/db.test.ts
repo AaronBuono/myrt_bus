@@ -25,9 +25,10 @@ import { createBlockout, updateBlockout, deleteBlockout, getBlockoutsBetween, ge
 import { getUserByAuthId } from "@/lib/auth";
 import { createTripLink, getTripByTokenHash, findBookingForQr, saveTripPhoto, submitTripCheck, getTripForStaff, purgeOldTripPhotos, wantsTripLinkEmail, PHOTO_SLOTS } from "@/lib/queries/trip";
 import { applyNoSmartphoneTransitions, setNoSmartphone } from "@/lib/queries/no-smartphone";
+import { getPendingBooking, mergePendingDetails, completeBookingDetails } from "@/lib/queries/details";
 import { hashToken } from "@/lib/tokens";
 import { isOverlapViolation, isReferenceCollision } from "@/lib/reference";
-import { bookingSchema, staffBookingSchema, type BookingData, type StaffSource } from "@/lib/validation/booking";
+import { bookingSchema, staffBookingSchema, parseStaffBooking, type BookingData, type StaffSource } from "@/lib/validation/booking";
 
 type PgHandle = { exec: (s: string) => Promise<unknown> };
 
@@ -1078,4 +1079,103 @@ test("pricing: four zones, the last is Melbourne and beyond at $150 / $175, and 
   const after = await getPricingSnapshot();
   assert.ok(!after.zones.some((z) => z.id === old.id), "a retired zone can't be chosen for a new booking");
   await sql`DELETE FROM pricing_zones WHERE id = ${old.id}`;
+});
+
+/** WAW holding the bus: only dates, a name and a mobile, unless `extra` says more. */
+async function holdBooking(startDate: string, extra: Record<string, unknown> = {}, opts: { noSmartphone?: boolean } = {}) {
+  const { zones, additionalDayRate } = await getPricingSnapshot();
+  const conditions = (await getCurrentConditions())!;
+  const parsed = parseStaffBooking("waw", {
+    startDate, endDate: startDate, pickupTime: "09:00", returnTime: "17:00", zoneId: "", destination: "",
+    contactName: "Phone Caller", contactMobile: "0412 345 678", contactEmail: "", conditionsAccepted: false,
+    conditionsVersionId: conditions.id, ...extra,
+  });
+  assert.ok(parsed.success, JSON.stringify(!parsed.success && parsed.error.issues));
+  const d = { ...parsed.data, contactEmail: parsed.data.contactEmail || staff.email };
+  return createBooking(d, {
+    zone: zones.find((z) => z.id === d.zoneId) ?? null, additionalDayRate, org: null, conditionsId: conditions.id,
+    staff: { userId: staff.id, label: staff.displayName, source: "waw", pending: parsed.pending, ...opts },
+  });
+}
+
+const REST = {
+  contactName: "Phone Caller", contactMobile: "0412 345 678", contactEmail: "caller@example.com", contactAddress: "5 High St, Bright",
+  driverName: "Dan Driver", driverMobile: "0412 000 111", driverAddress: "5 High St, Bright", licenceNumber: "987654321",
+  licenceState: "VIC", licenceExpiry: "2040-01-01", ageConfirmed: true, destination: "Bright", conditionsAccepted: true,
+};
+const PICKUP = () => ({ userId: staff.id, userLabel: staff.displayName, licenceSighted: true, keyHandedOver: true, paymentMethod: "cash" as const });
+
+test("WAW hold: name and mobile hold the bus, and the key is refused until the rest is filled in", async () => {
+  const b = await holdBooking("2034-08-01");
+  assert.ok((await getUnavailableDates()).includes("2034-08-01"), "the dates are held");
+  const row = (await getBookingDetail(b.id))!;
+  assert.equal(row.details_pending, true);
+  assert.equal(row.conditions_accepted_at, null, "nobody has agreed to the conditions yet");
+  assert.equal(row.zone_name, "To be confirmed");
+  assert.equal(row.driver_name, "", "the caller isn't assumed to be the driver");
+
+  const email = (await getBookingEmailData(b.id))!;
+  assert.equal(email.detailsPending, true);
+  assert.equal(email.amountUnknown, true);
+  assert.equal(email.conditions, null);
+  assert.deepEqual(email.drivers, []);
+
+  assert.equal(await recordPickup(b.id, PICKUP()), "details_pending");
+  assert.equal(await markPaid(b.id, { userId: staff.id, userLabel: "x", method: "cash" }), false, "no price yet, so nothing to pay");
+  await assert.rejects(sql`UPDATE bookings SET status = 'picked_up' WHERE id = ${b.id}::uuid`, /bookings_details_complete/);
+
+  const pending = (await getPendingBooking(b.id))!;
+  assert.equal(pending.contactEmail, "", "the staff fallback address isn't the hirer's");
+  const { zones } = await getPricingSnapshot();
+  const conditions = (await getCurrentConditions())!;
+  const d = staffBookingSchema.parse(mergePendingDetails(pending, { ...REST, zoneId: zones[1].id, conditionsVersionId: conditions.id })) as BookingData;
+  const ctx = { zone: zones[1], org: null, conditionsId: conditions.id, actor: { userId: staff.id, label: staff.displayName } };
+  assert.deepEqual(await completeBookingDetails(pending, d, ctx), { amountDue: zones[1].rateB });
+  assert.equal(await completeBookingDetails(pending, d, ctx), null, "only once");
+
+  const done = (await getBookingDetail(b.id))!;
+  assert.equal(done.details_pending, false);
+  assert.ok(done.conditions_accepted_at);
+  assert.equal(done.reference, b.reference, "same reference");
+  assert.equal(done.licence_number, "987654321");
+  assert.equal(done.booker_email, "caller@example.com");
+  assert.equal(await recordPickup(b.id, { ...PICKUP(), paymentMethod: null }), "unpaid");
+  assert.equal(await recordPickup(b.id, PICKUP()), "ok");
+});
+
+test("WAW hold: what was given is kept, private fields by leaving them blank, but not for a different driver", async () => {
+  const { zones } = await getPricingSnapshot();
+  const conditions = (await getCurrentConditions())!;
+  const b = await holdBooking("2034-08-05", { zoneId: zones[0].id, driverName: "Dan Driver", licenceNumber: "111222333", driverAddress: "9 Old Rd" });
+  // The rate it was booked at stays, even if the zone's rate has changed since.
+  await sql`UPDATE bookings SET rate_per_day = 12 WHERE id = ${b.id}::uuid`;
+  const pending = (await getPendingBooking(b.id))!;
+  const form = { ...REST, zoneId: zones[0].id, conditionsVersionId: conditions.id, licenceNumber: "", driverAddress: "" };
+  const same = staffBookingSchema.safeParse(mergePendingDetails(pending, form));
+  assert.ok(same.success);
+  assert.equal(same.data.licenceNumber, "111222333");
+  assert.equal(same.data.driverAddress, "9 Old Rd");
+  assert.equal(staffBookingSchema.safeParse(mergePendingDetails(pending, { ...form, driverName: "Someone Else" })).success, false);
+  // The dates come from the booking, whatever the browser sends.
+  assert.equal(mergePendingDetails(pending, { ...form, startDate: "2030-01-01" }).startDate, "2034-08-05");
+  const saved = await completeBookingDetails(pending, same.data as BookingData, {
+    zone: zones[0], org: null, conditionsId: conditions.id, actor: { userId: staff.id, label: "x" },
+  });
+  assert.deepEqual(saved, { amountDue: 12 });
+});
+
+test("WAW hold: a date change stays pending, and a no-smartphone hold never goes out by itself", async () => {
+  const b = await holdBooking("2034-08-10");
+  const moved = await modifyBookingDates(b.id, { startDate: "2034-08-11", endDate: "2034-08-12", pickupTime: "09:00", returnTime: "17:00" }, "customer");
+  assert.ok(moved.ok);
+  assert.ok(await getPendingBooking(moved.bookingId));
+  const c = await holdBooking("2034-08-15", {}, { noSmartphone: true });
+  const swept = await applyNoSmartphoneTransitions(new Date("2034-08-15T03:00:00Z"));
+  assert.ok(!swept.pickedUpIds.includes(c.id));
+});
+
+test("migration 013 applies to an existing database and can run twice", async () => {
+  const m = readFileSync("db/migrations/013_details_pending.sql", "utf8");
+  await (pg as PgHandle).exec(m);
+  await (pg as PgHandle).exec(m);
 });

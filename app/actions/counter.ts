@@ -50,6 +50,7 @@ export async function recordPickupAction(_prev: CounterState, formData: FormData
     userId: user.id, userLabel: user.displayName, licenceSighted, keyHandedOver,
     paymentMethod: paidTicked && isPaymentMethod(method) ? method : null,
   });
+  if (result === "details_pending") return { error: "Fill in the rest of this booking before handing over the key." };
   if (result === "unpaid") return { error: "This hirer must pay before getting the key. Take payment, then tick 'Paid'." };
   if (result === "not_confirmed") return { error: "This booking can't be picked up. It may be cancelled or already out." };
 

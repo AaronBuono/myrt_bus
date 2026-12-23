@@ -6,6 +6,7 @@ import {
   bookingSchema,
   staffBookingSchema,
   paperBookingSchema,
+  parseStaffBooking,
   maskLicence,
   periodSchema,
   normaliseAuMobile,
@@ -611,4 +612,30 @@ test("hirer emails point to the contact form, not the help address", async () =>
   assert.ok(conf.html.includes("/contact\""));
   assert.ok(!conf.html.includes(`mailto:${sampleBooking.replyTo}`));
   assert.match(renderBookingCancelled(sampleBooking, "staff").text, /\/contact/);
+});
+
+test("WAW can hold the bus with dates, a name and a mobile; other bookings can't", () => {
+  const bare = {
+    startDate: valid.startDate, endDate: valid.endDate, pickupTime: valid.pickupTime, returnTime: valid.returnTime,
+    contactName: "Phone Caller", contactMobile: "0412 345 678", contactEmail: "", conditionsAccepted: false, conditionsVersionId: "v1",
+  };
+  const r = parseStaffBooking("waw", bare);
+  assert.ok(r.success && r.pending);
+  assert.equal(parseStaffBooking("admin", bare).success, false);
+  assert.equal(bookingSchema.safeParse(bare).success, false);
+  assert.equal(parseStaffBooking("waw", { ...bare, contactName: "" }).success, false);
+  assert.equal(parseStaffBooking("waw", { ...bare, contactMobile: "" }).success, false);
+  assert.equal(parseStaffBooking("waw", { ...bare, driverMobile: "12" }).success, false, "what is given is still checked");
+  // Everything filled in is an ordinary booking.
+  const full = parseStaffBooking("waw", valid);
+  assert.ok(full.success && !full.pending);
+});
+
+test("a held booking's emails say what's still needed, never $0 or agreed conditions", async () => {
+  const { renderBookingConfirmation, renderStaffNotice } = await import("@/lib/email");
+  const { sampleBooking } = await import("./email-fixture.ts");
+  const d = { ...sampleBooking, source: "waw" as const, detailsPending: true, amountUnknown: true, amountDue: 0, ratePerDay: 0, drivers: [], conditions: null, destination: "To be confirmed", zoneName: "To be confirmed" };
+  const hirer = renderBookingConfirmation(d, "https://x/manage/t");
+  assert.match(hirer.text, /few details before you can have the key/);
+  for (const t of [hirer.text, renderStaffNotice(d, { type: "new" }, "https://x").text]) assert.doesNotMatch(t, /\$0|agreed/);
 });

@@ -7,6 +7,7 @@ import type { BookingData, StaffSource } from "@/lib/validation/booking";
 import { hoursLines, keyCollection, keyCollectionText, keyPickupText, type HireWindows } from "@/lib/hours";
 import { actorId, actorLabel, type AuditActor } from "@/lib/audit";
 import { helpAddress, type BookingEmailData } from "@/lib/email";
+import { TO_BE_CONFIRMED, isAmountUnknown } from "@/lib/payment";
 import { normaliseCustomerCode, rateFor, type Category } from "@/lib/category";
 
 type Row = Record<string, unknown>;
@@ -112,12 +113,13 @@ export interface CreatedBooking {
 export async function createBooking(
   d: BookingData,
   ctx: {
-    zone: { id: string; zoneName: string; rateA: number; rateB: number };
+    /** Null only for a pending WAW booking whose destination isn't known yet. */
+    zone: { id: string; zoneName: string; rateA: number; rateB: number } | null;
     additionalDayRate: number;
     /** The organisation whose customer code was entered; null = no code (Cat B). */
     org: CustomerCodeOrg | null;
     conditionsId: string;
-    staff?: { userId: string; label: string; source: StaffSource; noSmartphone?: boolean };
+    staff?: { userId: string; label: string; source: StaffSource; noSmartphone?: boolean; pending?: boolean };
     /** Checked key pick-up ("YYYY-MM-DDTHH:MM", Melbourne) or null: see checkKeyPickup(). */
     keyPickup?: string | null;
   },
@@ -125,7 +127,10 @@ export async function createBooking(
   const category: Category = ctx.org?.category ?? "b";
   const isInvoicedOrg = ctx.org?.isInvoicedOrg ?? false;
   const days = daysInclusive(d.startDate, d.endDate);
-  const ratePerDay = rateFor(category, ctx.zone);
+  const pending = ctx.staff?.pending === true;
+  const zoneName = ctx.zone?.zoneName ?? TO_BE_CONFIRMED;
+  const destination = d.destination || TO_BE_CONFIRMED;
+  const ratePerDay = ctx.zone ? rateFor(category, ctx.zone) : 0;
   const amountDue = ratePerDay * days;
   // With a code, the organisation's own name is used, so invoices group under one spelling.
   const organisationName = ctx.org?.name ?? d.organisation;
@@ -150,20 +155,20 @@ export async function createBooking(
             zone_id, zone_name, rate_per_day, additional_day_rate,
             start_date, end_date, pickup_time, dropoff_time, pickup_at, return_at,
             destination, amount_due, conditions_version_id, conditions_accepted_at, manage_token_hash,
-            source, created_by_user_id, on_behalf, no_smartphone, key_pickup_at
+            source, created_by_user_id, on_behalf, no_smartphone, key_pickup_at, details_pending
           ) VALUES (
             ${reference}, ${ctx.org?.id ?? null}::uuid, ${organisationName}::text, ${bookerName}, ${d.contactName}, ${d.contactMobile},
             ${d.contactEmail}, ${d.contactAddress || null}::text, ${category}::booking_category, ${customerCode}::text, ${isInvoicedOrg}, 'confirmed',
-            ${ctx.zone.id}::uuid, ${ctx.zone.zoneName}, ${ratePerDay}, ${ctx.additionalDayRate},
+            ${ctx.zone?.id ?? null}::uuid, ${zoneName}, ${ratePerDay}, ${ctx.additionalDayRate},
             ${d.startDate}::date, ${d.endDate}::date, ${d.pickupTime}::time, ${d.returnTime}::time,
             ${pickupAt}::timestamptz, ${returnAt}::timestamptz,
-            ${d.destination}, ${amountDue}, ${ctx.conditionsId}::uuid, NOW(), ${hash},
-            ${source}, ${ctx.staff?.userId ?? null}::uuid, ${!!ctx.staff}, ${!!ctx.staff?.noSmartphone}, ${keyPickupAt}::timestamptz
+            ${destination}, ${amountDue}, ${pending ? null : ctx.conditionsId}::uuid, CASE WHEN ${pending}::boolean THEN NULL ELSE NOW() END, ${hash},
+            ${source}, ${ctx.staff?.userId ?? null}::uuid, ${!!ctx.staff}, ${!!ctx.staff?.noSmartphone}, ${keyPickupAt}::timestamptz, ${pending}
           )
           RETURNING id
         ), drv AS (
           INSERT INTO booking_drivers (booking_id, position, full_name, mobile, licence_number, licence_state, licence_expiry, home_address, age_confirmed)
-          SELECT id, 0, ${d.driverName || d.contactName}, ${d.driverMobile}, ${d.licenceNumber}, ${d.licenceState || null}::text, ${d.licenceExpiry || null}::date, ${d.driverAddress}, ${d.ageConfirmed}
+          SELECT id, 0, ${d.driverName || (pending ? "" : d.contactName)}, ${d.driverMobile}, ${d.licenceNumber}, ${d.licenceState || null}::text, ${d.licenceExpiry || null}::date, ${d.driverAddress}, ${d.ageConfirmed}
           FROM b
           UNION ALL
           SELECT b.id, a.position, a.name, a.mobile, a."licenceNumber", a."licenceState", a."licenceExpiry", a.address, a."ageConfirmed"
@@ -176,7 +181,7 @@ export async function createBooking(
           SELECT 'booking', id::text, id, 'created', ${ctx.staff?.userId ?? null}::uuid, ${actorLabel},
                  jsonb_build_object('reference', ${reference}::text, 'pickup_at', ${pickupAt}::text, 'return_at', ${returnAt}::text,
                                     'conditions_version_id', ${ctx.conditionsId}::text, 'source', ${source}::text,
-                                    'no_smartphone', ${!!ctx.staff?.noSmartphone}::boolean)
+                                    'no_smartphone', ${!!ctx.staff?.noSmartphone}::boolean, 'details_pending', ${pending}::boolean)
           FROM b
         )
         SELECT id FROM b
@@ -190,7 +195,7 @@ export async function createBooking(
         category,
         customerCode,
         isInvoicedOrg,
-        zoneName: ctx.zone.zoneName,
+        zoneName,
       };
     } catch (err) {
       if (isReferenceCollision(err) && attempt < MAX_REFERENCE_ATTEMPTS) continue;
@@ -217,6 +222,8 @@ export interface ManageableBooking {
   ratePerDay: number;
   category: Category;
   isInvoicedOrg: boolean;
+  /** WAW still has to fill in where the hirer is going, so there's no price yet. */
+  amountUnknown: boolean;
 }
 
 /** Looks up a booking by manage-token hash. Only confirmed bookings are manageable. */
@@ -225,7 +232,7 @@ export async function getManageableBooking(tokenHash: string): Promise<Manageabl
     SELECT id, reference, start_date::text AS start_date, end_date::text AS end_date,
            to_char(pickup_time, 'HH24:MI') AS pickup_time, to_char(dropoff_time, 'HH24:MI') AS return_time,
            pickup_at, return_at, destination, zone_name, contact_person, amount_due, rate_per_day,
-           category, is_invoiced_org
+           category, is_invoiced_org, details_pending
     FROM bookings
     WHERE manage_token_hash = ${tokenHash} AND status = 'confirmed'
     LIMIT 1
@@ -248,6 +255,7 @@ export async function getManageableBooking(tokenHash: string): Promise<Manageabl
     ratePerDay: Number(r.rate_per_day),
     category: r.category as Category,
     isInvoicedOrg: r.is_invoiced_org as boolean,
+    amountUnknown: isAmountUnknown(r),
   };
 }
 
@@ -336,7 +344,7 @@ export async function modifyBookingDates(
             destination, purpose, passenger_count, amount_due,
             conditions_version_id, conditions_accepted_at, manage_token_hash, replaces_booking_id,
             payment_method, paid_at, paid_recorded_by_user_id,
-            source, created_by_user_id, on_behalf, no_smartphone, key_pickup_at
+            source, created_by_user_id, on_behalf, no_smartphone, key_pickup_at, details_pending
           )
           SELECT
             ${reference}, organisation_id, organisation_name, booker_name, contact_person, contact_phone,
@@ -348,7 +356,7 @@ export async function modifyBookingDates(
             CASE WHEN category = 'c' THEN 0 ELSE rate_per_day * ${days} END,
             conditions_version_id, conditions_accepted_at, ${hash}, id,
             payment_method, paid_at, paid_recorded_by_user_id,
-            source, created_by_user_id, on_behalf, no_smartphone, ${keyPickupAt}::timestamptz
+            source, created_by_user_id, on_behalf, no_smartphone, ${keyPickupAt}::timestamptz, details_pending
           FROM old
           RETURNING id, reference, replaces_booking_id
         ), drv AS (
@@ -420,7 +428,7 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
       SELECT b.id, b.reference, b.contact_person, b.contact_phone, b.booker_email, b.contact_address, b.organisation_name,
              b.pickup_at, b.return_at, b.start_date, b.end_date, to_char(b.pickup_time, 'HH24:MI') AS pickup_hm,
              to_char(b.key_pickup_at AT TIME ZONE 'Australia/Melbourne', 'YYYY-MM-DD"T"HH24:MI') AS key_pickup, b.destination, b.zone_name, b.rate_per_day, b.amount_due,
-             b.category, b.customer_code, b.is_invoiced_org, b.source, b.conditions_accepted_at, ob.reference AS replaces_reference,
+             b.category, b.customer_code, b.is_invoiced_org, b.source, b.details_pending, b.conditions_accepted_at, ob.reference AS replaces_reference,
              -- Staff booking for a hirer with no email: the confirmation goes to the staff member.
              -- Only PII roles (admin, lions_staff) may see home addresses, as in canSeePii().
              (b.on_behalf AND LOWER(b.booker_email) = LOWER(u.email)
@@ -468,7 +476,10 @@ export async function getBookingEmailData(bookingId: string): Promise<BookingEma
     contactEmail: r.booker_email as string,
     contactAddress: showAddresses ? ((r.contact_address as string | null) || null) : null,
     organisation: (r.organisation_name as string | null) ?? null,
-    drivers: drivers.map((d) => ({
+    detailsPending: r.details_pending === true,
+    amountUnknown: isAmountUnknown(r),
+    // Not known yet on a pending WAW booking.
+    drivers: drivers.filter((d) => d.name || !r.details_pending).map((d) => ({
       name: d.name ?? "",
       mobile: formatAuMobile(d.mobile),
       address: showAddresses ? d.address || null : null,

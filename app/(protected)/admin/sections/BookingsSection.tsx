@@ -1,4 +1,5 @@
 import { getBookingsList } from "@/lib/queries/admin";
+import { isAmountUnknown } from "@/lib/payment";
 import { CATEGORY_LABELS } from "@/lib/category";
 import StatusBadge, { SourceBadge } from "@/components/admin/StatusBadge";
 import CancelBookingBtn from "@/components/admin/CancelBookingBtn";
@@ -242,7 +243,7 @@ export default async function BookingsSection({
                     )}
                   </td>
                   <td className="px-4 py-3 font-semibold whitespace-nowrap">
-                    {fmtAUD(Number(b.amount_due))}
+                    {isAmountUnknown(b) ? "To be confirmed" : fmtAUD(Number(b.amount_due))}
                     {b.status !== "cancelled" && Number(b.amount_due) > 0 && (
                       b.paid_at
                         ? <p className="text-xs font-semibold text-green-800">Paid</p>
@@ -252,6 +253,7 @@ export default async function BookingsSection({
                   <td className="px-4 py-3">
                     <div className="flex flex-wrap gap-1">
                       <StatusBadge status={b.status as string} />
+                      {b.details_pending === true && b.status === "confirmed" && <span className="badge-amber">Details needed</span>}
                       <SourceBadge source={b.source as string} by={b.created_by as string | null} />
                     </div>
                   </td>

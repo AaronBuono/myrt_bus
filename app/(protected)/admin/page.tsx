@@ -9,6 +9,7 @@ import ConditionsSection from "./sections/ConditionsSection";
 import OrgsSection from "./sections/OrgsSection";
 import StaffSection from "./sections/StaffSection";
 import SettingsSection from "./sections/SettingsSection";
+import CompleteDetailsSection from "./sections/CompleteDetailsSection";
 import NewBookingSection from "./sections/NewBookingSection";
 import BusSection from "./sections/BusSection";
 
@@ -55,6 +56,7 @@ export default async function AdminPage({ searchParams }: { searchParams: Search
             viewer={{ canManage: true, showPii: true, basePath: "/admin", canFlag: true }}
           />
         )}
+        {params.section === "details" && <CompleteDetailsSection bookingId={params.bookingId} date={params.date} basePath="/admin" />}
         {section === "book" && (
           <NewBookingSection source={params.kind === "admin" ? "admin" : "paper"} basePath="/admin" />
         )}

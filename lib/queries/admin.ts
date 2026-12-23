@@ -34,7 +34,7 @@ export async function getDashboardStats() {
 export async function getRecentBookings(limit = 5) {
   return (await sql`
     SELECT b.id, b.reference, b.booker_name, b.status, b.start_date, b.end_date,
-           b.destination, b.amount_due, b.category
+           b.destination, b.amount_due, b.category, b.zone_name, b.details_pending
     FROM bookings b
     ORDER BY b.created_at DESC
     LIMIT ${limit}
@@ -67,7 +67,7 @@ export async function getBookingsList(filters: {
       b.id, b.reference, b.booker_name, b.contact_phone, b.booker_email,
       b.category, b.customer_code, b.is_invoiced_org, b.status, b.zone_name,
       b.start_date, b.end_date, b.pickup_time, b.dropoff_time,
-      b.destination, b.amount_due, b.created_at, b.source, b.km_used, b.paid_at,
+      b.destination, b.amount_due, b.created_at, b.source, b.km_used, b.paid_at, b.details_pending,
       EXISTS (SELECT 1 FROM trip_checks tc WHERE tc.booking_id = b.id AND tc.kind = 'check_in')  AS checked_in,
       EXISTS (SELECT 1 FROM trip_checks tc WHERE tc.booking_id = b.id AND tc.kind = 'check_out') AS checked_out,
       cb.display_name AS created_by,
@@ -130,7 +130,7 @@ export async function getBookingDetail(id: string) {
                 'home_address', x.home_address, 'age_confirmed', x.age_confirmed) ORDER BY x.position)
          FROM booking_drivers x WHERE x.booking_id = b.id AND x.position > 0) AS additional_drivers,
       b.source, b.on_behalf, cb.display_name AS created_by,
-      b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at
+      b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at, b.details_pending
     FROM bookings b
     LEFT JOIN booking_drivers d ON d.booking_id = b.id AND d.position = 0
     LEFT JOIN conditions_of_use c ON c.id = b.conditions_version_id
@@ -195,7 +195,7 @@ export async function getDayView(date: string) {
       b.keys_collected_at, b.odometer_out, b.keys_returned_at, b.odometer_in,
       b.fuel_full, b.bus_cleaned, b.damage_notes, b.damage_photo_url,
       b.paid_at, b.payment_method::text AS payment_method,
-      b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at,
+      b.no_smartphone, b.auto_picked_up_at, b.auto_returned_at, b.details_pending,
       nxt.reference AS replaced_by_reference,
       prev.id AS prev_keys_id, prev.reference AS prev_keys_reference, prev.contact_person AS prev_keys_contact,
       -- Still on the road (or the key was collected early): WAW must not tick it back from this pop-up.
@@ -266,7 +266,8 @@ export async function getCalendarBookings(from: string, to: string) {
 }
 
 /**
- * Returns "ok", "not_confirmed" (cancelled or already out) or "unpaid" (the hirer pays at pickup
+ * Returns "ok", "not_confirmed" (cancelled or already out), "details_pending" (a WAW booking whose
+ * driver, licence and conditions haven't been filled in) or "unpaid" (the hirer pays at pickup
  * and no payment was recorded, before or with this pickup).
  */
 export async function recordPickup(bookingId: string, data: {
@@ -274,7 +275,7 @@ export async function recordPickup(bookingId: string, data: {
   paymentMethod: PaymentMethod | null;
   /** The driver now types the reading at check-in; WAW no longer does. Kept for admin corrections and tests. */
   odometerOut?: number | null;
-}): Promise<"ok" | "not_confirmed" | "unpaid"> {
+}): Promise<"ok" | "not_confirmed" | "details_pending" | "unpaid"> {
   const rows = (await sql`
     WITH u AS (
       UPDATE bookings SET
@@ -287,7 +288,7 @@ export async function recordPickup(bookingId: string, data: {
         paid_recorded_by_user_id = CASE WHEN paid_at IS NULL AND ${data.paymentMethod}::text IS NOT NULL
                                         THEN ${data.userId}::uuid ELSE paid_recorded_by_user_id END
       -- A no-smartphone booking the portal already moved to picked_up can still have its handover recorded.
-      WHERE id = ${bookingId}::uuid
+      WHERE id = ${bookingId}::uuid AND NOT details_pending
         AND (status = 'confirmed' OR (status = 'picked_up' AND auto_picked_up_at IS NOT NULL AND keys_collected_at IS NULL))
         AND (paid_at IS NOT NULL OR ${data.paymentMethod}::text IS NOT NULL
              OR category = 'c' OR is_invoiced_org OR amount_due <= 0)
@@ -303,19 +304,20 @@ export async function recordPickup(bookingId: string, data: {
   `) as Row[];
   if (rows.length > 0) return "ok";
   const cur = (await sql`
-    SELECT status = 'confirmed' OR (status = 'picked_up' AND auto_picked_up_at IS NOT NULL AND keys_collected_at IS NULL) AS open
+    SELECT status = 'confirmed' OR (status = 'picked_up' AND auto_picked_up_at IS NOT NULL AND keys_collected_at IS NULL) AS open, details_pending
     FROM bookings WHERE id = ${bookingId}::uuid
   `) as Row[];
-  return cur[0]?.open === true ? "unpaid" : "not_confirmed";
+  if (cur[0]?.open !== true) return "not_confirmed";
+  return cur[0].details_pending === true ? "details_pending" : "unpaid";
 }
 
-/** Ticks a booking as paid. False if it was already paid or is cancelled. */
+/** Ticks a booking as paid. False if it was already paid, is cancelled, or its details (so its price) aren't final. */
 export async function markPaid(bookingId: string, data: { userId: string; userLabel: string; method: PaymentMethod }): Promise<boolean> {
   const rows = (await sql`
     WITH u AS (
       UPDATE bookings SET paid_at = NOW(), payment_method = ${data.method}::text::payment_method,
                           paid_recorded_by_user_id = ${data.userId}::uuid
-      WHERE id = ${bookingId}::uuid AND paid_at IS NULL AND status <> 'cancelled'
+      WHERE id = ${bookingId}::uuid AND paid_at IS NULL AND status <> 'cancelled' AND NOT details_pending
       RETURNING id, amount_due
     ), log AS (
       INSERT INTO audit_log (entity_type, entity_id, booking_id, action, actor_user_id, actor_label, details)
