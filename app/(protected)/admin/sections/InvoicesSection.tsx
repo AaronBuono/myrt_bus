@@ -16,7 +16,7 @@ const BADGE: Record<InvoiceState, [string, string]> = {
 function Lines({ invoice }: { invoice: InvoiceDetail }) {
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="w-full min-w-[44rem] text-sm">
         <thead>
           <tr className="border-b border-[#DDE1EA] text-left text-[#5E6470]">
             <th className="py-2 pr-4 font-semibold">Booking</th><th className="py-2 pr-4 font-semibold">Dates</th>
