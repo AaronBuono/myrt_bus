@@ -377,7 +377,17 @@
 .home-card dd { margin: 0; }
 .home-hours { list-style: none; padding: 0; margin: 4px 0 0; }
 .home-hours li { display: flex; justify-content: space-between; gap: 12px; }
-.home-card img { width: 100%; border-radius: var(--d-radius); margin-top: 16px; }
+.home-town { display: inline-block; }
+.home-place { position: relative; aspect-ratio: 5 / 4; border-radius: var(--d-radius); overflow: hidden; margin-bottom: 20px; background: #DCE6EC; }
+.home-place img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; opacity: 0; transition: opacity 700ms ease-in-out; }
+.home-place img.on { opacity: 1; }
+.home-place .home-photo-pause { inset: 12px 12px auto auto; }
+@media (prefers-reduced-motion: reduce) { .home-place img { transition: none; } }
+.home-contact { margin-top: 20px; display: flex; flex-direction: column; align-items: flex-start; gap: 16px; }
+@media (min-width: 900px) {
+  .home-contact { margin-top: 24px; flex-direction: row; align-items: center; justify-content: space-between; gap: 32px; }
+  .home-contact .d-btn { flex: none; }
+}
 
 /* Bus photo gallery (/photos) */
 .photos { padding-top: 32px; }
