@@ -6,15 +6,15 @@ import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFPage } from "pdf
 import type { BookingEmailData } from "@/lib/email";
 import { SITE_NAME, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION } from "@/lib/site";
 
-const NAVY = rgb(0, 0x28 / 255, 0x68 / 255);
-const GREY = rgb(0x51 / 255, 0x4c / 255, 0x42 / 255);
-const LINE = rgb(0xdd / 255, 0xd3 / 255, 0xc0 / 255);
+export const NAVY = rgb(0, 0x28 / 255, 0x68 / 255);
+export const GREY = rgb(0x51 / 255, 0x4c / 255, 0x42 / 255);
+export const LINE = rgb(0xdd / 255, 0xd3 / 255, 0xc0 / 255);
 const TINT = rgb(0xff / 255, 0xf6 / 255, 0xd6 / 255);
 const GOLD = rgb(0xe8 / 255, 0xb4 / 255, 0);
-const BLACK = rgb(0.1, 0.1, 0.1);
+export const BLACK = rgb(0.1, 0.1, 0.1);
 
-const A4: [number, number] = [595.28, 841.89];
-const MARGIN = 48;
+export const A4: [number, number] = [595.28, 841.89];
+export const MARGIN = 48;
 const LABEL_W = 130;
 const BODY = 11;
 const LEADING = 15;
@@ -27,7 +27,7 @@ export function pdfSafe(s: string): string {
     .join("");
 }
 
-function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
+export function wrap(text: string, font: PDFFont, size: number, width: number): string[] {
   const out: string[] = [];
   for (const para of pdfSafe(text).split("\n")) {
     if (!para.trim()) { out.push(""); continue; }
@@ -51,19 +51,20 @@ function wrap(text: string, font: PDFFont, size: number, width: number): string[
   return out;
 }
 
-class Writer {
+/** Page layout shared by the booking and invoice PDFs. `label` names the document on continued pages. */
+export class Writer {
   page!: PDFPage;
   y = 0;
   pageNo = 0;
   private doc: PDFDocument;
   private font: PDFFont;
   private bold: PDFFont;
-  private reference: string;
-  constructor(doc: PDFDocument, font: PDFFont, bold: PDFFont, reference: string) {
+  private label: string;
+  constructor(doc: PDFDocument, font: PDFFont, bold: PDFFont, label: string) {
     this.doc = doc;
     this.font = font;
     this.bold = bold;
-    this.reference = reference;
+    this.label = label;
     this.newPage();
   }
 
@@ -74,7 +75,7 @@ class Writer {
     this.pageNo++;
     this.y = A4[1] - MARGIN;
     if (this.pageNo > 1) {
-      this.page.drawText(pdfSafe(`${SITE_NAME} booking ${this.reference} (continued)`), { x: MARGIN, y: this.y, size: 9, font: this.font, color: GREY });
+      this.page.drawText(pdfSafe(`${SITE_NAME} ${this.label} (continued)`), { x: MARGIN, y: this.y, size: 9, font: this.font, color: GREY });
       this.y -= 24;
     }
   }
@@ -170,7 +171,7 @@ export async function renderBookingPdf(
   doc.setCreator(SITE_NAME);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  const w = new Writer(doc, font, bold, d.reference);
+  const w = new Writer(doc, font, bold, `booking ${d.reference}`);
 
   if (opts.cancelled) {
     w.header(`Booking ${d.reference}: CANCELLED`, `This booking has been cancelled. These are the details it had${d.conditions ? " and the conditions of use the hirer agreed to" : ""}.`);

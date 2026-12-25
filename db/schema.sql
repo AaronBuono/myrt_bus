@@ -383,19 +383,35 @@ CREATE SEQUENCE org_invoice_seq START 1;
 CREATE TABLE invoices (
   id                    UUID            PRIMARY KEY DEFAULT gen_random_uuid(),
   invoice_type          invoice_type    NOT NULL,
-  invoice_number        TEXT            NOT NULL UNIQUE,
-  invoice_date          DATE            NOT NULL,
+  invoice_number        TEXT            UNIQUE,          -- given when sent; NULL on a draft
+  invoice_date          DATE,
   organisation_id       UUID            REFERENCES organisations(id),
   booking_id            UUID            REFERENCES bookings(id),
   period_start          DATE,
   period_end            DATE,
-  total_amount          NUMERIC(10,2)   NOT NULL,
+  total_amount          NUMERIC(10,2),
   status                invoice_status  NOT NULL DEFAULT 'draft',
   sent_at               TIMESTAMPTZ,
   paid_at               TIMESTAMPTZ,
   created_by_user_id    UUID            REFERENCES users(id),
-  created_at            TIMESTAMPTZ     NOT NULL DEFAULT NOW()
+  created_at            TIMESTAMPTZ     NOT NULL DEFAULT NOW(),
+  due_date              DATE,
+  bill_to_name          TEXT,                            -- snapshots of what was sent
+  bill_to_contact       TEXT,
+  sent_to               TEXT,
+  po_number             TEXT,
+  pdf                   BYTEA,
+  sent_by_user_id       UUID            REFERENCES users(id),
+  payment_method        payment_method,
+  cancelled_at          TIMESTAMPTZ,                     -- withdrawn; the number isn't reused
+  cancelled_reason      TEXT,
+  CONSTRAINT invoices_sent_complete CHECK (
+    status = 'draft'
+    OR (invoice_number IS NOT NULL AND invoice_date IS NOT NULL AND total_amount IS NOT NULL)
+  )
 );
+-- At most one open draft per organisation.
+CREATE UNIQUE INDEX idx_invoices_one_draft ON invoices (organisation_id) WHERE status = 'draft';
 
 CREATE TABLE invoice_line_items (
   id                UUID           PRIMARY KEY DEFAULT gen_random_uuid(),
@@ -406,8 +422,13 @@ CREATE TABLE invoice_line_items (
   destination       TEXT           NOT NULL,
   days              INT            NOT NULL,
   rate_per_day      NUMERIC(10,2)  NOT NULL,
-  line_total        NUMERIC(10,2)  NOT NULL
+  line_total        NUMERIC(10,2)  NOT NULL,
+  booked_by         TEXT
 );
+
+-- The draft or live invoice a hire is on; NULL = not billed (migration 015).
+ALTER TABLE bookings ADD COLUMN invoice_id UUID REFERENCES invoices(id);
+CREATE INDEX idx_bookings_invoice ON bookings (invoice_id) WHERE invoice_id IS NOT NULL;
 
 -- ── Notifications ────────────────────────────────────────────
 
@@ -472,6 +493,11 @@ CREATE TABLE system_settings (
   email_from_address    TEXT           NOT NULL DEFAULT 'noreply@alpinecommunitybus.com.au',
   email_reply_to        TEXT,
   additional_day_rate   NUMERIC(10,2)  NOT NULL DEFAULT 68.00,
+  gst_registered          BOOLEAN,                 -- NULL = not answered yet
+  invoice_account_name    TEXT,                    -- where organisations pay invoices
+  invoice_bsb             TEXT,
+  invoice_account_number  TEXT,
+  invoice_due_days        INT          NOT NULL DEFAULT 30 CHECK (invoice_due_days BETWEEN 1 AND 90),
   self_cancel_cutoff_hours INT         NOT NULL DEFAULT 0 CHECK (self_cancel_cutoff_hours >= 0),
   admin_notify_email    TEXT,
   return_earliest       TIME           NOT NULL DEFAULT '06:00',  -- return window (lockbox); pick-up follows opening_hours
@@ -501,6 +527,7 @@ CREATE INDEX idx_audit_log_created_at ON audit_log(created_at DESC);
 CREATE TABLE email_log (
   id               UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
   booking_id       UUID        REFERENCES bookings(id) ON DELETE SET NULL,
+  invoice_id       UUID        REFERENCES invoices(id) ON DELETE SET NULL,
   kind             TEXT        NOT NULL,         -- booking_confirmation, booking_cancelled, staff_notice (was admin_cancel_notice), staff_invite
   to_address       TEXT        NOT NULL,
   subject          TEXT        NOT NULL,
