@@ -28,8 +28,8 @@ export const HERO_PHOTOS: readonly HeroPhoto[] = [
   },
 ];
 
-/** How long each home page photo stays up (AJ, 23 Dec 2026). */
-export const HERO_SECONDS = 4;
+/** How long each changing photo on the home page stays up (AJ, 23 Dec 2026). */
+export const PHOTO_SECONDS = 4;
 
 /** Every file is 3:2. `src` is the enlarged photo; the grid uses the `-small` copy next to it. */
 export type GalleryPhoto = { src: string; small: string; title: string; alt: string };
@@ -53,13 +53,17 @@ export const GALLERY: readonly GalleryPhoto[] = [
 ];
 
 /**
- * Photos in the home page's "Where to go" boxes. `src: null` shows a drawn stand-in marked
- * "Photo coming soon". To add one, put a 3:2 WebP (about 1200x800) in /public/places and set `src`.
+ * Photos in the home page's "Where to go" boxes, in /public/places. Every file is 5:4 (1200x960),
+ * so the whole parking sign fits. A place with several photos shows them in turn.
  */
 export type Place = "bank" | "bus" | "keySlot";
 
-export const PLACE_PHOTOS: Record<Place, { src: string | null; alt: string }> = {
-  bank: { src: null, alt: "The front of the WAW Credit Union branch" },
-  bus: { src: null, alt: "The Alpine Community Bus parked at Alpine Health Myrtleford" },
-  keySlot: { src: null, alt: "The key slot at WAW Credit Union" },
+export const PLACE_PHOTOS: Record<Place, readonly { src: string; alt: string }[]> = {
+  bank: [{ src: "/places/waw-entrance.webp", alt: "The glass entry doors at WAW, with the key slot in the wall to the right" }],
+  bus: [
+    { src: "/places/bus-parking-sign.webp", alt: "The Alpine Health sign that says Community Bus Parking Only" },
+    { src: "/places/bus-at-sign.webp", alt: "The blue Alpine Community Bus parked beside the Community Bus Parking Only sign" },
+    { src: "/places/bus-parking-far.webp", alt: "The Community Bus Parking Only sign on its post, with the road and trees behind it" },
+  ],
+  keySlot: [{ src: "/places/key-slot.webp", alt: "The key slot, a narrow opening in a metal panel in the wall" }],
 };
