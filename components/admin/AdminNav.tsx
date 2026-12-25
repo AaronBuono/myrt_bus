@@ -7,6 +7,7 @@ const TABS = [
   { key: "day", label: "Today" },
   { key: "bookings", label: "Bookings" },
   { key: "book", label: "New booking" },
+  { key: "invoices", label: "Invoices" },
   { key: "assets", label: "Assets" },
   { key: "settings", label: "Settings" },
 ] as const;

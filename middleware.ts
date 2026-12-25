@@ -18,6 +18,8 @@ function canonicalRedirect(req: NextRequest): NextResponse | null {
   if (!host || host === canonical) return null;
   // Webhooks are server-to-server and shouldn't depend on following redirects.
   if (req.nextUrl.pathname.startsWith("/api/webhooks/")) return null;
+  // Vercel Cron calls the deployment's own *.vercel.app host and doesn't follow redirects.
+  if (req.nextUrl.pathname.startsWith("/api/cron/")) return null;
 
   const url = req.nextUrl.clone();
   url.protocol = "https:";
