@@ -27,7 +27,7 @@ function Lines({ invoice }: { invoice: InvoiceDetail }) {
         <tbody className="divide-y divide-[#F0F1F4]">
           {invoice.lines.map((l) => (
             <tr key={l.bookingId} className="align-top">
-              <td className="py-2 pr-4"><Link className="font-mono font-semibold text-brand-blue underline" href={`/admin?section=bookings&bookingId=${l.bookingId}`}>{l.reference}</Link></td>
+              <td className="py-2 pr-4"><Link className="whitespace-nowrap font-mono font-semibold text-brand-blue underline" href={`/admin?section=bookings&bookingId=${l.bookingId}`}>{l.reference}</Link></td>
               <td className="py-2 pr-4">{fmtIsoDateLong(l.startDate)}{l.endDate !== l.startDate && ` to ${fmtIsoDateLong(l.endDate)}`}
                 {invoice.status === "draft" && l.status === "confirmed" && (
                   <p className="font-semibold text-red-700">Never picked up on the portal. Check the hire went ahead; if not, cancel the booking.</p>
