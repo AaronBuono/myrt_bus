@@ -3,6 +3,7 @@ import { CATEGORY_LABELS, isCategory } from "@/lib/category";
 import { getBookingDetail, getBookingAudit, getBookingEmails } from "@/lib/queries/admin";
 import { getTripForStaff, PHOTO_RETENTION_DAYS, type StaffTripView, type TripCheck } from "@/lib/queries/trip";
 import { PHOTO_LABELS } from "@/lib/trip-messages";
+import { getBookingInvoiceNumber } from "@/lib/queries/invoices";
 import { getKeys } from "@/lib/queries/keys";
 import ChangeKeyForm from "@/components/admin/ChangeKeyForm";
 import KeysBackBtn from "@/components/admin/KeysBackBtn";
@@ -109,14 +110,16 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
 
   const status = b.status as string;
   const keys = viewer.canManage && b.keys_collected_at ? await getKeys() : [];
+  // On a sent invoice: payment, dates and cancelling go through the invoice.
+  const invoiceNumber = b.is_invoiced_org ? await getBookingInvoiceNumber(b.id as string) : null;
   const startDate = b.start_date as string;
   const endDate = b.end_date as string;
   const days = daysInclusive(startDate, endDate);
   const self = `${viewer.basePath}?section=bookings&bookingId=${b.id as string}`;
   const detailsPending = b.details_pending === true && status === "confirmed";
   const amountUnknown = isAmountUnknown(b);
-  const canCancelThis = viewer.canManage && (status === "confirmed" || status === "picked_up");
-  const canChangeThis = viewer.canManage && status === "confirmed";
+  const canCancelThis = viewer.canManage && !invoiceNumber && (status === "confirmed" || status === "picked_up");
+  const canChangeThis = viewer.canManage && !invoiceNumber && status === "confirmed";
 
   return (
     <div className="space-y-4 max-w-3xl">
@@ -153,7 +156,7 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
 
       {viewer.canManage && status === "confirmed" && (
         <div className="card flex flex-wrap items-center gap-3 py-3">
-          {!modify && <a href={`${self}&modify=1`} className="btn-secondary text-sm">Change dates</a>}
+          {!modify && canChangeThis && <a href={`${self}&modify=1`} className="btn-secondary text-sm">Change dates</a>}
           <ResendConfirmationBtn bookingId={b.id as string} />
         </div>
       )}
@@ -233,7 +236,8 @@ export default async function BookingDetailSection({ bookingId, viewer, modify =
               ? <span className="font-semibold text-red-700">Not paid: {fmtAUD(Number(b.amount_due))} outstanding</span>
               : amountUnknown ? "Not yet: no price until the details are filled in" : "Nothing to pay"
         } />
-        {viewer.canManage && status !== "cancelled" && !b.details_pending && (!!b.paid_at || Number(b.amount_due) > 0) && (
+        {invoiceNumber && <Row label="Invoice" value={viewer.canManage ? <a className="font-semibold underline" href="/admin?section=invoices">{invoiceNumber}</a> : invoiceNumber} />}
+        {viewer.canManage && !invoiceNumber && status !== "cancelled" && !b.details_pending && (!!b.paid_at || Number(b.amount_due) > 0) && (
           <PaymentForm bookingId={b.id as string} paid={!!b.paid_at} />
         )}
       </SectionCard>

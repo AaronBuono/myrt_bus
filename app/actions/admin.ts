@@ -31,6 +31,7 @@ import { isCategory, normaliseCustomerCode, CUSTOMER_CODE } from "@/lib/category
 import { cancelBooking, modifyBookingDates, rotateManageToken } from "@/lib/queries/booking";
 import { periodSchema, fieldErrors } from "@/lib/validation/booking";
 import { isKeyConflict, isOverlapViolation } from "@/lib/reference";
+import { getBookingInvoiceNumber } from "@/lib/queries/invoices";
 import { logAudit } from "@/lib/audit";
 import { keyShortage } from "@/lib/key-supply";
 import { getKeySupply } from "@/lib/queries/keys";
@@ -52,12 +53,19 @@ export async function cancelBookingAction(formData: FormData) {
   const user = await requireRole("admin");
   const id = formData.get("bookingId") as string;
   if (!id) return;
+  if (await getBookingInvoiceNumber(id)) return; // the page hides the button and says to cancel the invoice first
   const reason = ((formData.get("reason") as string) || "").trim() || "Cancelled by admin";
   const ok = await cancelBooking(id, user, { reason, allowPickedUp: true });
   if (ok && formData.get("notify") !== "false") {
     after(() => notifyCancelled(id, "staff"));
   }
   revalidateBookings();
+}
+
+/** A booking on a sent invoice changes only through that invoice, so the two never disagree. */
+async function onInvoice(bookingId: string): Promise<ActionState> {
+  const n = await getBookingInvoiceNumber(bookingId);
+  return n ? { error: `This booking is on invoice ${n}. Change it on the Invoices tab.` } : null;
 }
 
 export type ActionState = { ok?: boolean; error?: string; message?: string; keyShortage?: boolean } | null;
@@ -68,6 +76,8 @@ export async function markPaidAction(_prev: ActionState, formData: FormData): Pr
   const method = formData.get("payment_method");
   if (!id) return { error: "Missing booking" };
   if (!isPaymentMethod(method)) return { error: "Choose how they paid." };
+  const blocked = await onInvoice(id);
+  if (blocked) return blocked;
   const ok = await markPaid(id, { userId: user.id, userLabel: user.displayName, method });
   revalidateBookings();
   if (!ok) return { error: "Not saved: this booking is already paid or cancelled." };
@@ -78,6 +88,8 @@ export async function clearPaidAction(_prev: ActionState, formData: FormData): P
   const user = await requireRole("admin");
   const id = formData.get("bookingId") as string;
   if (!id) return { error: "Missing booking" };
+  const blocked = await onInvoice(id);
+  if (blocked) return blocked;
   const ok = await clearPaid(id, { userId: user.id, userLabel: user.displayName });
   revalidateBookings();
   if (!ok) return { error: "This booking isn't marked as paid." };
@@ -131,6 +143,9 @@ export async function modifyBookingAction(_prev: ActionState, formData: FormData
   });
   if (!id) return { error: "Missing booking" };
   if (!parsed.success) return { error: Object.values(fieldErrors(parsed.error))[0] };
+
+  const blocked = await onInvoice(id);
+  if (blocked) return blocked;
 
   const noKey = formData.get("keyShortageOk") === "on" ? null : keyShortage(await getKeySupply(id), parsed.data);
   if (noKey) return { error: noKey, keyShortage: true };

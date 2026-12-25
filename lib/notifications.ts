@@ -1,9 +1,10 @@
 import "server-only";
 import { after } from "next/server";
+import { syncInvoiceDrafts } from "@/lib/queries/invoices";
 import { applyNoSmartphoneTransitionsSafely } from "@/lib/queries/no-smartphone";
 import { SITE_URL } from "@/lib/site";
 import { getBookingEmailData, getAdminNotifyEmails } from "@/lib/queries/booking";
-import { sendBookingConfirmation, sendBookingCancelled, sendStaffNotice, staffNoticeAttachments, sendTripLink, sendDropOffLink, type StaffNoticeEvent, type EmailAttachment } from "@/lib/email";
+import { sendBookingConfirmation, sendBookingCancelled, sendStaffNotice, staffNoticeAttachments, sendTripLink, sendDropOffLink, sendInvoiceDraftsNotice, type StaffNoticeEvent, type EmailAttachment } from "@/lib/email";
 import { createTripLink, wantsTripLinkEmail, getTripPhotosForCheck, getDropOffReadings, PHOTO_SLOTS, type CheckKind } from "@/lib/queries/trip";
 
 // Each of these swallows errors after logging: the booking change has already happened,
@@ -140,5 +141,20 @@ export async function runNoSmartphoneSweep(): Promise<void> {
       for (const id of pickedUpIds) await notifyPickedUp(id, null, { auto: true });
       for (const id of returnedIds) await notifyDroppedOff(id, "auto");
     });
+  });
+}
+
+/** Brings the invoice drafts up to date and emails staff once about each new one. Nothing goes to an organisation. */
+export async function refreshInvoiceDrafts(): Promise<void> {
+  const created = await syncInvoiceDrafts();
+  if (created.length === 0) return;
+  after(async () => {
+    try {
+      const organisations = created.map((c) => c.organisation).sort();
+      await Promise.all((await getAdminNotifyEmails()).map((to) =>
+        sendInvoiceDraftsNotice(to, organisations).catch((err) => console.error("Invoice drafts notice failed:", err))));
+    } catch (err) {
+      console.error("Invoice drafts notice failed:", err);
+    }
   });
 }

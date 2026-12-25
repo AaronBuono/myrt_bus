@@ -4,6 +4,8 @@ import { sql } from "@/lib/db";
 import { SITE_NAME, SITE_DOMAIN, SITE_URL, OPERATOR_NAME, BUS_PARKING, RETURN_INSTRUCTION, DEFAULT_HELP_EMAIL, HELP_TEAM, CONTACT_URL } from "@/lib/site";
 import type { ContactMessage } from "@/lib/validation/contact";
 import type { StaffSource } from "@/lib/validation/booking";
+import { fmtIsoDateLong } from "@/lib/time";
+import { money as invoiceMoney } from "@/lib/invoice";
 import { CATEGORY_LABELS, type Category } from "@/lib/category";
 
 // Lazily initialised so build-time static analysis doesn't fail without env vars.
@@ -23,7 +25,7 @@ function fromAddress(): string {
 }
 
 // admin_cancel_notice: older rows only (now staff_notice).
-export type EmailKind = "booking_confirmation" | "booking_cancelled" | "staff_notice" | "staff_invite" | "trip_link" | "contact_form";
+export type EmailKind = "booking_confirmation" | "booking_cancelled" | "staff_notice" | "staff_invite" | "trip_link" | "contact_form" | "invoice" | "invoice_drafts";
 
 // ── Templating ──────────────────────────────────────────────
 
@@ -154,6 +156,7 @@ export async function sendEmail(opts: {
   html: string;
   text: string;
   bookingId?: string | null;
+  invoiceId?: string | null;
   replyTo?: string | null;
   attachments?: EmailAttachment[];
 }): Promise<void> {
@@ -185,8 +188,8 @@ export async function sendEmail(opts: {
 
   try {
     await sql`
-      INSERT INTO email_log (booking_id, kind, to_address, subject, resend_email_id, status, error)
-      VALUES (${opts.bookingId ?? null}::uuid, ${opts.kind}, ${opts.to}, ${opts.subject},
+      INSERT INTO email_log (booking_id, invoice_id, kind, to_address, subject, resend_email_id, status, error)
+      VALUES (${opts.bookingId ?? null}::uuid, ${opts.invoiceId ?? null}::uuid, ${opts.kind}, ${opts.to}, ${opts.subject},
               ${resendId}, ${error ? "failed" : "sent"}, ${error})
     `;
   } catch (logErr) {
@@ -765,4 +768,43 @@ export async function sendContactMessage(m: ContactMessage) {
   const { subject, html, text } = renderContactMessage(m);
   const to = await settingsReplyTo();
   await sendEmail({ kind: "contact_form", to: to ?? helpAddress(null), subject, html, text, replyTo: m.email });
+}
+
+// ── Invoices ────────────────────────────────────────────────
+
+/** An organisation's invoice, with the PDF attached. Throws if it didn't send. */
+export async function sendInvoice(d: {
+  invoiceId: string; number: string; to: string; contact: string; organisation: string; total: number; dueDate: string;
+  accountName: string; bsb: string; accountNumber: string; hires: number; pdf: Buffer;
+}) {
+  const subject = `Invoice ${d.number} from the ${OPERATOR_NAME}: ${SITE_NAME}`;
+  const intro = `Attached is invoice ${d.number} for ${d.organisation}'s ${d.hires === 1 ? "hire" : `${d.hires} hires`} of the ${SITE_NAME}.`;
+  const rows: Array<[string, string]> = [
+    ["Amount due", invoiceMoney(d.total)],
+    ["Pay by", fmtIsoDateLong(d.dueDate)],
+    ["Pay to", `${d.accountName}\nBSB ${d.bsb}\nAccount ${d.accountNumber}`],
+    ["Payment reference", d.number],
+  ];
+  const body = `${heading1(`Invoice ${d.number}`)}
+     <p style="margin:0 0 8px;">${d.contact ? `Hello ${esc(d.contact)},` : "Hello,"}</p>
+     <p style="margin:0;">${esc(intro)}</p>
+     ${detailRows(rows)}
+     <p style="margin:0;">Each hire is listed in the invoice, with who booked it.</p>`;
+  const text = [d.contact ? `Hello ${d.contact},` : "Hello,", "", intro, "", textRows(rows), "", "Each hire is listed in the invoice, with who booked it.", `Questions? ${CONTACT_URL}`].join("\n");
+  await sendEmail({
+    kind: "invoice", to: d.to, subject, html: layout(subject, body, CONTACT_URL), text, invoiceId: d.invoiceId,
+    attachments: [{ filename: `${d.number}.pdf`, content: d.pdf }],
+  });
+}
+
+/** Tells staff that new drafts are waiting: nothing goes to an organisation until an admin sends it. */
+export async function sendInvoiceDraftsNotice(to: string, organisations: string[]) {
+  const n = organisations.length;
+  const subject = n === 1 ? `Invoice ready to check: ${organisations[0]}` : `${n} invoices ready to check`;
+  const url = `${SITE_URL}/admin?section=invoices`;
+  const body = `${heading1(n === 1 ? "An invoice is ready to check" : `${n} invoices are ready to check`)}
+     <p style="margin:0 0 8px;">${organisations.map(esc).join("<br>")}</p>
+     <p style="margin:0;">Nothing has been sent. Check ${n === 1 ? "it" : "each one"}, then press Send.</p>
+     ${button(url, "Open invoices")}`;
+  await sendEmail({ kind: "invoice_drafts", to, subject, html: layout(subject, body), text: `${organisations.join("\n")}\n\nNothing has been sent. Check and send here:\n${url}` });
 }
